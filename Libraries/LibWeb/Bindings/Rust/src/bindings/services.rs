@@ -25,6 +25,9 @@ unsafe extern "C" {
     /// agent.
     pub(crate) fn web_bindings_wrapper_world(realm: *mut c_void, is_main_world: *mut bool) -> *mut c_void;
 
+    /// Whether the wrapper world has been detached, after which nothing of it runs again.
+    pub(crate) fn web_bindings_wrapper_world_is_detached(wrapper_world: *mut c_void) -> bool;
+
     /// The wrapper that the world of the realm, which is not a main world, holds for the cell of an object of an
     /// interface implemented in Rust, or null.
     pub(crate) fn web_bindings_rust_wrapper_for(realm: *mut c_void, cell: *mut c_void) -> *mut c_void;

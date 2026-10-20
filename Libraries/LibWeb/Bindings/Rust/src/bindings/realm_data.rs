@@ -21,6 +21,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::Ref;
 
 use crate::bindings::services::web_bindings_wrapper_world;
+use crate::bindings::services::web_bindings_wrapper_world_is_detached;
 use crate::event_timing::event_timing::WindowEventTimingStateRef;
 use crate::file_system::file_system_handle::HeldPaths;
 use crate::gamepad::navigator_gamepad::NavigatorGamepadRef;
@@ -44,6 +45,12 @@ impl WrapperWorld {
     /// The Web::Bindings::WrapperWorld, as LibWeb's C++ exports take it.
     pub(crate) fn as_ptr(self) -> *mut c_void {
         self.world.as_ptr()
+    }
+
+    /// Whether the world has been detached, after which nothing of it runs again.
+    pub(crate) fn is_detached(self) -> bool {
+        // SAFETY: The realm keeps its wrapper world alive.
+        unsafe { web_bindings_wrapper_world_is_detached(self.world.as_ptr()) }
     }
 }
 

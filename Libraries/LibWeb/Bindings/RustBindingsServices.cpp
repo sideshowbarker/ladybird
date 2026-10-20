@@ -68,6 +68,7 @@ constexpr JSHostClass web_bindings_rust_interface_wrapper_host_class = JS::make_
 extern "C" {
 
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
+bool web_bindings_wrapper_world_is_detached(void* wrapper_world);
 JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell);
 void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
@@ -196,6 +197,11 @@ void* web_bindings_wrapper_world(void* realm, bool* is_main_world)
     auto& wrapper_world = host_defined_wrapper_world(*static_cast<JS::Realm*>(realm));
     *is_main_world = wrapper_world.is_main_world();
     return &wrapper_world;
+}
+
+bool web_bindings_wrapper_world_is_detached(void* wrapper_world)
+{
+    return static_cast<WrapperWorld*>(wrapper_world)->is_detached();
 }
 
 JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell)

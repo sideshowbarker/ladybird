@@ -13,6 +13,7 @@ use libjs_rust::api::{FinalizationRegistry, Gc, Value, Vm, get_function_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{report_an_exception, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuefinalizationregistrycleanupjob
@@ -34,6 +35,10 @@ pub(crate) fn host_enqueue_finalization_registry_cleanup_job(vm: &Vm, finalizati
 /// https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuefinalizationregistrycleanupjob
 fn perform_finalization_registry_cleanup(vm: &Vm, finalization_registry: Gc<FinalizationRegistry>) {
     let registry_realm = finalization_registry.realm();
+    // AD-HOC: HTML has no isolated-world lifecycle; detached-world cleanup jobs can't run in the shared document.
+    if wrapper_world_of(vm, registry_realm).is_detached() {
+        return;
+    }
 
     // 1. Let entry be finalizationRegistry.[[CleanupCallback]].[[Callback]].[[Realm]]'s environment settings object.
     // AD-HOC: The spec assumes [[Callback]] has a [[Realm]] internal slot, but Proxy and BoundFunction exotic objects do
@@ -43,6 +48,9 @@ fn perform_finalization_registry_cleanup(vm: &Vm, finalization_registry: Gc<Fina
     with_temporary_execution_context(registry_realm, || {
         let callback = finalization_registry.cleanup_callback().callback();
         let realm = get_function_realm(vm, callback).unwrap_or(registry_realm);
+        if wrapper_world_of(vm, realm).is_detached() {
+            return;
+        }
         let entry = settings_object_of_realm(vm, realm);
 
         // 2. Prepare to run script with entry.

@@ -64,6 +64,7 @@ ALLOWED_REALM_MENTIONS = {
         "the exports for the Rust bindings of Document and Event return a WindowProxy or wrap event targets in the "
         "realm of the this value",
     ),
+    "Extensions": (8, 14, "extension worlds create and own the realms content scripts run in, and the browser namespace materializes its JS objects there"),
     "Fetch": (
         15,
         44,

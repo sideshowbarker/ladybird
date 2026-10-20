@@ -23,6 +23,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::{report_an_exception, report_an_exception_to_global_object};
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
@@ -229,6 +230,11 @@ impl CallbackType {
             return (realm, Ok(Value::UNDEFINED));
         }
 
+        // AD-HOC: WebIDL has no isolated-world lifecycle; a detached world can't run callbacks in its shared document.
+        if wrapper_world_of(vm, realm).is_detached() {
+            return (realm, Ok(Value::UNDEFINED));
+        }
+
         // 6. Let relevant settings be realm’s settings object.
         // 7. Let stored settings be callable’s callback context.
         // AD-HOC: None of invoking a callback function, constructing one, or calling a user object's operation checks
@@ -319,6 +325,11 @@ impl CallbackType {
         } else {
             self.associated_realm()
         };
+
+        // AD-HOC: WebIDL has no isolated-world lifecycle; a detached world can't run callbacks in its shared document.
+        if wrapper_world_of(vm, realm).is_detached() {
+            return Ok(Value::UNDEFINED);
+        }
 
         // 5. Let relevant settings be realm’s settings object.
         // 6. Let stored settings be value’s callback context.

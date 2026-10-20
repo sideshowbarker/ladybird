@@ -23,7 +23,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception;
-use crate::bindings::realm_data::realm_data;
+use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
     prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, set_up_agent_data,
@@ -260,6 +260,11 @@ fn run_microtask(vm: &Vm, microtask: Microtask) {
 /// The steps that HostEnqueuePromiseJob queues a microtask to perform.
 // https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
 fn run_promise_job(vm: &Vm, job: &PromiseJob) {
+    // AD-HOC: HTML has no isolated-world lifecycle; jobs in a detached world can't run in its shared document.
+    if job.realm.is_some_and(|realm| wrapper_world_of(vm, realm).is_detached()) {
+        return;
+    }
+
     let job_settings = job.realm.map(|realm| settings_object_of_realm(vm, realm));
 
     // NB: The dummy execution context has to be kept up here to keep it alive for the duration of the function.

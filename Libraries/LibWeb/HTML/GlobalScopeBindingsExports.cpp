@@ -556,7 +556,12 @@ u32 web_html_window_request_idle_callback(DOM::EventTarget* target, WebIDL::Call
     auto& window = as_window(target);
     auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }, GC::Ref { window }), [](GC::Ref<WebIDL::CallbackType>& callback, GC::Ref<Window>& window, GC::Ref<RequestIdleCallback::IdleDeadline> deadline) {
         auto& callback_realm = callback->callback->shape().realm();
-        JS::Value arguments[] { wrap(Bindings::host_defined_wrapper_world(callback_realm), callback_realm, deadline) };
+        auto& wrapper_world = Bindings::host_defined_wrapper_world(callback_realm);
+        // AD-HOC: A detached world makes no wrappers, so its deadline can't be wrapped and its callback is dropped, as
+        //         invoking a callback drops every call into a detached world.
+        if (wrapper_world.is_detached())
+            return;
+        JS::Value arguments[] { wrap(wrapper_world, callback_realm, deadline) };
         WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(*callback, arguments, 1, window->principal_realm());
     });
     Optional<u32> options_timeout;
