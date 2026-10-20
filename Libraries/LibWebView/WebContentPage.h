@@ -28,6 +28,7 @@
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
 #include <LibWebView/AuthenticatorManager.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Extensions/ExtensionMessageBroker.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/OngoingNavigation.h>
 #include <WebContent/WebContentClientEndpoint.h>
@@ -71,7 +72,8 @@ class WEBVIEW_API WebContentPage final
     : public RefCounted<WebContentPage>
     , public WebContentClientPageStub
     , public WebContentTestClientPageStub
-    , public WebContentServerPageProxy {
+    , public WebContentServerPageProxy
+    , public ExtensionMessageBroker::Endpoint {
     AK_MAKE_NONCOPYABLE(WebContentPage);
     AK_MAKE_NONMOVABLE(WebContentPage);
     AK_ALLOC_WITH_KMALLOC;
@@ -232,6 +234,8 @@ public:
     void reset_state_for_testing();
 
 private:
+    virtual Optional<u64> extension_revision(String const& extension_id) const override;
+    virtual Optional<Web::Extensions::MessageSender> extension_message_sender(String const& extension_id, Web::HTML::CrossProcessId document_id) const override;
     void update_system_sleep_inhibitor();
 
     void for_each_extension_document(Function<IterationDecision(CanonicalNavigable const&, CanonicalDocument const&, URL::URL const&)> const&) const;
@@ -337,6 +341,12 @@ private:
     virtual void did_request_file(ByteString path, i32 request_id) override;
     virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id) override;
     virtual void did_request_extension_resource(String extension_id, String path, i32 request_id) override;
+    virtual void did_create_extension_context(String extension_id, u64 context_id, Web::HTML::CrossProcessId document_id, u64 revision) override;
+    virtual void did_destroy_extension_context(String extension_id, u64 context_id) override;
+    virtual void did_send_extension_runtime_message(String extension_id, u64 request_id, Web::Extensions::MessageSender sender, String message_json, u64 context_id) override;
+    virtual void did_reply_to_extension_runtime_message(u64 dispatch_id, Optional<String> reply_json) override;
+    virtual void dispatch_extension_runtime_message(String const& extension_id, u64 dispatch_id, Web::Extensions::MessageSender const&, String const& message_json, u64 context_id) override;
+    virtual void complete_extension_runtime_message(u64 request_id, Optional<String> const& reply_json) override;
     virtual void did_request_color_picker(Color current_color) override;
     virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
     virtual void did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id) override;
