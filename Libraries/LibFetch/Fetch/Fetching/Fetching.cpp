@@ -51,6 +51,7 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibTextCodec/Encoder.h>
+#include <LibWebCommon/Extensions/Scheme.h>
 #include <LibWebCommon/Fetch/Infrastructure/DataURL.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
@@ -427,8 +428,11 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
 
     // -> request’s current URL’s scheme is not an HTTP(S) scheme
     // AD-HOC: Local files load bundled resources too.
+    // AD-HOC: We allow CORS requests for ladybird-extension:// URLs: the loader serves a web-accessible resource
+    //         with "Access-Control-Allow-Origin: *" and refuses everything else, so the CORS check below decides.
     if (!Infrastructure::is_http_or_https_scheme(request->current_url().scheme())
-        && !(request->current_url().scheme() == "resource"sv && can_load_bundled_resources(request))) {
+        && !(request->current_url().scheme() == "resource"sv && can_load_bundled_resources(request))
+        && request->current_url().scheme() != Extensions::scheme) {
         // NOTE: At this point all other request modes have been handled. Ensure we're not lying in the error message :^)
         VERIFY(request->mode() == Infrastructure::Request::Mode::CORS);
 
@@ -1104,6 +1108,11 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
 
         response->set_body(Infrastructure::byte_sequence_as_response_body(data_url_struct.value().body));
         return PendingResponse::create(fetch_params, response);
+    }
+    // AD-HOC: "ladybird-extension"
+    else if (request->current_url().scheme() == Extensions::scheme) {
+        // The loader fetch below decides whether this request may load the resource.
+        return nonstandard_resource_loader_file_or_http_network_fetch(fetch_params);
     }
     // -> "file"
     // AD-HOC: "resource"
@@ -2178,6 +2187,23 @@ static void log_response(auto const& status_code, auto const& headers, auto cons
 }
 #endif
 
+// Which of an extension's resources a request may load: an extension's own documents may load anything of it, the
+// browser itself may navigate to any of its pages, and everyone else may load only its web-accessible resources,
+// judged by the URL of the document making the request. The loader, which knows the extensions, applies it.
+static Engine::ExtensionResourceAccess extension_resource_access_for(Infrastructure::Request const& request)
+{
+    auto const& url = request.current_url();
+    if (auto const* origin = request.origin().get_pointer<URL::Origin>(); origin && origin->is_same_origin(url.origin()))
+        return { .may_load_any = true };
+
+    if (!request.client().has_value())
+        return { .may_load_any = request.mode() == Infrastructure::Request::Mode::Navigate };
+
+    if (auto const& client = request.client_snapshot())
+        return { .web_accessible_to = client->extension_resource_initiator_url };
+    return {};
+}
+
 static URL::URL content_blocker_source_url_for_request(Infrastructure::Request& request)
 {
     if (request.destination().has_value() && request.destination().value() == Infrastructure::Request::Destination::Document)
@@ -2266,6 +2292,8 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     load_request.set_priority(request->priority());
     load_request.set_source_url(content_blocker_source_url_for_request(*request));
     load_request.set_network_isolation_key(Infrastructure::determine_the_network_partition_key(*request));
+    if (request->current_url().scheme() == Extensions::scheme)
+        load_request.set_extension_resource_access(extension_resource_access_for(*request));
 
     if (auto const& reserved_client = request->reserved_client_snapshot())
         load_request.set_top_level_creation_url(reserved_client->environment.top_level_creation_url);

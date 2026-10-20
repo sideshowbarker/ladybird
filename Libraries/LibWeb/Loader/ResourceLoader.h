@@ -99,6 +99,8 @@ private:
     };
     template<typename FileHandler, typename ErrorHandler>
     void handle_file_load_request(Fetch::Engine::NetworkLoadRequest& request, GC::Ptr<Page>, FileHandler on_file, ErrorHandler on_error);
+    template<typename FileHandler, typename ErrorHandler>
+    void handle_extension_load_request(Fetch::Engine::NetworkLoadRequest& request, GC::Ptr<Page>, FileHandler on_file, ErrorHandler on_error);
     template<typename ResourceHandler, typename ErrorHandler>
     void handle_about_load_request(Fetch::Engine::NetworkLoadRequest const& request, ResourceHandler on_resource, ErrorHandler on_error);
     template<typename ResourceHandler, typename ErrorHandler>

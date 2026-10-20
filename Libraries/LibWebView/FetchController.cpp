@@ -32,6 +32,8 @@
 #include <LibHTTP/Header.h>
 #include <LibRequests/Request.h>
 #include <LibThreading/ThreadPool.h>
+#include <LibWebCommon/Extensions/ResourceResponse.h>
+#include <LibWebCommon/Extensions/Scheme.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/FileResponseHeaders.h>
@@ -151,6 +153,11 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load(Web::Fetc
         return nullptr;
     }
 
+    if (url.scheme() == Web::Extensions::scheme) {
+        load_extension_resource(request, move(on_headers_received), move(on_data_received), move(on_complete));
+        return nullptr;
+    }
+
     if (url.scheme().is_one_of("http"sv, "https"sv))
         return load_over_the_network(request, move(on_headers_received), move(on_data_received), move(on_cached_body_available), move(on_complete), transfer_lease);
 
@@ -238,6 +245,64 @@ void NetworkLoader::load_local_resource(Web::Fetch::Engine::NetworkLoadRequest& 
         on_headers_received(nullptr, *resource.value().response_headers, {}, {}, Requests::CacheState::NotCached);
         on_data_received(nullptr, Requests::ResponseData::from_bytes(resource.value().data));
         on_complete(true, {}, {}, {});
+    });
+}
+
+// A resource of an enabled extension, which the fetch receives once the event loop next turns. The generated background
+// page comes from the extension's descriptor, and any other resource from the file the extension opens for the path.
+void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
+{
+    auto const& url = request.url().value();
+    auto extension_id = MUST(String::from_utf8(url.serialized_host()));
+    auto it = m_extensions.find_if([&](auto const& extension) { return extension.id == extension_id; });
+    auto const* extension = it.is_end() ? nullptr : &*it;
+    if (!extension || !m_extension_resource_opener) {
+        auto error = ByteString::formatted("No extension with id {}", extension_id);
+        on_complete(false, {}, error, {});
+        return;
+    }
+
+    auto const& access = request.extension_resource_access();
+    if (!access.may_load_any && !(access.web_accessible_to.has_value() && extension->is_web_accessible(url.serialize_path(), *access.web_accessible_to))) {
+        on_complete(false, {}, "Request for an extension resource that is not web-accessible blocked"sv, {});
+        return;
+    }
+
+    auto path = MUST(String::from_utf8(url.serialize_path()));
+    if (path == Web::Extensions::generated_background_page_path) {
+        if (!extension->has_background) {
+            on_complete(false, {}, "Extension has no background page"sv, {});
+            return;
+        }
+        Core::deferred_invoke([headers = Web::Extensions::response_headers_for_extension_resource(path, *extension), html = extension->background_document_html, on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+            on_headers_received(nullptr, *headers, {}, {}, Requests::CacheState::NotCached);
+            on_data_received(nullptr, Requests::ResponseData::from_bytes(html.bytes()));
+            on_complete(true, {}, {}, {});
+        });
+        return;
+    }
+
+    auto file = m_extension_resource_opener(extension_id, path);
+    if (file.is_error()) {
+        auto error = ByteString::formatted("{}", file.error());
+        on_complete(false, {}, error, {});
+        return;
+    }
+
+    // NB: The UI process reads the file off its main thread, and answers on the loop the fetch runs on.
+    auto headers = Web::Extensions::response_headers_for_extension_resource(path, *extension);
+    Threading::ThreadPool::the().submit([file = file.release_value(), headers = move(headers), event_loop = Core::EventLoop::current_weak(), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+        auto contents = file->read_until_eof();
+        event_loop->deferred_invoke([contents = move(contents), headers = move(headers), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+            if (contents.is_error()) {
+                auto error = ByteString::formatted("{}", contents.error());
+                on_complete(false, {}, error, {});
+                return;
+            }
+            on_headers_received(nullptr, *headers, {}, {}, Requests::CacheState::NotCached);
+            on_data_received(nullptr, Requests::ResponseData::from_bytes(contents.value().bytes()));
+            on_complete(true, {}, {}, {});
+        });
     });
 }
 

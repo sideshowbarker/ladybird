@@ -92,6 +92,10 @@ struct ClientContext {
     URL::URL content_blocker_source_url;
 
     NonnullRefPtr<KeepaliveQuotaAccountant> keepalive_quota_accountant;
+
+    // What extensions decide the client's requests by, which is taken only while any extension is enabled.
+    // The URL that decides which of an extension's web-accessible resources the client may load.
+    Optional<URL::URL> extension_resource_initiator_url {};
 };
 
 // A request's client context, taken when the fetch started, or, for a client another process hosts, made from what

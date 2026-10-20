@@ -23,6 +23,13 @@
 
 namespace Web::Fetch::Engine {
 
+// Which of an extension's resources a load of a ladybird-extension:// URL may reach: any of them, or only those that
+// are web-accessible to a URL, or none.
+struct ExtensionResourceAccess {
+    bool may_load_any { false };
+    Optional<URL::URL> web_accessible_to {};
+};
+
 // What the network step asks a network loader to load.
 class FETCH_API NetworkLoadRequest {
 public:
@@ -75,6 +82,9 @@ public:
     Optional<URL::URL> const& source_url() const { return m_source_url; }
     void set_source_url(URL::URL source_url) { m_source_url = move(source_url); }
 
+    ExtensionResourceAccess const& extension_resource_access() const { return m_extension_resource_access; }
+    void set_extension_resource_access(ExtensionResourceAccess access) { m_extension_resource_access = move(access); }
+
     Optional<URL::URL> const& top_level_creation_url() const { return m_top_level_creation_url; }
     void set_top_level_creation_url(Optional<URL::URL> url) { m_top_level_creation_url = move(url); }
 
@@ -102,6 +112,7 @@ private:
     bool m_is_navigation_request { false };
     Fetch::Infrastructure::Request::Priority m_priority { Fetch::Infrastructure::Request::Priority::Auto };
     Optional<URL::URL> m_source_url;
+    ExtensionResourceAccess m_extension_resource_access;
     Optional<URL::URL> m_top_level_creation_url;
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;
