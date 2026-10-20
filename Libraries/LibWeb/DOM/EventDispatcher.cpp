@@ -8,6 +8,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/Optional.h>
 #include <AK/TypeCasts.h>
+#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -118,6 +119,12 @@ struct RustEventHooks {
         DOM::run_listener(*event, *listener, invocation_target_in_shadow_tree, *legacy_output_did_listeners_throw);
     }
 
+    static bool listener_can_observe_event(Event*, DOMEventListener* listener)
+    {
+        // AD-HOC: DOM dispatch has no isolated-world lifecycle; detached-world listeners can't observe events.
+        return !Bindings::host_defined_wrapper_world(listener->callback->callback().callback->shape().realm()).is_detached();
+    }
+
     static void event_listener_list_changed(EventTarget* target, DOMEventListener* listener, bool added)
     {
         target->run_event_listener_list_changed_steps(*listener, added);
@@ -173,6 +180,7 @@ struct RustEventHooks {
 
 static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .run_listener = RustEventHooks::run_listener,
+    .listener_can_observe_event = RustEventHooks::listener_can_observe_event,
     .event_listener_list_changed = RustEventHooks::event_listener_list_changed,
     .set_event_type = RustEventHooks::set_event_type,
     .get_the_parent = RustEventHooks::get_the_parent,
