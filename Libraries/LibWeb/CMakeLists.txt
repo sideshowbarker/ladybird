@@ -243,6 +243,7 @@ set(SOURCES
     Editing/VisiblePosition.cpp
     Editing/ReplaceSelection.cpp
     EventTiming/EventTiming.cpp
+    Extensions/ExtensionSet.cpp
     Fetch/BodyInit.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp
