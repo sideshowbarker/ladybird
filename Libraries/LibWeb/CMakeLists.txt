@@ -252,6 +252,7 @@ set(SOURCES
     Extensions/ContentScriptInjector.cpp
     Extensions/ExtensionSet.cpp
     Extensions/ExtensionWorld.cpp
+    Extensions/MessageRouter.cpp
     Extensions/Namespace.cpp
     Fetch/BodyInit.cpp
     Fetch/Fetching/AgentFetching.cpp
