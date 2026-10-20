@@ -25,11 +25,14 @@
 #include <LibRequests/RequestClient.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Extensions/ExtensionSet.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
+#include <LibWebCommon/Extensions/ResourceResponse.h>
+#include <LibWebCommon/Extensions/Scheme.h>
 #include <LibWebCommon/Loader/FileResponseHeaders.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 
@@ -413,6 +416,73 @@ void ResourceLoader::handle_file_load_request(Fetch::Engine::NetworkLoadRequest&
     page->client().request_file(move(file_request));
 }
 
+template<typename FileHandler, typename ErrorHandler>
+void ResourceLoader::handle_extension_load_request(Fetch::Engine::NetworkLoadRequest& request, GC::Ptr<Page> page, FileHandler on_file, ErrorHandler on_error)
+{
+    if (!page) {
+        on_error(ByteString("INTERNAL ERROR: No Page for extension scheme request"sv));
+        return;
+    }
+
+    auto const& url = request.url().value();
+    auto const* extension = Extensions::ExtensionSet::the().find(url.serialized_host());
+    if (!extension) {
+        on_error(ByteString::formatted("No extension with id {}", url.serialized_host()));
+        return;
+    }
+
+    auto const& access = request.extension_resource_access();
+    if (!access.may_load_any && !(access.web_accessible_to.has_value() && extension->is_web_accessible(url.serialize_path(), *access.web_accessible_to))) {
+        on_error(ByteString("Request for an extension resource that is not web-accessible blocked"sv));
+        return;
+    }
+
+    auto path = MUST(String::from_utf8(url.serialize_path()));
+
+    // The background page is generated from the manifest rather than read from the extension's directory.
+    if (path == Extensions::generated_background_page_path) {
+        if (!extension->has_background) {
+            on_error(ByteString("Extension has no background page"sv));
+            return;
+        }
+        FileLoadResult load_result {
+            .data = extension->background_document_html.bytes(),
+            .response_headers = Extensions::response_headers_for_extension_resource(path, *extension),
+        };
+        on_file(load_result);
+        return;
+    }
+
+    FileRequest file_request(url.serialize_path(), [on_file, on_error, path, extension_id = extension->id](ErrorOr<Core::Handle> file_or_error) mutable {
+        if (file_or_error.is_error()) {
+            on_error(ByteString::formatted("{}", file_or_error.error()));
+            return;
+        }
+        auto maybe_file = Core::File::adopt_handle(file_or_error.release_value(), Core::File::OpenMode::Read);
+        if (maybe_file.is_error()) {
+            on_error(ByteString::formatted("{}", maybe_file.error()));
+            return;
+        }
+        auto maybe_data = maybe_file.value()->read_until_eof();
+        if (maybe_data.is_error()) {
+            on_error(ByteString::formatted("{}", maybe_data.error()));
+            return;
+        }
+        // The extension set may have been replaced while the file was being opened.
+        auto const* extension = Extensions::ExtensionSet::the().find(extension_id);
+        if (!extension) {
+            on_error(ByteString::formatted("No extension with id {}", extension_id));
+            return;
+        }
+        FileLoadResult load_result {
+            .data = maybe_data.value().bytes(),
+            .response_headers = Extensions::response_headers_for_extension_resource(path, *extension),
+        };
+        on_file(load_result);
+    });
+    page->client().request_extension_resource(extension->id, path, move(file_request));
+}
+
 template<typename ResourceHandler, typename ErrorHandler>
 void ResourceLoader::handle_about_load_request(Fetch::Engine::NetworkLoadRequest const& request, ResourceHandler on_resource, ErrorHandler on_error)
 {
@@ -493,6 +563,24 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
             [callbacks](ByteString const& message) {
                 Requests::RequestTimingInfo fixme_implement_timing_info {};
                 callbacks->on_complete(false, fixme_implement_timing_info, StringView(message), {});
+            });
+        return nullptr;
+    }
+
+    if (url.scheme() == Extensions::scheme) {
+        auto callbacks = make_ref_counted<LocalLoadCallbacks>(move(on_headers_received), move(on_data_received), move(on_complete));
+        handle_extension_load_request(
+            request,
+            page,
+            [request, callbacks](FileLoadResult const& load_result) {
+                log_success(request);
+                callbacks->on_headers_received(nullptr, load_result.response_headers, {}, {}, Requests::CacheState::NotCached);
+                callbacks->on_data_received(nullptr, Requests::ResponseData::from_bytes(load_result.data));
+                callbacks->on_complete(true, load_result.timing_info, {}, {});
+            },
+            [callbacks, request](ByteString const& message) {
+                log_failure(request, message);
+                callbacks->on_complete(false, {}, StringView(message), {});
             });
         return nullptr;
     }

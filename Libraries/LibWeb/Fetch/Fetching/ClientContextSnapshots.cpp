@@ -7,6 +7,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Extensions/ExtensionSet.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -124,6 +125,11 @@ bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const& client)
     return false;
 }
 
+static void take_extension_context(Infrastructure::ClientContext& context, HTML::EnvironmentSettingsObject& client, DOM::Document const* document)
+{
+    context.extension_resource_initiator_url = document ? document->url_for_extension_matching() : Optional<URL::URL> { client.creation_url };
+}
+
 NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject& client)
 {
     using Context = Infrastructure::ClientContext;
@@ -144,7 +150,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
     else if (worker)
         site_for_cookies = worker->site_for_cookies();
 
-    return make_ref_counted<Infrastructure::ClientContextSnapshot>(Context {
+    Context context {
         .origin = client.origin(),
         .site_for_cookies = move(site_for_cookies),
         .environment = client.serialized_environment(),
@@ -163,7 +169,10 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .referrer_source = referrer_source_of_client(client),
         .content_blocker_source_url = document ? document->fallback_base_url() : client.api_base_url(),
         .keepalive_quota_accountant = client.keepalive_quota_accountant(),
-    });
+    };
+    if (!Extensions::ExtensionSet::the().extensions().is_empty())
+        take_extension_context(context, client, document.ptr());
+    return make_ref_counted<Infrastructure::ClientContextSnapshot>(move(context));
 }
 
 NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::RemoteEnvironmentSettings const& client)
@@ -177,7 +186,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         : settings.global.get<HTML::SerializedWorkerGlobalScope>().relevant_settings_object_is_secure_context;
 
     // NB: A client another process hosts is never treated as loading with the cache mode of its navigation.
-    return make_ref_counted<Infrastructure::ClientContextSnapshot>(Context {
+    Context context {
         .origin = settings.origin,
         .site_for_cookies = window ? window->associated_document.site_for_cookies : settings.global.get<HTML::SerializedWorkerGlobalScope>().site_for_cookies,
         .environment = settings.environment,
@@ -196,7 +205,12 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .referrer_source = referrer_source_of_client(settings),
         .content_blocker_source_url = window ? window->associated_document.url : settings.api_base_url,
         .keepalive_quota_accountant = Infrastructure::KeepaliveQuotaAccountant::create(),
-    });
+    };
+    // NB: Of a client another process hosts, extensions know only the URL it was created with and its origin.
+    if (!Extensions::ExtensionSet::the().extensions().is_empty()) {
+        context.extension_resource_initiator_url = settings.environment.creation_url;
+    }
+    return make_ref_counted<Infrastructure::ClientContextSnapshot>(move(context));
 }
 
 static Optional<Infrastructure::SettingsObjectContext> settings_object_context(HTML::Environment const& environment)

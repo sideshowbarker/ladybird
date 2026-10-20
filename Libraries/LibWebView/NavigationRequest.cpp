@@ -91,6 +91,21 @@ static Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_
     return Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts;
 }
 
+// The URL extensions judge a document's requests by: its own, or for an about:blank or about:srcdoc document, its
+// nearest same-origin ancestor's that isn't one, which the document's base URL never stands in for.
+static Optional<URL::URL> url_for_extension_matching(CanonicalNavigable const& navigable)
+{
+    auto const& origin = navigable.active_document().origin();
+    for (auto const* ancestor = &navigable; ancestor; ancestor = ancestor->parent()) {
+        if (!ancestor->active_document().origin().is_same_origin(origin))
+            return {};
+        auto const& url = ancestor->active_document_url();
+        if (!Web::HTML::url_matches_about_blank(url) && !Web::HTML::url_matches_about_srcdoc(url))
+            return url;
+    }
+    return {};
+}
+
 // NB: Values the UI process does not record come from the source snapshot params.
 NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigation_source_client_context(CanonicalNavigable const& source_navigable, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
 {
@@ -127,6 +142,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .referrer_source = move(referrer_source),
         .content_blocker_source_url = source_navigable.active_document_url(),
         .keepalive_quota_accountant = Web::Fetch::Infrastructure::KeepaliveQuotaAccountant::create(),
+        .extension_resource_initiator_url = url_for_extension_matching(source_navigable),
     });
 }
 

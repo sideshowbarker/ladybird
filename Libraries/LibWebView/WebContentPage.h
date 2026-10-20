@@ -234,6 +234,9 @@ public:
 private:
     void update_system_sleep_inhibitor();
 
+    void for_each_extension_document(Function<IterationDecision(CanonicalNavigable const&, CanonicalDocument const&, URL::URL const&)> const&) const;
+    // Opens an extension's resource for this page, which only a page the extension's rules let load it may have.
+    ErrorOr<NonnullOwnPtr<Core::File>> open_extension_resource(String const& extension_id, String const& path);
     void relay_finished_input_event(WebContentPage const& reporting_page, u64 event_id, Web::EventResult);
     Optional<CanonicalNavigable&> population_worker_navigable(Web::HTML::CrossProcessId navigable_id) const;
     bool holds_container_of(CanonicalNavigable const& child_frame, StringView message_name);
@@ -334,6 +337,7 @@ private:
     virtual void did_change_picture_in_picture_player_controls_visibility(bool shown) override;
     virtual void did_request_file(ByteString path, i32 request_id) override;
     virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id) override;
+    virtual void did_request_extension_resource(String extension_id, String path, i32 request_id) override;
     virtual void did_request_color_picker(Color current_color) override;
     virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
     virtual void did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id) override;

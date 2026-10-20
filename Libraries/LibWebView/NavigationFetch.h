@@ -11,8 +11,10 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
+#include <AK/Vector.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
+#include <LibCore/Forward.h>
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/BodyPresentation.h>
@@ -22,6 +24,7 @@
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibWebCommon/Extensions/ExtensionDescriptor.h>
 #include <LibWebCommon/Fetch/Engine/Ids.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
@@ -68,6 +71,14 @@ public:
     NonnullRefPtr<Web::LoaderConfigSnapshot const> loader_config() const;
     void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
 
+    // Opens the file of an extension's resource for the navigation, or fails when the page populating it may not
+    // load the resource.
+    using ExtensionResourceOpener = Function<ErrorOr<NonnullOwnPtr<Core::File>>(String const& extension_id, String const& path)>;
+    void set_extension_resource_opener(ExtensionResourceOpener opener) { m_extension_resource_opener = move(opener); }
+
+    // The enabled extensions the navigation may load resources of, and whose webRequest listeners hear of its requests.
+    void set_extensions(Vector<Web::Extensions::ExtensionDescriptor> extensions) { m_extensions = move(extensions); }
+
     // The client of the request it loaded last over the network.
     RefPtr<NavigationRequestServerClient> const& client() const { return m_client; }
 
@@ -81,6 +92,7 @@ private:
     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
     void load_local_file(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
     void load_local_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
+    void load_extension_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
 
     ClientProvider m_client_provider;
     ContentBlocking m_content_blocking { ContentBlocking::Disabled };
@@ -90,6 +102,8 @@ private:
     bool m_uses_proxy_autoconfig { false };
     RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
     HashTable<String> m_sites_without_content_blocking;
+    ExtensionResourceOpener m_extension_resource_opener;
+    Vector<Web::Extensions::ExtensionDescriptor> m_extensions;
 };
 
 // The agent of a fetch that the UI process runs for a navigation, on the fetch executor of the navigation's browsing

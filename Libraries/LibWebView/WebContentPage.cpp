@@ -35,6 +35,7 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/Extensions/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/IndexedDBRegistry.h>
@@ -1727,6 +1728,47 @@ void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString p
         async_handle_file_return(0, file.release_value(), request_id);
 }
 
+void WebContentPage::did_request_extension_resource(String extension_id, String path, i32 request_id)
+{
+    auto file = open_extension_resource(extension_id, path);
+    if (file.is_error())
+        async_handle_file_return(file.error().is_errno() ? file.error().code() : EACCES, {}, request_id);
+    else
+        async_handle_file_return(0, IPC::File::adopt_file(file.release_value()), request_id);
+}
+
+ErrorOr<NonnullOwnPtr<Core::File>> WebContentPage::open_extension_resource(String const& extension_id, String const& path)
+{
+    // The renderer names a path of a ladybird-extension:// URL. The extension checks the opened file's location,
+    // and only a regular file inside its directory is returned to the renderer.
+    auto extension = Application::extension_registry().find(extension_id);
+    if (!extension)
+        return Error::from_errno(ENOENT);
+    bool allowed = false;
+    for_each_extension_document([&](CanonicalNavigable const&, CanonicalDocument const&, URL::URL const& url) {
+        allowed = Application::extension_registry().may_access_resource(extension_id, path, url);
+        return allowed ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    if (!allowed)
+        return Error::from_errno(EACCES);
+    return extension->open_resource(path);
+}
+
+void WebContentPage::for_each_extension_document(Function<IterationDecision(CanonicalNavigable const&, CanonicalDocument const&, URL::URL const&)> const& callback) const
+{
+    traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+        auto decision = IterationDecision::Continue;
+        if (traversable().hosts(navigable, *this))
+            decision = callback(navigable, navigable.active_document(), navigable.active_document_url());
+        navigable.for_each_populated_document_state([&](CanonicalDocumentState const& state) {
+            auto const& document = *state.populated_document;
+            if (decision == IterationDecision::Continue && document.host() == this)
+                decision = callback(navigable, document, document.creation_url());
+        });
+        return decision;
+    });
+}
+
 void WebContentPage::did_request_color_picker(Color current_color)
 {
     view().did_request_color_picker({}, *this, current_color);
@@ -3337,6 +3379,10 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     if (auto const& data = client().site_compatibility_data_for_testing())
         network_loader->set_site_compatibility_data_for_testing(*data);
     network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
+    network_loader->set_extensions(Application::extension_registry().enabled_descriptors());
+    network_loader->set_extension_resource_opener([page = NonnullRefPtr { *this }](String const& extension_id, String const& path) {
+        return page->open_extension_resource(extension_id, path);
+    });
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
         other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
