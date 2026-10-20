@@ -13,6 +13,7 @@ set(SOURCES
     CSS/SystemColor.cpp
     Extensions/ExtensionDescriptor.cpp
     Extensions/MatchPattern.cpp
+    Extensions/MessageSender.cpp
     Extensions/ResourcePath.cpp
     Extensions/ResourceResponse.cpp
     Fetch/Infrastructure/DataURL.cpp
