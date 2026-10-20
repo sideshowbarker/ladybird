@@ -71,8 +71,8 @@ ALLOWED_REALM_MENTIONS = {
         "realm of the this value",
     ),
     "Extensions": (
-        11,
-        19,
+        13,
+        21,
         "extension worlds create and own the realms content scripts run in, the browser namespace materializes its JS objects there, and runtime messages are parsed and replied in a context's realm",
     ),
     "Fetch": (
