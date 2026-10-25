@@ -244,6 +244,7 @@ set(SOURCES
     Editing/VisiblePosition.cpp
     Editing/ReplaceSelection.cpp
     EventTiming/EventTiming.cpp
+    Extensions/API/Completion.cpp
     Extensions/API/Event.cpp
     Extensions/API/Runtime.cpp
     Extensions/ContentScriptInjector.cpp
