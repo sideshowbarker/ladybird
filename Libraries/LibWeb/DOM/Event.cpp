@@ -129,6 +129,7 @@ void Event::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     RustFFI::rust_dom_trace_event_core(&m_event_core, reinterpret_cast<GCVisitor*>(&visitor));
+    visitor.visit(m_dispatch_world);
     visitor.visit(m_touch_target_list);
 }
 
@@ -195,6 +196,16 @@ Vector<GC::Root<EventTarget>> Event::composed_path() const
             path.append(target);
     });
     return composed_path;
+}
+
+void Event::restrict_to_world(Bindings::WrapperWorld& world)
+{
+    m_dispatch_world = world;
+}
+
+bool Event::can_dispatch_in_world(Bindings::WrapperWorld const& world) const
+{
+    return !m_dispatch_world || m_dispatch_world.ptr() == &world;
 }
 
 }

@@ -119,10 +119,14 @@ struct RustEventHooks {
         DOM::run_listener(*event, *listener, invocation_target_in_shadow_tree, *legacy_output_did_listeners_throw);
     }
 
-    static bool listener_can_observe_event(Event*, DOMEventListener* listener)
+    static bool listener_can_observe_event(Event* event, DOMEventListener* listener)
     {
+        auto const& world = Bindings::host_defined_wrapper_world(listener->callback->callback().callback->shape().realm());
         // AD-HOC: DOM dispatch has no isolated-world lifecycle; detached-world listeners can't observe events.
-        return !Bindings::host_defined_wrapper_world(listener->callback->callback().callback->shape().realm()).is_detached();
+        if (world.is_detached())
+            return false;
+        // AD-HOC: Error reporting targets the shared Window, so only listeners in the reporting world may observe it.
+        return event->can_dispatch_in_world(world);
     }
 
     static void event_listener_list_changed(EventTarget* target, DOMEventListener* listener, bool added)
