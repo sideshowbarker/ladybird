@@ -15,6 +15,7 @@ set(SOURCES
     Extensions/MatchPattern.cpp
     Extensions/MessageResult.cpp
     Extensions/MessageSender.cpp
+    Extensions/Storage.cpp
     Extensions/ResourcePath.cpp
     Extensions/ResourceResponse.cpp
     Fetch/Infrastructure/DataURL.cpp
