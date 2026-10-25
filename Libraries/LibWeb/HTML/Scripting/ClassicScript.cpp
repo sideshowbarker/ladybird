@@ -58,6 +58,8 @@ GC::Ref<ClassicScript> ClassicScript::create_with_parse_realm(ByteString filenam
     // 5. Set script's base URL to baseURL.
     auto script = GC::Heap::the().allocate<ClassicScript>(move(base_url), move(filename), settings);
 
+    script->m_execution_realm = parse_realm;
+
     // 6. Set script's fetch options to options.
     // NB: Callers set the script's fetch options once it has been created.
 
@@ -170,11 +172,13 @@ JS::Completion ClassicScript::run(RethrowErrors rethrow_errors, GC::Ptr<JS::Envi
 
 ClassicScript::ClassicScript(URL::URL base_url, ByteString filename, EnvironmentSettingsObject& settings)
     : Script(move(base_url), move(filename), settings)
+    , m_execution_realm(settings.realm())
 {
 }
 
 ClassicScript::ClassicScript(URL::URL base_url, ByteString filename, Utf16String display_filename, EnvironmentSettingsObject& settings)
     : Script(move(base_url), move(filename), move(display_filename), settings)
+    , m_execution_realm(settings.realm())
 {
 }
 
@@ -184,6 +188,7 @@ void ClassicScript::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_script_record);
+    visitor.visit(m_execution_realm);
 }
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/promise_rejection_tracking.rs and
@@ -191,6 +196,7 @@ void ClassicScript::visit_edges(Cell::Visitor& visitor)
 extern "C" {
 bool web_html_classic_script_has_muted_errors(ClassicScript& script);
 bool web_html_classic_script_for_running(ClassicScript&, EnvironmentSettingsObject** settings_object, JSValue* error_to_rethrow, void** record, bool* muted_errors);
+JS::Object* web_html_classic_script_error_reporting_global(ClassicScript&);
 }
 
 // Step 2 of https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script, which checks if we can run
@@ -205,6 +211,12 @@ bool web_html_classic_script_for_running(ClassicScript& script, EnvironmentSetti
     *record = script.script_record().ptr();
     *muted_errors = script.muted_errors() == ClassicScript::MutedErrors::Yes;
     return true;
+}
+
+// AD-HOC: An isolated world's script uses its document's settings, but its errors belong to its own global.
+JS::Object* web_html_classic_script_error_reporting_global(ClassicScript& script)
+{
+    return &script.execution_realm().global_object();
 }
 
 bool web_html_classic_script_has_muted_errors(ClassicScript& script)

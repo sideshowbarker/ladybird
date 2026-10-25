@@ -86,7 +86,9 @@ pub(crate) fn invoke_event_handler(
     let this_value = current_target_wrapper(&CallContext::new(vm, callback_realm), event);
 
     if let Some(error_arguments) = error_arguments {
-        return callback.invoke(vm, this_value.map(Value::from_object), error_arguments);
+        let mut error_arguments = *error_arguments;
+        error_arguments[4] = CallContext::new(vm, callback_realm).world_safe_value(error_arguments[4]);
+        return callback.invoke(vm, this_value.map(Value::from_object), &error_arguments);
     }
 
     let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());

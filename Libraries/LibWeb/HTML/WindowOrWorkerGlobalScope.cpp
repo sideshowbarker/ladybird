@@ -33,6 +33,7 @@
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/EventTiming/PerformanceEventTiming.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -1460,6 +1461,14 @@ DOM::EventTarget* web_html_set_in_error_reporting_mode(JSObject* global_object, 
         return nullptr;
     global_scope->set_in_error_reporting_mode(true);
     return &global_scope->this_impl();
+}
+
+extern "C" void web_html_restrict_error_event_to_world_of_realm(DOM::Event* event, JS::Realm* realm);
+
+// Restricts the error event that reporting an exception fires at a global object to the wrapper world of the realm.
+void web_html_restrict_error_event_to_world_of_realm(DOM::Event* event, JS::Realm* realm)
+{
+    event->restrict_to_world(Bindings::host_defined_wrapper_world(*realm));
 }
 
 extern "C" void web_html_window_or_worker_global_scope_register_permission_status(JSObject* global_object, DOM::EventTarget* status);

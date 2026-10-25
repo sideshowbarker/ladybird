@@ -10,6 +10,7 @@
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/MessagePort.h>
+#include <LibWeb/Bindings/WorldSafeValue.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -300,7 +301,8 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
         case GlobalScopeObject::VisualViewport:
             return wrapped(*realm, as_window(target).visual_viewport());
         case GlobalScopeObject::Event: {
-            auto event = as_window(target).event();
+            // NB: An error event restricted to another wrapper world isn't this world's current event.
+            auto event = Bindings::world_safe_event(*realm, as_window(target).event());
             if (!event.has<GC::Ref<DOM::Event>>())
                 return JS::js_undefined();
             return wrapped(*realm, event.get<GC::Ref<DOM::Event>>());

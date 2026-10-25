@@ -46,6 +46,10 @@ unsafe extern "C" {
     /// the mode, returns its EventTarget if it was not in the mode already, and null otherwise.
     fn web_html_set_in_error_reporting_mode(global_object: *mut c_void, enter: bool) -> *mut c_void;
 
+    /// Restricts the error event that reporting an exception fires at a global object to the wrapper world of the
+    /// realm.
+    fn web_html_restrict_error_event_to_world_of_realm(event: *mut c_void, realm: *mut c_void);
+
     /// The error reporting steps of WebDriver BiDi, if a session is active, for an exception that is not handled, given
     /// the settings object of its realm.
     fn web_driver_bidi_error_reporting_steps(settings_object: *mut c_void, exception: u64);
@@ -385,6 +389,8 @@ pub(crate) fn report_an_exception(
         //    error at global, using ErrorEvent, with the cancelable attribute initialized to true, and
         //    additional attributes initialized according to errorInfo.
         let event = error_info.create_error_event(vm, realm, "error", true);
+        // SAFETY: The event and the realm are live.
+        unsafe { web_html_restrict_error_event_to_world_of_realm(event.event().as_ptr(), realm.as_ptr().cast()) };
         // SAFETY: LibWeb returns the live EventTarget of the global object.
         not_handled = unsafe { CppEventTarget::from_raw(event_target) }.dispatch_event(event.event());
 

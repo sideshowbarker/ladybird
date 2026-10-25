@@ -45,6 +45,8 @@ public:
 
     MutedErrors muted_errors() const { return m_muted_errors; }
 
+    JS::Realm& execution_realm() const { return m_execution_realm; }
+
 private:
     static GC::Ref<ClassicScript> create_with_parse_realm(ByteString filename, Utf16String source, EnvironmentSettingsObject&, JS::Realm& parse_realm, URL::URL base_url, size_t source_line_number, MutedErrors, ScriptRegistry::IsInlineSource);
 
@@ -56,6 +58,7 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
 
     GC::Ptr<JS::Script> m_script_record;
+    GC::Ref<JS::Realm> m_execution_realm;
     MutedErrors m_muted_errors { MutedErrors::No };
 };
 

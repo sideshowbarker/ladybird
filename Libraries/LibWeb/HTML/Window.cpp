@@ -1441,7 +1441,7 @@ void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16
 // https://dom.spec.whatwg.org/#dom-window-event
 Variant<GC::Ref<DOM::Event>, Empty> Window::event() const
 {
-    // The event getter steps are to return this’s current event.
+    // The event getter steps are to return this's current event.
     if (auto* current_event = this->current_event())
         return GC::Ref<DOM::Event> { const_cast<DOM::Event&>(*current_event) };
     return Empty {};

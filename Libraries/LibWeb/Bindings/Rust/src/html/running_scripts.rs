@@ -38,6 +38,9 @@ unsafe extern "C" {
         muted_errors: *mut bool,
     ) -> bool;
 
+    /// The global object that the HTML::ClassicScript's errors are reported to: that of the realm it was parsed in.
+    fn web_html_classic_script_error_reporting_global(script: *mut c_void) -> *mut c_void;
+
     /// Step 2 of running the HTML::ModuleScript, which answers whether it can run script with its settings object,
     /// and what running the script reads of it: writes its settings object, its error to rethrow, and its record (null
     /// if it has none).
@@ -129,9 +132,12 @@ fn run_a_classic_script(
 
         // 3. Otherwise, rethrow errors is false. Perform the following steps:
         // 1. Report an exception given by evaluationStatus.[[Value]] for script's settings object's global object.
+        // SAFETY: The script is live, and LibWeb returns the live global object of the realm it was parsed in.
+        let global = unsafe { web_html_classic_script_error_reporting_global(script.as_ptr()) };
         report_an_exception(
             vm,
-            settings.global_object(),
+            // SAFETY: As above.
+            unsafe { Gc::from_non_null(NonNull::new(global.cast()).expect("a classic script has a realm")) },
             exception.value(),
             None,
             OmitError::No,

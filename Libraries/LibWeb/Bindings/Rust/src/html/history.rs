@@ -100,7 +100,7 @@ impl History {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-state
-    pub(crate) fn state(&self, _: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn state(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
             return Err(dom_exception(
@@ -110,7 +110,8 @@ impl History {
         }
 
         // 2. Return this's state.
-        Ok(self.state.get())
+        // NB: Read from another wrapper world, that's a clone of it, the same one each time.
+        Ok(cx.cached_world_safe_value(self.state.get()))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#delta-traverse

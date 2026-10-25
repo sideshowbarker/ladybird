@@ -56,6 +56,13 @@ unsafe extern "C" {
     /// Whether the realm exposes the [Experimental] member with the name, which is ASCII.
     pub(crate) fn web_bindings_realm_exposes_experimental_member(realm: *mut c_void, name: ak::Span<'_, u8>) -> bool;
 
+    /// The value for a getter in the realm to return: an object of another wrapper world becomes a structured clone of
+    /// it made in the realm, or null if it can't be cloned. Anything else is the value itself.
+    pub(crate) fn web_bindings_world_safe_value(realm: *mut c_void, value: u64) -> u64;
+
+    /// Like web_bindings_world_safe_value(), but the realm's world gets the same clone of an object each time.
+    pub(crate) fn web_bindings_cached_world_safe_value(realm: *mut c_void, value: u64) -> u64;
+
     /// Runs the steps with the context while an execution context of the realm is on the stack, as an
     /// HTML::TemporaryExecutionContext puts it there, with callbacks enabled if `callbacks_enabled`.
     pub(crate) fn web_bindings_with_temporary_execution_context(
