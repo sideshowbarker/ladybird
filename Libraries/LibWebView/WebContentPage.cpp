@@ -1790,11 +1790,15 @@ ErrorOr<NonnullOwnPtr<Core::File>> WebContentPage::open_extension_resource(Strin
     auto extension = Application::extension_registry().find(extension_id);
     if (!extension)
         return Error::from_errno(ENOENT);
-    bool allowed = false;
-    for_each_extension_document([&](CanonicalNavigable const&, CanonicalDocument const&, URL::URL const& url) {
-        allowed = Application::extension_registry().may_access_resource(extension_id, path, url, client().is_private());
-        return allowed ? IterationDecision::Break : IterationDecision::Continue;
-    });
+    // The page the background host made for the extension loads the extension's own files, the manifest's
+    // "background.page" among them, though its first document is the initial about:blank one.
+    bool allowed = Application::extension_background_host().hosts_page(extension_id, *this);
+    if (!allowed) {
+        for_each_extension_document([&](CanonicalNavigable const&, CanonicalDocument const&, URL::URL const& url) {
+            allowed = Application::extension_registry().may_access_resource(extension_id, path, url, client().is_private());
+            return allowed ? IterationDecision::Break : IterationDecision::Continue;
+        });
+    }
     if (!allowed)
         return Error::from_errno(EACCES);
     return extension->open_resource(path);
