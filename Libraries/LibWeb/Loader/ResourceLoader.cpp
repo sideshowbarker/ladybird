@@ -474,8 +474,9 @@ void ResourceLoader::handle_extension_load_request(Fetch::Engine::NetworkLoadReq
             on_error(ByteString::formatted("No extension with id {}", extension_id));
             return;
         }
+        auto localized_stylesheet = Extensions::localized_extension_stylesheet(path, maybe_data.value(), extension->messages);
         FileLoadResult load_result {
-            .data = maybe_data.value().bytes(),
+            .data = localized_stylesheet.has_value() ? localized_stylesheet->bytes() : maybe_data.value().bytes(),
             .response_headers = Extensions::response_headers_for_extension_resource(path, *extension),
         };
         on_file(load_result);

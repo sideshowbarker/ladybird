@@ -288,16 +288,17 @@ void NavigationNetworkLoader::load_extension_resource(Web::Fetch::Engine::Networ
 
     // NB: The UI process reads the file off its main thread, and answers on the loop the fetch runs on.
     auto headers = Web::Extensions::response_headers_for_extension_resource(path, *extension);
-    Threading::ThreadPool::the().submit([file = file.release_value(), headers = move(headers), event_loop = Core::EventLoop::current_weak(), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+    Threading::ThreadPool::the().submit([file = file.release_value(), path = move(path), messages = extension->messages, headers = move(headers), event_loop = Core::EventLoop::current_weak(), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
         auto contents = file->read_until_eof();
-        event_loop->deferred_invoke([contents = move(contents), headers = move(headers), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+        event_loop->deferred_invoke([path = move(path), messages = move(messages), contents = move(contents), headers = move(headers), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
             if (contents.is_error()) {
                 auto error = ByteString::formatted("{}", contents.error());
                 on_complete(false, {}, error, {});
                 return;
             }
+            auto localized_stylesheet = Web::Extensions::localized_extension_stylesheet(path, contents.value(), messages);
             on_headers_received(nullptr, *headers, {}, {}, Requests::CacheState::NotCached);
-            on_data_received(nullptr, Requests::ResponseData::from_bytes(contents.value().bytes()));
+            on_data_received(nullptr, Requests::ResponseData::from_bytes(localized_stylesheet.has_value() ? localized_stylesheet->bytes() : contents.value().bytes()));
             on_complete(true, {}, {}, {});
         });
     });

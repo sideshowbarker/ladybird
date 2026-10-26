@@ -5,6 +5,7 @@
  */
 
 #include <LibCore/MimeData.h>
+#include <LibWebCommon/Extensions/Localization.h>
 #include <LibWebCommon/Extensions/ResourceResponse.h>
 
 namespace Web::Extensions {
@@ -17,6 +18,13 @@ NonnullRefPtr<HTTP::HeaderList> response_headers_for_extension_resource(StringVi
         { "Content-Security-Policy"sv, extension.extension_pages_csp.to_byte_string() },
         { "Content-Type"sv, Core::guess_mime_type_based_on_filename(path) },
     });
+}
+
+Optional<ByteString> localized_extension_stylesheet(StringView path, ReadonlyBytes contents, HashMap<String, String> const& messages)
+{
+    if (Core::guess_mime_type_based_on_filename(path) != "text/css"sv)
+        return {};
+    return MUST(substitute_message_tokens(StringView { contents }, messages, UnknownMessage::Keep));
 }
 
 }
