@@ -17,6 +17,7 @@
 #include <LibHTTP/Cookie/IncludeCredentials.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibHTTP/NetworkIsolationKey.h>
+#include <LibRequests/WebRequestContext.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
@@ -82,8 +83,17 @@ public:
     Optional<URL::URL> const& source_url() const { return m_source_url; }
     void set_source_url(URL::URL source_url) { m_source_url = move(source_url); }
 
+    Optional<Fetch::Infrastructure::Request::Initiator> const& initiator() const { return m_initiator; }
+    void set_initiator(Optional<Fetch::Infrastructure::Request::Initiator> initiator) { m_initiator = initiator; }
+
     ExtensionResourceAccess const& extension_resource_access() const { return m_extension_resource_access; }
     void set_extension_resource_access(ExtensionResourceAccess access) { m_extension_resource_access = move(access); }
+
+    Fetch::Infrastructure::WebRequestDetails const& web_request_details() const { return m_web_request_details; }
+    void set_web_request_details(Fetch::Infrastructure::WebRequestDetails details) { m_web_request_details = move(details); }
+
+    Optional<Requests::WebRequestContext> const& web_request_context() const { return m_web_request_context; }
+    void set_web_request_context(Requests::WebRequestContext context) { m_web_request_context = move(context); }
 
     Optional<URL::URL> const& top_level_creation_url() const { return m_top_level_creation_url; }
     void set_top_level_creation_url(Optional<URL::URL> url) { m_top_level_creation_url = move(url); }
@@ -112,7 +122,10 @@ private:
     bool m_is_navigation_request { false };
     Fetch::Infrastructure::Request::Priority m_priority { Fetch::Infrastructure::Request::Priority::Auto };
     Optional<URL::URL> m_source_url;
+    Optional<Fetch::Infrastructure::Request::Initiator> m_initiator;
     ExtensionResourceAccess m_extension_resource_access;
+    Fetch::Infrastructure::WebRequestDetails m_web_request_details;
+    Optional<Requests::WebRequestContext> m_web_request_context;
     Optional<URL::URL> m_top_level_creation_url;
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;

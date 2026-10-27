@@ -96,6 +96,8 @@ struct ClientContext {
     // What extensions decide the client's requests by, which is taken only while any extension is enabled.
     // The URL that decides which of an extension's web-accessible resources the client may load.
     Optional<URL::URL> extension_resource_initiator_url {};
+    // The URL of the responsible document, as extensions' webRequest listeners are told of it.
+    Optional<URL::URL> web_request_document_url {};
 };
 
 // A request's client context, taken when the fetch started, or, for a client another process hosts, made from what

@@ -707,6 +707,26 @@ pub struct Requests_NetworkUsage {
     pub upload_bytes: u64,
 }
 
+/// `Requests::WebRequestNavigable`: a navigable's cross-process ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Requests_WebRequestNavigable {
+    pub namespace_id: u64,
+    pub local_id: u64,
+}
+
+/// `Requests::WebRequestContext`: what a page's process knows about a request that extensions' webRequest listeners
+/// ask about.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Requests_WebRequestContext {
+    pub serial: u64,
+    pub r#type: Utf8String,
+    pub document_url: Option<URL_URL>,
+    pub origin_url: Option<URL_URL>,
+    pub page_id: u64,
+    pub navigable: Option<Requests_WebRequestNavigable>,
+    pub is_navigation: bool,
+}
+
 /// `Requests::ExportedRequest`: a response on its way from the RequestServer that fetched it to the one whose site
 /// navigates to it.
 #[derive(Debug, Encode, Decode)]

@@ -528,6 +528,7 @@ pub fn start_request(request_id: u64, url: &str) -> request_server::messages::St
             is_top_level_navigation: false,
             is_safe_method: false,
         },
+        web_request_context: None,
     }
 }
 

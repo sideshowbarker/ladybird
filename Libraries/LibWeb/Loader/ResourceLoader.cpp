@@ -26,6 +26,7 @@
 #include <LibURL/Parser.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Extensions/ExtensionSet.h>
+#include <LibWeb/Extensions/WebRequestType.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
@@ -621,6 +622,9 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
         return nullptr;
     }
 
+    if (auto context = Extensions::web_request_context_for(request, page.ptr()); context.has_value())
+        request.set_web_request_context(context.release_value());
+
     auto protocol_request = start_network_request(request, transfer_lease);
     if (!protocol_request) {
         on_complete(false, {}, "Failed to start network request"sv, {});
@@ -681,7 +685,7 @@ RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::N
         : Requests::RequestClient::CacheMissNotification::No;
     auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
     auto headers = request.headers().with_normalized_values();
-    auto protocol_request = request_client->start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, request.network_isolation_key());
+    auto protocol_request = request_client->start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, request.network_isolation_key(), request.web_request_context());
     if (!protocol_request) {
         log_failure(request, "Failed to initiate load"sv);
         return nullptr;

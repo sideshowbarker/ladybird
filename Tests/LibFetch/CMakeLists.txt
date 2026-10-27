@@ -8,6 +8,7 @@ set(TEST_SOURCES
     TestFetchEngineRecord.cpp
     TestFetchExecutor.cpp
     TestFetchWholeBodyRead.cpp
+    TestWebRequestType.cpp
 )
 
 target_sources(TestLibFetch PRIVATE ${TEST_SOURCES})

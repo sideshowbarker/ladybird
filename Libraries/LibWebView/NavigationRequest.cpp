@@ -143,6 +143,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .content_blocker_source_url = source_navigable.active_document_url(),
         .keepalive_quota_accountant = Web::Fetch::Infrastructure::KeepaliveQuotaAccountant::create(),
         .extension_resource_initiator_url = url_for_extension_matching(source_navigable),
+        .web_request_document_url = url_for_extension_matching(source_navigable).value_or(source_navigable.active_document_url()),
     });
 }
 
@@ -190,6 +191,9 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     request->set_policy_container(Web::HTML::create_a_policy_container_from_serialized_policy_container(source_snapshot_params.source_policy_container));
     request->set_traversable_for_user_prompts(navigable.top_level_traversable().id());
     request->set_browsing_context_group_has_multiple_contexts(source_snapshot_params.browsing_context_group_has_multiple_contexts);
+
+    // NB: Extensions' webRequest listeners are told which frame a navigation loads into.
+    request->set_web_request_navigable(navigable.id());
 
     // 4. If navigable is a top-level traversable, then set request's top-level navigation initiator origin to entry's
     //    document state's initiator origin.

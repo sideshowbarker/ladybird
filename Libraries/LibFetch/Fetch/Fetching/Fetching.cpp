@@ -2292,6 +2292,8 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     load_request.set_priority(request->priority());
     load_request.set_source_url(content_blocker_source_url_for_request(*request));
     load_request.set_network_isolation_key(Infrastructure::determine_the_network_partition_key(*request));
+    load_request.set_initiator(request->initiator());
+    load_request.set_web_request_details(request->web_request_details());
     if (request->current_url().scheme() == Extensions::scheme)
         load_request.set_extension_resource_access(extension_resource_access_for(*request));
 
