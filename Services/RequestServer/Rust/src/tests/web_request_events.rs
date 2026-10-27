@@ -4,12 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::harness::{TestHttpServer, TestService, default_options, run_test, start_request};
-use crate::ipc_types::{
-    HTTP_Cookie_IncludeCredentials, RequestServer_SiteBinding, Requests_WebRequestContext,
-    Requests_WebRequestEvent as Event, Requests_WebRequestEventDetails, Requests_WebRequestInterest, request_server,
-    request_server_control, request_server_control_client,
+use libhttp_rust::cache::{CacheMode, TEST_CACHE_ENABLED_HEADER};
+
+use super::harness::{
+    TemporaryDirectory, TestClient, TestHttpServer, TestService, create_test_disk_cache, default_options, header,
+    network_isolation_key, run_test, start_request,
 };
+use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
+use crate::ipc_types::{
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, RequestServer_SiteBinding, Requests_NetworkError,
+    Requests_WebRequestContext, Requests_WebRequestDecision, Requests_WebRequestEvent as Event,
+    Requests_WebRequestEventDetails, Requests_WebRequestInterest, request_server, request_server_control,
+    request_server_control_client,
+};
+use crate::server::Options;
 
 const EVENTS: [Event; 9] = [
     Event::BeforeRequest,
@@ -24,6 +32,10 @@ const EVENTS: [Event; 9] = [
 ];
 
 fn listen_to_every_event(service: &TestService, types: &[&str]) {
+    listen(service, types, false);
+}
+
+fn listen(service: &TestService, types: &[&str], blocking: bool) {
     service.post(request_server_control::messages::SetWebRequestInterest {
         interest: EVENTS
             .iter()
@@ -31,7 +43,7 @@ fn listen_to_every_event(service: &TestService, types: &[&str]) {
                 event,
                 urls: vec!["<all_urls>".into()],
                 types: types.iter().map(|&t| t.into()).collect(),
-                blocking: false,
+                blocking,
             })
             .collect(),
     });
@@ -150,6 +162,461 @@ fn a_failed_request_reports_its_error_name() {
         assert_eq!(
             last.error.as_ref().map(|error| error.0.as_slice()),
             Some(b"NS_ERROR_CONNECTION_REFUSED".as_slice())
+        );
+    });
+}
+
+const NO_DECISION: Requests_WebRequestDecision = Requests_WebRequestDecision {
+    cancel: false,
+    redirect_url: None,
+    request_headers: None,
+    response_headers: None,
+};
+
+/// Answers each event that waits for an answer with what `decide` says, until `done` is, and then until the request
+/// ends. Returns what `done` gave, and every event of the request.
+async fn decide_until<Output>(
+    service: &mut TestService,
+    done: impl Future<Output = Output>,
+    decide: impl Fn(&Requests_WebRequestEventDetails) -> Requests_WebRequestDecision,
+) -> (Output, Vec<Requests_WebRequestEventDetails>) {
+    let mut events = Vec::new();
+    let output = service
+        .handle_messages_until(done, |service, message| {
+            let request_server_control_client::Message::WebRequestEvent(event) = message else {
+                return;
+            };
+            if event.wants_answer {
+                service.post(request_server_control::messages::WebRequestDecision {
+                    client_id: event.client_id,
+                    request_id: event.request_id,
+                    decision: decide(&event.details),
+                });
+            }
+            events.push(event.details);
+        })
+        .await;
+    if !events
+        .last()
+        .is_some_and(|details| matches!(details.event, Event::Completed | Event::ErrorOccurred))
+    {
+        events.extend(events_until_the_end(service).await);
+    }
+    (output, events)
+}
+
+const RESPONSE: &str = "HTTP/1.1 200 OK\r\n\
+                        Content-Length: 2\r\n\
+                        Cache-Control: no-store\r\n\
+                        \r\n\
+                        ok";
+
+#[test]
+fn a_blocking_listener_cancels_a_request_before_it_starts() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let (finished, events) = decide_until(&mut service, client.wait_for_request_finished(1), |details| {
+            Requests_WebRequestDecision {
+                cancel: details.event == Event::BeforeRequest,
+                ..NO_DECISION
+            }
+        })
+        .await;
+
+        assert_eq!(finished.network_error, Some(Requests_NetworkError::BlockedByExtension));
+        assert_eq!(
+            events.iter().map(|details| details.event).collect::<Vec<_>>(),
+            [Event::BeforeRequest, Event::ErrorOccurred]
+        );
+        assert_eq!(
+            events[1].error.as_ref().map(|error| error.0.as_slice()),
+            Some(b"NS_ERROR_ABORT".as_slice())
+        );
+        assert!(server.request_heads().is_empty());
+    });
+}
+
+#[test]
+fn a_blocking_listener_replaces_the_headers_a_request_sends() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let (finished, events) = decide_until(&mut service, client.wait_for_request_finished(1), |details| {
+            if details.event != Event::BeforeSendHeaders {
+                return NO_DECISION;
+            }
+            let mut headers = details.request_headers.clone().expect("the headers go with the event");
+            headers.push(header("X-Added-By-Extension", "yes"));
+            Requests_WebRequestDecision {
+                request_headers: Some(headers),
+                ..NO_DECISION
+            }
+        })
+        .await;
+
+        assert_eq!(finished.network_error, None);
+        let send_headers = events
+            .iter()
+            .find(|details| details.event == Event::SendHeaders)
+            .expect("onSendHeaders is reported");
+        assert!(
+            send_headers
+                .request_headers
+                .as_ref()
+                .is_some_and(|headers| headers.iter().any(|header| header.name.0 == b"X-Added-By-Extension"))
+        );
+        assert!(
+            server.request_heads()[0]
+                .to_ascii_lowercase()
+                .contains("x-added-by-extension: yes")
+        );
+    });
+}
+
+#[test]
+fn a_blocking_listener_replaces_the_headers_of_a_response() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let (headers, _) = decide_until(&mut service, client.wait_for_headers(1), |details| {
+            if details.event != Event::HeadersReceived {
+                return NO_DECISION;
+            }
+            let mut headers = details.response_headers.clone().expect("the headers go with the event");
+            headers.push(header("X-Replaced", "yes"));
+            Requests_WebRequestDecision {
+                response_headers: Some(headers),
+                ..NO_DECISION
+            }
+        })
+        .await;
+
+        assert!(
+            headers
+                .response_headers
+                .iter()
+                .any(|header| header.name.0 == b"X-Replaced" && header.value.0 == b"yes")
+        );
+    });
+}
+
+fn events_of(events: &[Requests_WebRequestEventDetails]) -> Vec<Event> {
+    events.iter().map(|details| details.event).collect()
+}
+
+fn has_header(headers: &Option<Vec<crate::ipc_types::HTTP_Header>>, name: &[u8]) -> bool {
+    headers
+        .as_ref()
+        .is_some_and(|headers| headers.iter().any(|header| header.name.0.eq_ignore_ascii_case(name)))
+}
+
+#[test]
+fn a_300_response_with_a_location_is_not_a_redirect() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(
+            "HTTP/1.1 300 Multiple Choices\r\n\
+             Location: /elsewhere\r\n\
+             Content-Length: 2\r\n\
+             Cache-Control: no-store\r\n\
+             \r\n\
+             ok",
+        )
+        .await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let (_, events) = decide_until(&mut service, client.wait_for_request_finished(1), |_| NO_DECISION).await;
+
+        let events = events_of(&events);
+        assert!(!events.contains(&Event::BeforeRedirect), "{events:?}");
+        assert_eq!(events.last(), Some(&Event::Completed));
+    });
+}
+
+#[test]
+fn a_redirect_whose_location_a_listener_removes_completes_as_a_response() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(
+            "HTTP/1.1 302 Found\r\n\
+             Location: /elsewhere\r\n\
+             Content-Length: 2\r\n\
+             Cache-Control: no-store\r\n\
+             \r\n\
+             ok",
+        )
+        .await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let (_, events) = decide_until(&mut service, client.wait_for_request_finished(1), |details| {
+            if details.event != Event::HeadersReceived {
+                return NO_DECISION;
+            }
+            let mut headers = details.response_headers.clone().expect("the headers go with the event");
+            headers.retain(|header| !header.name.0.eq_ignore_ascii_case(b"Location"));
+            Requests_WebRequestDecision {
+                response_headers: Some(headers),
+                ..NO_DECISION
+            }
+        })
+        .await;
+
+        let events = events_of(&events);
+        assert!(!events.contains(&Event::BeforeRedirect), "{events:?}");
+        assert_eq!(events.last(), Some(&Event::Completed));
+    });
+}
+
+/// A body whose content coding libcurl can't decode, so that the service fetches it again with decoding disabled.
+const UNDECODABLE_RESPONSE: &str = "HTTP/1.1 200 OK\r\n\
+                                    Content-Type: text/plain\r\n\
+                                    Content-Encoding: base64\r\n\
+                                    Content-Length: 4\r\n\
+                                    Connection: close\r\n\
+                                    \r\n\
+                                    aGk=";
+
+#[test]
+fn a_cookie_a_listener_removes_stays_removed_when_the_request_is_retried() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(UNDECODABLE_RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            cache_mode: HTTP_CacheMode(CacheMode::NoStore),
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let finished = service
+            .handle_messages_until(client.wait_for_request_finished(1), |service, message| match message {
+                request_server_control_client::Message::RetrieveHttpCookie(retrieve) => {
+                    service.post(request_server_control::messages::RetrievedHttpCookie {
+                        client_id: retrieve.client_id,
+                        request_id: retrieve.request_id,
+                        request_type: retrieve.request_type,
+                        cookie_request_id: retrieve.cookie_request_id,
+                        cookie: "session=1".into(),
+                    });
+                }
+                request_server_control_client::Message::WebRequestEvent(event) if event.wants_answer => {
+                    let mut decision = NO_DECISION;
+                    if event.details.event == Event::BeforeSendHeaders {
+                        let mut headers = event
+                            .details
+                            .request_headers
+                            .clone()
+                            .expect("the headers go with the event");
+                        headers.retain(|header| !header.name.0.eq_ignore_ascii_case(b"Cookie"));
+                        decision.request_headers = Some(headers);
+                    }
+                    service.post(request_server_control::messages::WebRequestDecision {
+                        client_id: event.client_id,
+                        request_id: event.request_id,
+                        decision,
+                    });
+                }
+                _ => {}
+            })
+            .await;
+
+        assert_eq!(finished.network_error, None);
+        let heads = server.request_heads();
+        assert_eq!(heads.len(), 2);
+        for head in heads {
+            assert!(!head.contains("session=1"), "{head}");
+        }
+    });
+}
+
+#[test]
+fn a_listener_edits_the_response_of_a_retried_request() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(UNDECODABLE_RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            cache_mode: HTTP_CacheMode(CacheMode::NoStore),
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let (headers, _) = decide_until(&mut service, client.wait_for_headers(1), |details| {
+            if details.event != Event::HeadersReceived {
+                return NO_DECISION;
+            }
+            let mut headers = details.response_headers.clone().expect("the headers go with the event");
+            headers.push(header("X-Replaced", "yes"));
+            Requests_WebRequestDecision {
+                response_headers: Some(headers),
+                ..NO_DECISION
+            }
+        })
+        .await;
+
+        assert_eq!(server.request_heads().len(), 2);
+        assert!(
+            headers
+                .response_headers
+                .iter()
+                .any(|header| header.name.0 == b"X-Replaced")
+        );
+    });
+}
+
+#[test]
+fn a_revalidated_response_reaches_header_listeners_as_stored() {
+    let cache_directory = TemporaryDirectory::new("web-request-revalidation");
+    let options = Options {
+        disk_cache: Some(create_test_disk_cache(&cache_directory)),
+        ..default_options()
+    };
+    run_test(options, async |mut service| {
+        let server = ScriptedHttpServer::start(|connection_index| {
+            Some(ServerResponse::at_once(if connection_index == 0 {
+                "HTTP/1.1 200 OK\r\n\
+                 Content-Length: 2\r\n\
+                 Cache-Control: no-cache\r\n\
+                 ETag: \"v1\"\r\n\
+                 X-Stored: yes\r\n\
+                 Connection: close\r\n\
+                 \r\n\
+                 ok"
+            } else {
+                "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+            }))
+        });
+        let url = server.url("/resource");
+        let start = |client: &TestClient, request_id: u64| {
+            client.post(request_server::messages::StartRequest {
+                // The disk cache only stores responses to requests that opt in while it runs in test mode.
+                request_headers: vec![header(TEST_CACHE_ENABLED_HEADER, "1")],
+                network_isolation_key: Some(network_isolation_key("http://localhost", Some("http://localhost"))),
+                include_credentials: HTTP_Cookie_IncludeCredentials::No,
+                web_request_context: Some(context(request_id, "script")),
+                ..start_request(request_id, &url)
+            });
+        };
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        start(&client, 1);
+        client.wait_for_request_to_finish(1).await;
+
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+        start(&client, 2);
+        let (finished, events) =
+            decide_until(&mut service, client.wait_for_request_to_finish(2), |_| NO_DECISION).await;
+
+        assert_eq!(finished.cache_status.as_deref(), Some("read-from-cache"));
+        assert!(
+            events.iter().any(|details| details.event == Event::HeadersReceived
+                && details.from_cache
+                && has_header(&details.response_headers, b"X-Stored")),
+            "{:?}",
+            events_of(&events)
+        );
+    });
+}
+
+#[test]
+fn a_cookie_a_listener_leaves_alone_is_refreshed_when_the_request_is_retried() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(UNDECODABLE_RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            cache_mode: HTTP_CacheMode(CacheMode::NoStore),
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let mut lookups = 0;
+        service
+            .handle_messages_until(client.wait_for_request_finished(1), |service, message| match message {
+                request_server_control_client::Message::RetrieveHttpCookie(retrieve) => {
+                    lookups += 1;
+                    service.post(request_server_control::messages::RetrievedHttpCookie {
+                        client_id: retrieve.client_id,
+                        request_id: retrieve.request_id,
+                        request_type: retrieve.request_type,
+                        cookie_request_id: retrieve.cookie_request_id,
+                        cookie: format!("session={lookups}").into(),
+                    });
+                }
+                request_server_control_client::Message::WebRequestEvent(event) if event.wants_answer => {
+                    let mut decision = NO_DECISION;
+                    if event.details.event == Event::BeforeSendHeaders {
+                        let mut headers = event
+                            .details
+                            .request_headers
+                            .clone()
+                            .expect("the headers go with the event");
+                        headers.push(header("X-Added-By-Extension", "yes"));
+                        decision.request_headers = Some(headers);
+                    }
+                    service.post(request_server_control::messages::WebRequestDecision {
+                        client_id: event.client_id,
+                        request_id: event.request_id,
+                        decision,
+                    });
+                }
+                _ => {}
+            })
+            .await;
+
+        let heads = server.request_heads();
+        assert_eq!(heads.len(), 2);
+        assert!(
+            heads[1].contains("session=2") && !heads[1].contains("session=1"),
+            "{}",
+            heads[1]
+        );
+        assert!(
+            heads[1].to_ascii_lowercase().contains("x-added-by-extension: yes"),
+            "{}",
+            heads[1]
         );
     });
 }

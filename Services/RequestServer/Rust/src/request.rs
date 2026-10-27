@@ -47,8 +47,8 @@ use crate::ipc_types::{
     HTTP_Cookie_SameSite, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_HSTS_ParsedHSTSPolicy,
     HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
     Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, Requests_WebRequestContext,
-    Requests_WebRequestEvent, Requests_WebRequestEventDetails, URL_URL, UnixDateTime, file_to_send, request_client,
-    request_server_control_client,
+    Requests_WebRequestDecision, Requests_WebRequestEvent, Requests_WebRequestEventDetails, URL_URL, UnixDateTime,
+    file_to_send, request_client, request_server_control_client,
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::server::{Server, Transfer};
@@ -105,6 +105,8 @@ enum State {
     Connect,
     /// Issue a network request to fetch the URL.
     Fetch,
+    /// Wait for extensions' webRequest listeners to decide what happens to the request.
+    WaitForWebRequest,
     /// Finalize the request with the client.
     Complete,
     /// Any error occurred during the request's lifetime.
@@ -125,6 +127,7 @@ impl State {
             Self::RetrieveCookie => "RetrieveCookie",
             Self::Connect => "Connect",
             Self::Fetch => "Fetch",
+            Self::WaitForWebRequest => "WaitForWebRequest",
             Self::Complete => "Complete",
             Self::Error => "Error",
         }
@@ -143,6 +146,15 @@ enum ResponseStorageState {
 enum ResponseStorageContinuation {
     FetchComplete(c_int),
     UnpauseTransfer,
+}
+
+/// How a request that waits for its extensions' blocking webRequest listeners goes on once they decide.
+#[derive(Clone, Copy)]
+enum WebRequestWait {
+    BeforeRequest,
+    BeforeSendHeaders,
+    HeadersReceived(ResponseStorageContinuation),
+    CachedHeadersReceived,
 }
 
 struct PendingResponseStorage {
@@ -351,6 +363,7 @@ pub struct Request {
 
     cookie_request_id: Option<u64>,
     appended_cookie_header: bool,
+    cookie_set_by_web_request: bool,
 
     response_storage_state: ResponseStorageState,
     response_storage_request_id: Option<u64>,
@@ -390,6 +403,10 @@ pub struct Request {
     web_request_context: Option<Requests_WebRequestContext>,
     reported_web_request_events: u16,
     web_request_ended: bool,
+    web_request_wait: Option<WebRequestWait>,
+    web_request_ip: Option<Vec<u8>>,
+    /// A navigation's response can move to another client; listeners keep hearing of it as the request it began as.
+    web_request_client_id: i32,
     informed_client_requires_network: bool,
     informed_client_request_started: bool,
 
@@ -795,6 +812,7 @@ impl Request {
                 state: State::Init,
                 cookie_request_id: None,
                 appended_cookie_header: false,
+                cookie_set_by_web_request: false,
                 response_storage_state: ResponseStorageState::NotStarted,
                 response_storage_request_id: None,
                 response_storage_continuation: None,
@@ -829,6 +847,9 @@ impl Request {
                 web_request_context: parameters.web_request_context,
                 reported_web_request_events: 0,
                 web_request_ended: false,
+                web_request_wait: None,
+                web_request_ip: None,
+                web_request_client_id: client.id,
                 informed_client_requires_network: false,
                 informed_client_request_started: false,
                 curl_result_code: None,
@@ -1446,7 +1467,12 @@ impl Request {
         }
 
         match self.response_storage_state {
-            ResponseStorageState::NotStarted => self.report_web_request_headers_received(),
+            // Blocking listeners may replace the response's headers before anything acts on them, or cancel it.
+            ResponseStorageState::NotStarted => {
+                if self.report_web_request_headers_received(Some(WebRequestWait::HeadersReceived(continuation))) {
+                    return true;
+                }
+            }
             ResponseStorageState::Pending => return true,
             ResponseStorageState::Done => return false,
         }
@@ -1974,13 +2000,21 @@ impl Request {
             State::RetrieveCookie => self.handle_retrieve_cookie_state(),
             State::Connect => self.handle_connect_state(),
             State::Fetch => self.handle_fetch_state(),
+            State::WaitForWebRequest => {}
             State::Complete => self.handle_complete_state(),
             State::Error => self.handle_error_state(),
         }
     }
 
     fn handle_initial_state(&mut self) {
-        self.report_web_request_event(Requests_WebRequestEvent::BeforeRequest, |_, _| {});
+        if self.report_web_request_event(
+            Requests_WebRequestEvent::BeforeRequest,
+            |_, _| {},
+            Some(WebRequestWait::BeforeRequest),
+        ) {
+            self.transition_to_state(State::WaitForWebRequest);
+            return;
+        }
 
         // Check for resource substitution before anything else.
         if let Some(substitutions) = &self.server.options.resource_substitutions
@@ -2188,7 +2222,24 @@ impl Request {
         self.reason_phrase = cache_entry_reader.reason_phrase().map(str::to_owned);
         self.response_headers = cache_entry_reader.response_headers().clone();
         self.cache_status = CacheStatus::ReadFromCache;
+        if self.cache_entry_was_revalidated {
+            // Listeners heard the 304; they hear the stored response it freshened too.
+            self.forget_reported_web_request_event(Requests_WebRequestEvent::HeadersReceived);
+        }
 
+        // A stored response reaches blocking onHeadersReceived listeners as one from the network does, before the page
+        // gets any of it.
+        if self.report_web_request_headers_received(Some(WebRequestWait::CachedHeadersReceived)) {
+            self.transition_to_state(State::WaitForWebRequest);
+            return;
+        }
+        self.send_cached_response();
+    }
+
+    fn send_cached_response(&mut self) {
+        let Some(cache_entry_reader) = &mut self.cache_entry_reader else {
+            return self.fail_with(Requests_NetworkError::CacheReadFailed);
+        };
         let prefix = self
             .transfer_lease
             .is_some()
@@ -2487,7 +2538,7 @@ impl Request {
     }
 
     fn handle_retrieve_cookie_state(&mut self) {
-        if self.include_credentials == HTTP_Cookie_IncludeCredentials::No {
+        if self.include_credentials == HTTP_Cookie_IncludeCredentials::No || self.cookie_set_by_web_request {
             self.transition_to_state(State::Fetch);
             return;
         }
@@ -2622,14 +2673,26 @@ impl Request {
             ak::dbgln!("RequestServer: DNS lookup successful");
         }
 
+        // The headers are final now, so listeners see what goes out, and blocking ones may change it.
+        if self.report_web_request_event(
+            Requests_WebRequestEvent::BeforeSendHeaders,
+            Self::fill_web_request_request_headers,
+            Some(WebRequestWait::BeforeSendHeaders),
+        ) {
+            self.transition_to_state(State::WaitForWebRequest);
+            return;
+        }
+        self.report_web_request_event(
+            Requests_WebRequestEvent::SendHeaders,
+            Self::fill_web_request_request_headers,
+            None,
+        );
+
         if !self.create_easy_handle() {
             return;
         }
 
         let is_revalidation_request = self.is_revalidation_request();
-
-        self.report_web_request_send_headers();
-
         if !is_revalidation_request
             && !self.informed_client_request_started
             && self.inform_client_request_started().is_err()
@@ -2880,6 +2943,8 @@ impl Request {
             self.close_disk_cache_entry(DiskCacheEntryOutcome::Complete);
 
             if self.export.is_some() {
+                // The response finishes here, though another RequestServer streams it on to its page.
+                self.report_web_request_completed();
                 self.write_export_result();
             } else {
                 self.report_web_request_completed();
@@ -3202,7 +3267,7 @@ impl Request {
             self.status_code = Some(self.acquire_status_code());
         }
 
-        self.report_web_request_headers_received();
+        self.report_web_request_headers_received(None);
         self.report_web_request_response_started();
 
         let status_code = self.status_code.unwrap_or(0);
@@ -3508,6 +3573,7 @@ fn web_request_error_name(error: Requests_NetworkError) -> &'static [u8] {
         Requests_NetworkError::MalformedUrl => b"NS_ERROR_MALFORMED_URI",
         Requests_NetworkError::IncompleteContent => b"NS_ERROR_NET_INTERRUPT",
         Requests_NetworkError::InvalidContentEncoding => b"NS_ERROR_INVALID_CONTENT_ENCODING",
+        Requests_NetworkError::BlockedByExtension => b"NS_ERROR_ABORT",
         Requests_NetworkError::SSLHandshakeFailed
         | Requests_NetworkError::SSLVerificationFailed
         | Requests_NetworkError::SSLSelfSignedCertificate
@@ -3523,25 +3589,37 @@ fn web_request_error_name(error: Requests_NetworkError) -> &'static [u8] {
     }
 }
 
+fn cookie_values(headers: &HeaderList) -> Vec<&[u8]> {
+    headers
+        .headers()
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case(b"Cookie"))
+        .map(|header| header.value.as_slice())
+        .collect()
+}
+
 const WEB_REQUEST_ABORTED_ERROR_NAME: &[u8] = b"NS_BINDING_ABORTED";
 
 /// What extensions' webRequest listeners hear about a request: each event at most once, and only while some listener
 /// wants it.
 impl Request {
+    /// Returns whether the request now waits for the listeners' decision, which a wait allows for an event they can
+    /// change; the wait then says how the request goes on.
     fn report_web_request_event(
         &mut self,
         event: Requests_WebRequestEvent,
         fill: impl FnOnce(&Self, &mut Requests_WebRequestEventDetails),
-    ) {
+        wait: Option<WebRequestWait>,
+    ) -> bool {
         let Some(context) = &self.web_request_context else {
-            return;
+            return false;
         };
         if self.web_request_ended {
-            return;
+            return false;
         }
         let bit = 1u16 << event as u8;
         if self.reported_web_request_events & bit != 0 {
-            return;
+            return false;
         }
         let context = context.clone();
         self.reported_web_request_events |= bit;
@@ -3553,17 +3631,15 @@ impl Request {
         }
 
         let request_type = context.r#type.as_str().unwrap_or_default();
-        if !self
-            .server
-            .web_request_interest
-            .borrow()
-            .should_report(event, &self.url, request_type)
-        {
-            return;
+        let interest = self.server.web_request_interest.borrow();
+        if !interest.should_report(event, &self.url, request_type) {
+            return false;
         }
         if !self.server.has_control_connection() {
-            return;
+            return false;
         }
+        let wants_answer = wait.is_some() && interest.wants_answer(event, &self.url, request_type);
+        drop(interest);
 
         let mut details = Requests_WebRequestEventDetails {
             event,
@@ -3580,28 +3656,67 @@ impl Request {
             error: None,
         };
         fill(self, &mut details);
+        if wants_answer {
+            self.web_request_wait = wait;
+        }
         self.server
             .post_to_control(request_server_control_client::messages::WebRequestEvent {
-                client_id: self.client.id,
+                client_id: self.web_request_client_id,
                 request_id: self.request_id,
                 details,
-                wants_answer: false,
+                wants_answer,
             });
+        wants_answer
+    }
+
+    pub fn notify_web_request_decision(&mut self, decision: Requests_WebRequestDecision) {
+        let Some(wait) = self.web_request_wait.take() else {
+            return;
+        };
+        if decision.cancel {
+            self.free_curl_structs();
+            self.fail_with(Requests_NetworkError::BlockedByExtension);
+            return;
+        }
+        match wait {
+            WebRequestWait::BeforeRequest => self.transition_to_state(State::Init),
+            WebRequestWait::BeforeSendHeaders => {
+                if let Some(headers) = decision.request_headers {
+                    let headers = from_wire_headers(headers);
+                    // A retry sends a Cookie field the listener changed as it is, rather than refreshing it.
+                    if cookie_values(&headers) != cookie_values(&self.request_headers) {
+                        self.appended_cookie_header = false;
+                        self.cookie_set_by_web_request = true;
+                    }
+                    self.request_headers = headers;
+                }
+                self.transition_to_state(State::Fetch);
+            }
+            WebRequestWait::HeadersReceived(continuation) => {
+                if let Some(headers) = decision.response_headers {
+                    self.response_headers = from_wire_headers(headers);
+                }
+                match continuation {
+                    ResponseStorageContinuation::FetchComplete(result_code) => self.handle_fetch_complete(result_code),
+                    ResponseStorageContinuation::UnpauseTransfer => self.unpause_transfer_later(),
+                }
+            }
+            WebRequestWait::CachedHeadersReceived => {
+                if let Some(headers) = decision.response_headers {
+                    self.response_headers = from_wire_headers(headers);
+                }
+                self.state = State::ReadCache;
+                self.send_cached_response();
+            }
+        }
     }
 
     pub fn report_web_request_aborted(&mut self) {
         self.report_web_request_error(WEB_REQUEST_ABORTED_ERROR_NAME);
     }
 
-    fn report_web_request_send_headers(&mut self) {
-        for event in [
-            Requests_WebRequestEvent::BeforeSendHeaders,
-            Requests_WebRequestEvent::SendHeaders,
-        ] {
-            self.report_web_request_event(event, |request, details| {
-                details.request_headers = Some(to_wire_headers(&request.request_headers));
-            });
-        }
+    fn fill_web_request_request_headers(&self, details: &mut Requests_WebRequestEventDetails) {
+        details.request_headers = Some(to_wire_headers(&self.request_headers));
     }
 
     fn web_request_status_line(&self) -> ByteString {
@@ -3624,11 +3739,30 @@ impl Request {
         ByteString(status_line.into_bytes())
     }
 
+    /// Notes the address the response came from, while the transfer that brought it is still here to ask.
+    fn note_web_request_ip(&mut self) {
+        if self.easy.is_null() {
+            return;
+        }
+        let mut ip: *const c_char = std::ptr::null();
+        // SAFETY: The easy handle is alive, and the info is written as a string that libcurl owns.
+        let result = unsafe { curl_easy_getinfo(self.easy, CURLINFO_PRIMARY_IP, &raw mut ip) };
+        if result != CURLE_OK || ip.is_null() {
+            return;
+        }
+        // SAFETY: libcurl returned a NUL-terminated string that lives as long as the easy handle.
+        let ip = unsafe { std::ffi::CStr::from_ptr(ip) }.to_bytes();
+        if !ip.is_empty() {
+            self.web_request_ip = Some(ip.to_vec());
+        }
+    }
+
     fn fill_web_request_response(&self, details: &mut Requests_WebRequestEventDetails) {
         details.status_code = self.status_code;
         details.status_line = Some(self.web_request_status_line());
         details.response_headers = Some(to_wire_headers(&self.response_headers));
         details.from_cache = self.cache_status == CacheStatus::ReadFromCache;
+        details.ip = self.web_request_ip.clone().map(ByteString);
     }
 
     fn web_request_redirect_url(&self) -> Option<Url> {
@@ -3639,30 +3773,20 @@ impl Request {
         )
     }
 
-    fn report_web_request_headers_received(&mut self) {
+    fn report_web_request_headers_received(&mut self, wait: Option<WebRequestWait>) -> bool {
         if self.web_request_context.is_none() {
-            return;
+            return false;
         }
         if self.status_code.is_none() {
             self.status_code = Some(self.acquire_status_code());
         }
 
-        self.report_web_request_event(Requests_WebRequestEvent::HeadersReceived, |request, details| {
-            request.fill_web_request_response(details);
-            if request.easy.is_null() {
-                return;
-            }
-            let mut ip: *const c_char = std::ptr::null();
-            // SAFETY: The easy handle is alive, and the info is written as a string that libcurl owns.
-            let result = unsafe { curl_easy_getinfo(request.easy, CURLINFO_PRIMARY_IP, &raw mut ip) };
-            if result == CURLE_OK && !ip.is_null() {
-                // SAFETY: libcurl returned a NUL-terminated string that lives as long as the easy handle.
-                let ip = unsafe { std::ffi::CStr::from_ptr(ip) }.to_bytes();
-                if !ip.is_empty() {
-                    details.ip = Some(ByteString(ip.to_vec()));
-                }
-            }
-        });
+        self.note_web_request_ip();
+        self.report_web_request_event(
+            Requests_WebRequestEvent::HeadersReceived,
+            Self::fill_web_request_response,
+            wait,
+        )
     }
 
     fn report_web_request_response_started(&mut self) {
@@ -3677,15 +3801,20 @@ impl Request {
         } else {
             Requests_WebRequestEvent::ResponseStarted
         };
-        self.report_web_request_event(event, |request, details| {
-            request.fill_web_request_response(details);
-            if redirected {
-                details.redirect_url = request.web_request_redirect_url().map(|url| URL_URL {
-                    serialized: ByteString(url.as_str().as_bytes().to_vec()),
-                    blob_url_entry: None,
-                });
-            }
-        });
+        self.note_web_request_ip();
+        self.report_web_request_event(
+            event,
+            |request, details| {
+                request.fill_web_request_response(details);
+                if redirected {
+                    details.redirect_url = request.web_request_redirect_url().map(|url| URL_URL {
+                        serialized: ByteString(url.as_str().as_bytes().to_vec()),
+                        blob_url_entry: None,
+                    });
+                }
+            },
+            None,
+        );
         // The redirect's own response never completes as far as listeners can tell.
         if redirected {
             self.web_request_ended = true;
@@ -3697,14 +3826,19 @@ impl Request {
     }
 
     fn report_web_request_completed(&mut self) {
-        self.report_web_request_event(Requests_WebRequestEvent::Completed, |request, details| {
-            request.fill_web_request_response(details);
-        });
+        self.note_web_request_ip();
+        self.report_web_request_event(
+            Requests_WebRequestEvent::Completed,
+            Self::fill_web_request_response,
+            None,
+        );
     }
 
     fn report_web_request_error(&mut self, error_name: &[u8]) {
-        self.report_web_request_event(Requests_WebRequestEvent::ErrorOccurred, |_, details| {
-            details.error = Some(ByteString(error_name.to_vec()));
-        });
+        self.report_web_request_event(
+            Requests_WebRequestEvent::ErrorOccurred,
+            |_, details| details.error = Some(ByteString(error_name.to_vec())),
+            None,
+        );
     }
 }

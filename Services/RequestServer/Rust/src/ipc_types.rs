@@ -658,6 +658,7 @@ pub enum Requests_NetworkError {
     InvalidContentEncoding,
     RequestServerDied,
     CacheReadFailed,
+    BlockedByExtension,
     Unknown,
 }
 
@@ -766,6 +767,15 @@ pub struct Requests_WebRequestEventDetails {
     pub response_headers: Option<Vec<HTTP_Header>>,
     pub redirect_url: Option<URL_URL>,
     pub error: Option<ByteString>,
+}
+
+/// `Requests::WebRequestDecision`: what extensions' blocking listeners decided about one event of a request.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Requests_WebRequestDecision {
+    pub cancel: bool,
+    pub redirect_url: Option<URL_URL>,
+    pub request_headers: Option<Vec<HTTP_Header>>,
+    pub response_headers: Option<Vec<HTTP_Header>>,
 }
 
 /// `Requests::ExportedRequest`: a response on its way from the RequestServer that fetched it to the one whose site

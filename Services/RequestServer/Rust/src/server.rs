@@ -742,6 +742,16 @@ impl Server {
                 }
             }
             Message::SetWebRequestInterest(message) => self.web_request_interest.borrow_mut().set(message.interest),
+            Message::WebRequestDecision(message) => {
+                // The request may have ended while its listeners decided.
+                let Some(client) = self.clients.borrow().get(&message.client_id).cloned() else {
+                    return;
+                };
+                let request = client.requests.borrow().get(&message.request_id).cloned();
+                if let Some(request) = request {
+                    request.borrow_mut().notify_web_request_decision(message.decision);
+                }
+            }
             Message::SetPerformanceMonitorEnabled(message) => self.set_performance_monitor_enabled(message.enabled),
             // Only this side answers.
             Message::ConnectNewClientResponse(_)

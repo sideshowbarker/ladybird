@@ -36,6 +36,8 @@ fn interest_skips_unmatched_requests() {
     assert!(!set.should_report(Event::SendHeaders, &url("https://a.example/x.js"), "script"));
     assert!(set.should_report(Event::Completed, &url("https://b.example/x.js"), "script"));
     assert!(!set.should_report(Event::Completed, &url("https://b.example/x.png"), "image"));
+    assert!(set.wants_answer(Event::BeforeRequest, &url("https://a.example/x.js"), "script"));
+    assert!(!set.wants_answer(Event::Completed, &url("https://b.example/x.js"), "script"));
 
     set.set(Vec::new());
     assert!(!set.should_report(Event::Completed, &url("https://b.example/x.js"), "script"));

@@ -161,4 +161,9 @@ impl WebRequestInterestSet {
     pub fn should_report(&self, event: Requests_WebRequestEvent, url: &Url, request_type: &str) -> bool {
         self.find(event, url, request_type, false)
     }
+
+    /// Whether a listener that may change the request hears it, so the request waits for the answer.
+    pub fn wants_answer(&self, event: Requests_WebRequestEvent, url: &Url, request_type: &str) -> bool {
+        self.find(event, url, request_type, true)
+    }
 }
