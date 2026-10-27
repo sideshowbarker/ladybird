@@ -2300,6 +2300,7 @@ dependencies = [
  "ak",
  "cbindgen",
  "ladybird_allocator",
+ "libcompress_rust",
  "libcrypto_rust",
  "rustc-demangle",
 ]
