@@ -36,6 +36,7 @@ set(SOURCES
     DownloadStore.cpp
     Extensions/Extension.cpp
     Extensions/ExtensionActionAPI.cpp
+    Extensions/ExtensionArchive.cpp
     Extensions/ExtensionActionRegistry.cpp
     Extensions/ExtensionAlarmManager.cpp
     Extensions/ExtensionTabs.cpp
