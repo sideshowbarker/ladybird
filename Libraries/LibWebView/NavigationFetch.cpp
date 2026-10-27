@@ -23,6 +23,7 @@
 #include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/PreflightCache.h>
+#include <LibFetch/Fetch/Infrastructure/WebRequestType.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFetch/Loader/LocalResources.h>
@@ -192,7 +193,9 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
         headers_for_testing->set({ HTTP::TEST_CACHE_ENABLED_HEADER, "1"sv });
         headers = headers_for_testing;
     }
-    auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key());
+    if (auto context = web_request_context_for(request); context.has_value())
+        request.set_web_request_context(context.release_value());
+    auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key(), request.web_request_context());
     if (!protocol_request) {
         on_complete(false, {}, "Failed to start network request"sv, {});
         return nullptr;
@@ -243,6 +246,25 @@ void NavigationNetworkLoader::load_local_resource(Web::Fetch::Engine::NetworkLoa
         on_data_received(nullptr, Requests::ResponseData::from_bytes(resource.value().data));
         on_complete(true, {}, {}, {});
     });
+}
+
+// What extensions' webRequest listeners are told about a request of the navigation, while one of them may listen.
+Optional<Requests::WebRequestContext> NavigationNetworkLoader::web_request_context_for(Web::Fetch::Engine::NetworkLoadRequest const& request) const
+{
+    if (!any_of(m_extensions, [](auto const& extension) { return extension.has_permission("webRequest"sv); }))
+        return {};
+
+    auto const& details = request.web_request_details();
+    Requests::WebRequestContext context;
+    context.serial = details.serial;
+    context.type = MUST(String::from_utf8(Web::Fetch::Infrastructure::web_request_type_for(request.destination(), request.initiator_type(), request.initiator())));
+    context.is_navigation = request.request_mode() == Web::Fetch::Infrastructure::Request::Mode::Navigate;
+    context.origin_url = details.document_url;
+    if (!context.is_navigation)
+        context.document_url = details.document_url;
+    if (details.navigable.has_value())
+        context.navigable = Requests::WebRequestNavigable { details.navigable->namespace_id, details.navigable->local_id };
+    return context;
 }
 
 // A resource of an enabled extension, which the fetch receives once the event loop next turns. The generated background

@@ -128,6 +128,8 @@ bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const& client)
 static void take_extension_context(Infrastructure::ClientContext& context, HTML::EnvironmentSettingsObject& client, DOM::Document const* document)
 {
     context.extension_resource_initiator_url = document ? document->url_for_extension_matching() : Optional<URL::URL> { client.creation_url };
+    if (document)
+        context.web_request_document_url = document->url();
 }
 
 NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject& client)
