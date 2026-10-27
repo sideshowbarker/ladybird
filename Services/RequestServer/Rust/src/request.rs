@@ -3679,7 +3679,15 @@ impl Request {
             return;
         }
         match wait {
-            WebRequestWait::BeforeRequest => self.transition_to_state(State::Init),
+            WebRequestWait::BeforeRequest => {
+                if let Some(target) = decision.redirect_url.as_ref().and_then(|url| {
+                    liburl_rust::basic_parse(std::str::from_utf8(&url.serialized.0).ok()?, BasicParseOptions::new())
+                }) {
+                    self.serve_extension_redirect(&target);
+                    return;
+                }
+                self.transition_to_state(State::Init);
+            }
             WebRequestWait::BeforeSendHeaders => {
                 if let Some(headers) = decision.request_headers {
                     let headers = from_wire_headers(headers);
@@ -3709,6 +3717,41 @@ impl Request {
                 self.send_cached_response();
             }
         }
+    }
+
+    /// Answers the request with a redirect to where an extension sent it, so the page's next request goes there under
+    /// the same id. A request that wasn't made by a page in CORS mode would otherwise fail the redirect's CORS check.
+    fn serve_extension_redirect(&mut self, target: &Url) {
+        self.status_code = Some(307);
+        self.reason_phrase = Some("Internal Redirect".to_owned());
+        self.response_headers.clear();
+        self.response_headers
+            .append(Header::new(b"Location", target.as_str().as_bytes()));
+        if let Some(origin) = self.request_headers.get(b"Origin") {
+            self.response_headers
+                .append(Header::new(b"Access-Control-Allow-Origin", origin));
+            self.response_headers
+                .append(Header::new(b"Access-Control-Allow-Credentials", b"true"));
+        } else {
+            self.response_headers
+                .append(Header::new(b"Access-Control-Allow-Origin", b"*"));
+        }
+        if !matches!(target.scheme(), "http" | "https") {
+            self.client
+                .post(request_client::messages::RequestRedirectedByExtension {
+                    request_id: self.request_id,
+                });
+        }
+
+        // The redirect comes from no server, so listeners hear onBeforeRedirect without onHeadersReceived.
+        self.reported_web_request_events |= 1 << Requests_WebRequestEvent::HeadersReceived as u8;
+        self.cache_status = CacheStatus::NotCached;
+        if self.inform_client_request_started().is_err() {
+            return;
+        }
+        self.transfer_headers_to_client_if_needed();
+        self.curl_result_code = Some(CURLE_OK);
+        self.transition_to_state(State::Complete);
     }
 
     pub fn report_web_request_aborted(&mut self) {

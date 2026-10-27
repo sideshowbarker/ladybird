@@ -8,7 +8,7 @@ use libhttp_rust::cache::{CacheMode, TEST_CACHE_ENABLED_HEADER};
 
 use super::harness::{
     TemporaryDirectory, TestClient, TestHttpServer, TestService, create_test_disk_cache, default_options, header,
-    network_isolation_key, run_test, start_request,
+    network_isolation_key, run_test, start_request, wire_url,
 };
 use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
 use crate::ipc_types::{
@@ -61,6 +61,12 @@ fn context(serial: u64, request_type: &str) -> Requests_WebRequestContext {
     }
 }
 
+/// Whether listeners hear nothing more of a request after the event. A redirect's own response never completes as far
+/// as they can tell.
+fn ends_the_request(event: Event) -> bool {
+    matches!(event, Event::Completed | Event::ErrorOccurred | Event::BeforeRedirect)
+}
+
 async fn events_until_the_end(service: &mut TestService) -> Vec<Requests_WebRequestEventDetails> {
     let mut events = Vec::new();
     loop {
@@ -70,7 +76,7 @@ async fn events_until_the_end(service: &mut TestService) -> Vec<Requests_WebRequ
                 _ => None,
             })
             .await;
-        let ends = matches!(details.event, Event::Completed | Event::ErrorOccurred);
+        let ends = ends_the_request(details.event);
         events.push(details);
         if ends {
             return events;
@@ -196,10 +202,7 @@ async fn decide_until<Output>(
             events.push(event.details);
         })
         .await;
-    if !events
-        .last()
-        .is_some_and(|details| matches!(details.event, Event::Completed | Event::ErrorOccurred))
-    {
+    if !events.last().is_some_and(|details| ends_the_request(details.event)) {
         events.extend(events_until_the_end(service).await);
     }
     (output, events)
@@ -322,6 +325,49 @@ fn a_blocking_listener_replaces_the_headers_of_a_response() {
                 .iter()
                 .any(|header| header.name.0 == b"X-Replaced" && header.value.0 == b"yes")
         );
+    });
+}
+
+#[test]
+fn a_blocking_listener_redirects_a_request() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        let (headers, events) = decide_until(&mut service, client.wait_for_headers(1), |details| {
+            if details.event != Event::BeforeRequest {
+                return NO_DECISION;
+            }
+            Requests_WebRequestDecision {
+                redirect_url: Some(wire_url("data:text/plain,redirected")),
+                ..NO_DECISION
+            }
+        })
+        .await;
+
+        assert_eq!(headers.status_code, Some(307));
+        assert!(
+            headers
+                .response_headers
+                .iter()
+                .any(|header| header.name.0 == b"Location" && header.value.0 == b"data:text/plain,redirected")
+        );
+        assert_eq!(
+            events.iter().map(|details| details.event).collect::<Vec<_>>(),
+            [Event::BeforeRequest, Event::BeforeRedirect]
+        );
+        assert_eq!(
+            events[1].redirect_url.as_ref().map(|url| url.serialized.0.as_slice()),
+            Some(b"data:text/plain,redirected".as_slice())
+        );
+        assert!(server.request_heads().is_empty());
     });
 }
 
