@@ -245,6 +245,7 @@ set(SOURCES
     Editing/ReplaceSelection.cpp
     EventTiming/EventTiming.cpp
     Extensions/API/Action.cpp
+    Extensions/API/Alarms.cpp
     Extensions/API/Arguments.cpp
     Extensions/API/Completion.cpp
     Extensions/API/Event.cpp
