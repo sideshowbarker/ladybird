@@ -20,6 +20,7 @@ set(SOURCES
     Extensions/Storage.cpp
     Extensions/ResourcePath.cpp
     Extensions/ResourceResponse.cpp
+    Extensions/WebRequest.cpp
     Fetch/Infrastructure/DataURL.cpp
     Fetch/Infrastructure/HTTP/MIME.cpp
     Fetch/Infrastructure/HTTP/Statuses.cpp
