@@ -47,6 +47,7 @@ use crate::network_usage::NetworkUsageMonitor;
 use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::stats_log::{self, StatsLog};
+use crate::web_request_interest::WebRequestInterestSet;
 use crate::websocket::WebSocket;
 use crate::wire_log::EventLoopWatch;
 use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
@@ -209,6 +210,8 @@ pub struct Server {
     /// Lookups that were canceled, whose answers will still arrive.
     cancelled_system_resolutions: RefCell<HashSet<u64>>,
     next_system_resolution_id: Cell<u64>,
+
+    pub web_request_interest: RefCell<WebRequestInterestSet>,
 }
 
 fn proxy_is_given_by_name(proxy: &Proxy) -> bool {
@@ -738,6 +741,7 @@ impl Server {
                     disk_cache.remove_entries_accessed_before(message.before.0);
                 }
             }
+            Message::SetWebRequestInterest(message) => self.web_request_interest.borrow_mut().set(message.interest),
             Message::SetPerformanceMonitorEnabled(message) => self.set_performance_monitor_enabled(message.enabled),
             // Only this side answers.
             Message::ConnectNewClientResponse(_)
@@ -1486,6 +1490,7 @@ pub async fn run(control: Transport, options: Options) {
         system_resolutions: RefCell::default(),
         cancelled_system_resolutions: RefCell::default(),
         next_system_resolution_id: Cell::new(0),
+        web_request_interest: RefCell::new(WebRequestInterestSet::default()),
     });
 
     if let Some(disk_cache) = &server.options.disk_cache {

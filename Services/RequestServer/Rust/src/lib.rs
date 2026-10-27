@@ -40,6 +40,8 @@ mod system_trust_macos;
 mod system_trust_windows;
 mod tls;
 
+#[cfg_attr(not(test), allow(dead_code, reason = "nothing reports requests to extensions yet"))]
+mod web_request_interest;
 mod websocket;
 mod wire_log;
 

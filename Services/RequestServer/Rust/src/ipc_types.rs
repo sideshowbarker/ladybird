@@ -707,6 +707,30 @@ pub struct Requests_NetworkUsage {
     pub upload_bytes: u64,
 }
 
+/// `Requests::WebRequestEvent`: the webRequest events extensions listen to.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub enum Requests_WebRequestEvent {
+    BeforeRequest,
+    BeforeSendHeaders,
+    SendHeaders,
+    HeadersReceived,
+    AuthRequired,
+    BeforeRedirect,
+    ResponseStarted,
+    Completed,
+    ErrorOccurred,
+}
+
+/// `Requests::WebRequestInterest`: which requests some extension listens to for one event.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Requests_WebRequestInterest {
+    pub event: Requests_WebRequestEvent,
+    pub urls: Vec<Utf8String>,
+    pub types: Vec<Utf8String>,
+    pub blocking: bool,
+}
+
 /// `Requests::WebRequestNavigable`: a navigable's cross-process ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Requests_WebRequestNavigable {
