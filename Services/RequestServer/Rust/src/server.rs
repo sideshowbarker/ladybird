@@ -796,6 +796,9 @@ impl Server {
             }
             Message::StopRequest(request) => {
                 let request = client.requests.borrow_mut().remove(&request.request_id);
+                if let Some(request) = &request {
+                    request.borrow_mut().report_web_request_aborted();
+                }
                 if let Some(transfer_lease) = request.as_ref().and_then(|request| request.borrow().transfer_lease()) {
                     self.transfer_leases.borrow_mut().remove(&transfer_lease);
                 }
@@ -1189,6 +1192,7 @@ impl Server {
                 address_selection_hint: request.address_selection_hint,
                 notify_on_cache_miss: request.notify_on_cache_miss,
                 originating_page_id: Some(request.originating_page_id),
+                web_request_context: request.web_request_context,
             },
         );
         self.keep_request(client, request_id, fetch);

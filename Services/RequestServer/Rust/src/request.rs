@@ -29,8 +29,8 @@ use libhttp_rust::proxy::Proxy;
 use libhttp_rust::status::reason_phrase_for_code;
 use libhttp_rust::time::{Duration as HttpDuration, UnixDateTime as HttpTime};
 use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
-use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
+use liburl_rust::{BasicParseOptions, Url};
 use tokio::io::Interest;
 
 use crate::aia::{AiaCollector, explain_system_verifier_refusal};
@@ -46,8 +46,9 @@ use crate::ipc_types::{
     AK_Duration, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext,
     HTTP_Cookie_SameSite, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_HSTS_ParsedHSTSPolicy,
     HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
-    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, UnixDateTime, file_to_send,
-    request_client, request_server_control_client,
+    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, Requests_WebRequestContext,
+    Requests_WebRequestEvent, Requests_WebRequestEventDetails, URL_URL, UnixDateTime, file_to_send, request_client,
+    request_server_control_client,
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::server::{Server, Transfer};
@@ -386,6 +387,9 @@ pub struct Request {
     string_lists: Vec<*mut curl_slist>,
 
     notify_on_cache_miss: bool,
+    web_request_context: Option<Requests_WebRequestContext>,
+    reported_web_request_events: u16,
+    web_request_ended: bool,
     informed_client_requires_network: bool,
     informed_client_request_started: bool,
 
@@ -466,6 +470,7 @@ pub struct FetchParameters {
     pub notify_on_cache_miss: bool,
     /// The page that the performance monitor attributes the request's bytes to, if any.
     pub originating_page_id: Option<u64>,
+    pub web_request_context: Option<Requests_WebRequestContext>,
 }
 
 pub fn port_or_default(url: &Url) -> u16 {
@@ -821,6 +826,9 @@ impl Request {
                 easy_is_in_multi: false,
                 string_lists: Vec::new(),
                 notify_on_cache_miss: parameters.notify_on_cache_miss,
+                web_request_context: parameters.web_request_context,
+                reported_web_request_events: 0,
+                web_request_ended: false,
                 informed_client_requires_network: false,
                 informed_client_request_started: false,
                 curl_result_code: None,
@@ -903,6 +911,7 @@ impl Request {
             transfer_lease,
             address_selection_hint: None,
             notify_on_cache_miss: false,
+            web_request_context: None,
             originating_page_id: None,
         };
         let request = Self::new(server, client, RequestType::Imported, parameters);
@@ -1171,6 +1180,7 @@ impl Request {
             transfer_lease: None,
             address_selection_hint: None,
             notify_on_cache_miss: false,
+            web_request_context: None,
             originating_page_id: None,
         };
         let request = Self::new(server, client, RequestType::Connect, parameters);
@@ -1436,7 +1446,7 @@ impl Request {
         }
 
         match self.response_storage_state {
-            ResponseStorageState::NotStarted => {}
+            ResponseStorageState::NotStarted => self.report_web_request_headers_received(),
             ResponseStorageState::Pending => return true,
             ResponseStorageState::Done => return false,
         }
@@ -1895,6 +1905,8 @@ impl Request {
     }
 
     fn reset_for_retry(&mut self) {
+        // Listeners decide on the response the retry gets, not the discarded one.
+        self.forget_reported_web_request_event(Requests_WebRequestEvent::HeadersReceived);
         self.response_headers.clear();
         self.reason_phrase = None;
         self.status_code = None;
@@ -1968,6 +1980,8 @@ impl Request {
     }
 
     fn handle_initial_state(&mut self) {
+        self.report_web_request_event(Requests_WebRequestEvent::BeforeRequest, |_, _| {});
+
         // Check for resource substitution before anything else.
         if let Some(substitutions) = &self.server.options.resource_substitutions
             && substitutions.lookup(&self.url).is_some()
@@ -2078,6 +2092,7 @@ impl Request {
                 transfer_lease: None,
                 address_selection_hint: None,
                 notify_on_cache_miss: false,
+                web_request_context: None,
                 originating_page_id: None,
             },
         );
@@ -2612,6 +2627,9 @@ impl Request {
         }
 
         let is_revalidation_request = self.is_revalidation_request();
+
+        self.report_web_request_send_headers();
+
         if !is_revalidation_request
             && !self.informed_client_request_started
             && self.inform_client_request_started().is_err()
@@ -2864,6 +2882,7 @@ impl Request {
             if self.export.is_some() {
                 self.write_export_result();
             } else {
+                self.report_web_request_completed();
                 self.client.post(request_client::messages::RequestFinished {
                     request_id: self.request_id,
                     total_size: self.bytes_transferred_to_client,
@@ -2921,8 +2940,14 @@ impl Request {
         self.finish_response_body_prefix_reads();
 
         if self.export.is_some() {
+            self.report_web_request_error(web_request_error_name(
+                self.network_error.unwrap_or(Requests_NetworkError::Unknown),
+            ));
             self.write_export_result();
         } else if self.delivers_response_to_client() {
+            self.report_web_request_error(web_request_error_name(
+                self.network_error.unwrap_or(Requests_NetworkError::Unknown),
+            ));
             // FIXME: Implement timing info for failed requests.
             self.client.post(request_client::messages::RequestFinished {
                 request_id: self.request_id,
@@ -3176,6 +3201,9 @@ impl Request {
         if self.status_code.is_none() {
             self.status_code = Some(self.acquire_status_code());
         }
+
+        self.report_web_request_headers_received();
+        self.report_web_request_response_started();
 
         let status_code = self.status_code.unwrap_or(0);
 
@@ -3466,5 +3494,217 @@ impl Drop for Request {
 
         // A finished response has closed its entry by now.
         self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+    }
+}
+
+/// The name extensions compare an error with. Extensions compare these names, so they're fixed.
+fn web_request_error_name(error: Requests_NetworkError) -> &'static [u8] {
+    match error {
+        Requests_NetworkError::UnableToResolveProxy => b"NS_ERROR_UNKNOWN_PROXY_HOST",
+        Requests_NetworkError::UnableToResolveHost => b"NS_ERROR_UNKNOWN_HOST",
+        Requests_NetworkError::UnableToConnect => b"NS_ERROR_CONNECTION_REFUSED",
+        Requests_NetworkError::TimeoutReached => b"NS_ERROR_NET_TIMEOUT",
+        Requests_NetworkError::TooManyRedirects => b"NS_ERROR_REDIRECT_LOOP",
+        Requests_NetworkError::MalformedUrl => b"NS_ERROR_MALFORMED_URI",
+        Requests_NetworkError::IncompleteContent => b"NS_ERROR_NET_INTERRUPT",
+        Requests_NetworkError::InvalidContentEncoding => b"NS_ERROR_INVALID_CONTENT_ENCODING",
+        Requests_NetworkError::SSLHandshakeFailed
+        | Requests_NetworkError::SSLVerificationFailed
+        | Requests_NetworkError::SSLSelfSignedCertificate
+        | Requests_NetworkError::SSLCertificateUnknownIssuer
+        | Requests_NetworkError::SSLCertificateExpired
+        | Requests_NetworkError::SSLCertificateNotYetValid
+        | Requests_NetworkError::SSLCertificateNameMismatch
+        | Requests_NetworkError::SSLCertificateInvalid
+        | Requests_NetworkError::SSLRootCertificatesUnavailable
+        | Requests_NetworkError::RequestServerDied
+        | Requests_NetworkError::CacheReadFailed
+        | Requests_NetworkError::Unknown => b"NS_ERROR_FAILURE",
+    }
+}
+
+const WEB_REQUEST_ABORTED_ERROR_NAME: &[u8] = b"NS_BINDING_ABORTED";
+
+/// What extensions' webRequest listeners hear about a request: each event at most once, and only while some listener
+/// wants it.
+impl Request {
+    fn report_web_request_event(
+        &mut self,
+        event: Requests_WebRequestEvent,
+        fill: impl FnOnce(&Self, &mut Requests_WebRequestEventDetails),
+    ) {
+        let Some(context) = &self.web_request_context else {
+            return;
+        };
+        if self.web_request_ended {
+            return;
+        }
+        let bit = 1u16 << event as u8;
+        if self.reported_web_request_events & bit != 0 {
+            return;
+        }
+        let context = context.clone();
+        self.reported_web_request_events |= bit;
+        if matches!(
+            event,
+            Requests_WebRequestEvent::Completed | Requests_WebRequestEvent::ErrorOccurred
+        ) {
+            self.web_request_ended = true;
+        }
+
+        let request_type = context.r#type.as_str().unwrap_or_default();
+        if !self
+            .server
+            .web_request_interest
+            .borrow()
+            .should_report(event, &self.url, request_type)
+        {
+            return;
+        }
+        if !self.server.has_control_connection() {
+            return;
+        }
+
+        let mut details = Requests_WebRequestEventDetails {
+            event,
+            url: self.wire_url.clone(),
+            method: ByteString(self.method.clone()),
+            context,
+            status_code: None,
+            status_line: None,
+            ip: None,
+            from_cache: false,
+            request_headers: None,
+            response_headers: None,
+            redirect_url: None,
+            error: None,
+        };
+        fill(self, &mut details);
+        self.server
+            .post_to_control(request_server_control_client::messages::WebRequestEvent {
+                client_id: self.client.id,
+                request_id: self.request_id,
+                details,
+                wants_answer: false,
+            });
+    }
+
+    pub fn report_web_request_aborted(&mut self) {
+        self.report_web_request_error(WEB_REQUEST_ABORTED_ERROR_NAME);
+    }
+
+    fn report_web_request_send_headers(&mut self) {
+        for event in [
+            Requests_WebRequestEvent::BeforeSendHeaders,
+            Requests_WebRequestEvent::SendHeaders,
+        ] {
+            self.report_web_request_event(event, |request, details| {
+                details.request_headers = Some(to_wire_headers(&request.request_headers));
+            });
+        }
+    }
+
+    fn web_request_status_line(&self) -> ByteString {
+        let mut http_version: c_long = 0;
+        if !self.easy.is_null() {
+            // SAFETY: The easy handle is alive, and the info is written as a long.
+            unsafe { curl_easy_getinfo(self.easy, CURLINFO_HTTP_VERSION, &raw mut http_version) };
+        }
+        let version = match http_version {
+            CURL_HTTP_VERSION_1_0 => "HTTP/1.0",
+            CURL_HTTP_VERSION_2_0 => "HTTP/2.0",
+            CURL_HTTP_VERSION_3 => "HTTP/3.0",
+            _ => "HTTP/1.1",
+        };
+        let status_line = format!(
+            "{version} {} {}",
+            self.status_code.unwrap_or(0),
+            self.reason_phrase.as_deref().unwrap_or_default()
+        );
+        ByteString(status_line.into_bytes())
+    }
+
+    fn fill_web_request_response(&self, details: &mut Requests_WebRequestEventDetails) {
+        details.status_code = self.status_code;
+        details.status_line = Some(self.web_request_status_line());
+        details.response_headers = Some(to_wire_headers(&self.response_headers));
+        details.from_cache = self.cache_status == CacheStatus::ReadFromCache;
+    }
+
+    fn web_request_redirect_url(&self) -> Option<Url> {
+        let location = self.response_headers.get(b"Location")?;
+        liburl_rust::basic_parse(
+            std::str::from_utf8(&location).ok()?,
+            BasicParseOptions::new().base_url(&self.url),
+        )
+    }
+
+    fn report_web_request_headers_received(&mut self) {
+        if self.web_request_context.is_none() {
+            return;
+        }
+        if self.status_code.is_none() {
+            self.status_code = Some(self.acquire_status_code());
+        }
+
+        self.report_web_request_event(Requests_WebRequestEvent::HeadersReceived, |request, details| {
+            request.fill_web_request_response(details);
+            if request.easy.is_null() {
+                return;
+            }
+            let mut ip: *const c_char = std::ptr::null();
+            // SAFETY: The easy handle is alive, and the info is written as a string that libcurl owns.
+            let result = unsafe { curl_easy_getinfo(request.easy, CURLINFO_PRIMARY_IP, &raw mut ip) };
+            if result == CURLE_OK && !ip.is_null() {
+                // SAFETY: libcurl returned a NUL-terminated string that lives as long as the easy handle.
+                let ip = unsafe { std::ffi::CStr::from_ptr(ip) }.to_bytes();
+                if !ip.is_empty() {
+                    details.ip = Some(ByteString(ip.to_vec()));
+                }
+            }
+        });
+    }
+
+    fn report_web_request_response_started(&mut self) {
+        if self.web_request_context.is_none() {
+            return;
+        }
+        // A redirect's Location ends this request's part, and the page's next request carries on under the same id.
+        let redirected =
+            matches!(self.status_code, Some(301 | 302 | 303 | 307 | 308)) && self.web_request_redirect_url().is_some();
+        let event = if redirected {
+            Requests_WebRequestEvent::BeforeRedirect
+        } else {
+            Requests_WebRequestEvent::ResponseStarted
+        };
+        self.report_web_request_event(event, |request, details| {
+            request.fill_web_request_response(details);
+            if redirected {
+                details.redirect_url = request.web_request_redirect_url().map(|url| URL_URL {
+                    serialized: ByteString(url.as_str().as_bytes().to_vec()),
+                    blob_url_entry: None,
+                });
+            }
+        });
+        // The redirect's own response never completes as far as listeners can tell.
+        if redirected {
+            self.web_request_ended = true;
+        }
+    }
+
+    fn forget_reported_web_request_event(&mut self, event: Requests_WebRequestEvent) {
+        self.reported_web_request_events &= !(1u16 << event as u8);
+    }
+
+    fn report_web_request_completed(&mut self) {
+        self.report_web_request_event(Requests_WebRequestEvent::Completed, |request, details| {
+            request.fill_web_request_response(details);
+        });
+    }
+
+    fn report_web_request_error(&mut self, error_name: &[u8]) {
+        self.report_web_request_event(Requests_WebRequestEvent::ErrorOccurred, |_, details| {
+            details.error = Some(ByteString(error_name.to_vec()));
+        });
     }
 }

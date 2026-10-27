@@ -751,6 +751,23 @@ pub struct Requests_WebRequestContext {
     pub is_navigation: bool,
 }
 
+/// `Requests::WebRequestEventDetails`: one event of one request, as the service saw it.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Requests_WebRequestEventDetails {
+    pub event: Requests_WebRequestEvent,
+    pub url: URL_URL,
+    pub method: ByteString,
+    pub context: Requests_WebRequestContext,
+    pub status_code: Option<u32>,
+    pub status_line: Option<ByteString>,
+    pub ip: Option<ByteString>,
+    pub from_cache: bool,
+    pub request_headers: Option<Vec<HTTP_Header>>,
+    pub response_headers: Option<Vec<HTTP_Header>>,
+    pub redirect_url: Option<URL_URL>,
+    pub error: Option<ByteString>,
+}
+
 /// `Requests::ExportedRequest`: a response on its way from the RequestServer that fetched it to the one whose site
 /// navigates to it.
 #[derive(Debug, Encode, Decode)]

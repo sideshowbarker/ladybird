@@ -24,4 +24,5 @@ mod network_usage;
 mod proxy_host_resolution;
 mod request_timing_info;
 mod site_binding;
+mod web_request_events;
 mod web_request_interest;
