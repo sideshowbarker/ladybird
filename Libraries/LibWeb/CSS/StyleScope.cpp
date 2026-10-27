@@ -295,6 +295,7 @@ void StyleScope::build_user_style_sheet_if_needed()
     m_user_style_sheet_needs_update = false;
     auto user_style_source = document().page().user_style();
     auto const& content_blocker_style_source = document().content_blocker_style_sheet();
+    auto extension_sources = document().extension_user_style_sources();
 
     Utf16StringBuilder source;
     if (user_style_source.has_value())
@@ -303,6 +304,11 @@ void StyleScope::build_user_style_sheet_if_needed()
         if (!source.is_empty())
             source.append_ascii('\n');
         source.append(content_blocker_style_source.utf16_view());
+    }
+    for (auto const& extension_source : extension_sources) {
+        if (!source.is_empty())
+            source.append_ascii('\n');
+        source.append(extension_source.utf16_view());
     }
 
     Parser::ParsingParams params(document());
