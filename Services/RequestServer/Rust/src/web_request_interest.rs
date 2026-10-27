@@ -6,12 +6,21 @@
 
 //! The requests that extensions' webRequest listeners want to hear about.
 
-use crate::ipc_types::{Requests_WebRequestEvent, Requests_WebRequestInterest};
+use crate::ipc_types::{Requests_WebRequestContext, Requests_WebRequestEvent, Requests_WebRequestInterest};
 use liburl_rust::Url;
 
 /// The schemes a match pattern may name. "*" stands for the first four.
 const SUPPORTED_SCHEMES: [&str; 6] = ["http", "https", "ws", "wss", "file", "ftp"];
 const STAR_SCHEMES: [&str; 4] = ["http", "https", "ws", "wss"];
+
+/// Whether a request comes from one of an extension's own pages, which never wait at startup, since their extension may
+/// be the one starting.
+pub fn is_from_extension_page(context: &Requests_WebRequestContext) -> bool {
+    context
+        .document_url
+        .as_ref()
+        .is_some_and(|url| url.serialized.0.starts_with(b"ladybird-extension:"))
+}
 
 /// Matches text against a glob whose only metacharacter is "*", which stands for any run of characters.
 fn glob_matches(glob: &[u8], text: &[u8]) -> bool {

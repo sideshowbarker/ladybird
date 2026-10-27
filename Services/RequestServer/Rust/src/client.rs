@@ -23,12 +23,14 @@ use crate::curl_sys::*;
 use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
 use crate::ipc_types::{
-    HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_NetworkIsolationKey, RequestServer_SiteBinding,
-    request_client, request_server_control_client,
+    HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Cookie_SameSiteContext,
+    HTTP_Cookie_SameSiteStatus, HTTP_NetworkIsolationKey, RequestServer_SiteBinding, Requests_NetworkError,
+    Requests_WebRequestContext, Requests_WebRequestEvent, Requests_WebRequestEventDetails, URL_URL, request_client,
+    request_server_control_client,
 };
 use crate::request::{
     FetchParameters, Request, RequestRef, RequestType, build_curl_resolve_list, can_pin_host_in_curl_resolve_list,
-    port_or_default,
+    port_or_default, to_wire_headers, web_request_error_name,
 };
 use crate::server::{Server, Transfer};
 use crate::tls;
@@ -58,6 +60,23 @@ pub struct PendingWebSocket {
     pub extensions: Vec<Vec<u8>>,
     pub headers: Vec<Header>,
     pub originating_page_id: u64,
+}
+
+/// What it takes to retrieve a WebSocket's cookies and open it.
+pub struct WebSocketStart {
+    pub pending: PendingWebSocket,
+    pub include_credentials: HTTP_Cookie_IncludeCredentials,
+    pub partition_context: Option<HTTP_Cookie_PartitionContext>,
+    pub same_site_context: HTTP_Cookie_SameSiteContext,
+}
+
+/// A WebSocket a page opened, as extensions' webRequest listeners hear of it. Its last event forgets it.
+pub struct WebSocketWebRequest {
+    pub url: Url,
+    pub wire_url: URL_URL,
+    pub context: Requests_WebRequestContext,
+    /// How the WebSocket goes on, while it waits for its blocking listeners' decision.
+    pub waiting: Option<WebSocketStart>,
 }
 
 const MAX_AIA_RESPONSE_SIZE: usize = 64 * 1024;
@@ -124,6 +143,8 @@ pub struct Client {
     pub pending_websockets: RefCell<HashSet<u64>>,
     /// For each WebSocket that is waiting for its cookies, the ID of the cookie request and what to open it with.
     pub websocket_cookie_requests: RefCell<HashMap<u64, (u64, PendingWebSocket)>>,
+    pub websocket_web_requests: RefCell<HashMap<u64, WebSocketWebRequest>>,
+    pub websockets_held_by_startup_gate: RefCell<HashMap<u64, WebSocketStart>>,
 
     aia_fetches: RefCell<HashMap<*mut CURL, AiaFetch>>,
     /// The requests waiting on each fetch, by URL, whose host is still being looked up.
@@ -178,6 +199,8 @@ impl Client {
             websockets: RefCell::default(),
             pending_websockets: RefCell::default(),
             websocket_cookie_requests: RefCell::default(),
+            websocket_web_requests: RefCell::default(),
+            websockets_held_by_startup_gate: RefCell::default(),
             aia_fetches: RefCell::default(),
             pending_aia_lookups: RefCell::default(),
             bound_top_level_sites: RefCell::default(),
@@ -266,6 +289,21 @@ impl Client {
 
     /// Tells the client that one of its WebSockets failed before it could be opened.
     pub fn fail_websocket(&self, websocket_id: u64, error: WebSocketError) {
+        self.fail_websocket_with_web_request_error(websocket_id, error, b"NS_ERROR_CONNECTION_REFUSED");
+    }
+
+    pub fn fail_websocket_with_web_request_error(
+        &self,
+        websocket_id: u64,
+        error: WebSocketError,
+        web_request_error: &[u8],
+    ) {
+        self.report_websocket_web_request_event(
+            websocket_id,
+            Requests_WebRequestEvent::ErrorOccurred,
+            |details| details.error = Some(ByteString(web_request_error.to_vec())),
+            false,
+        );
         self.post(request_client::messages::WebsocketReadyStateChanged {
             websocket_id,
             ready_state: ReadyState::Closed as u32,
@@ -287,9 +325,13 @@ impl Client {
         self.pending_websockets.borrow_mut().remove(&websocket_id)
     }
 
-    fn fail_pending_websocket(&self, websocket_id: u64) {
+    fn fail_pending_websocket(&self, websocket_id: u64, network_error: Requests_NetworkError) {
         if self.take_pending_websocket(websocket_id) {
-            self.fail_websocket(websocket_id, WebSocketError::CouldNotEstablishConnection);
+            self.fail_websocket_with_web_request_error(
+                websocket_id,
+                WebSocketError::CouldNotEstablishConnection,
+                web_request_error_name(network_error),
+            );
         }
     }
 
@@ -297,7 +339,7 @@ impl Client {
     pub fn connect_websocket(&self, server: &Rc<Server>, websocket_id: u64, pending: PendingWebSocket) {
         let host = pending.url.serialized_host().unwrap_or_default().to_owned();
         if !can_pin_host_in_curl_resolve_list(&host) {
-            return self.fail_pending_websocket(websocket_id);
+            return self.fail_pending_websocket(websocket_id, Requests_NetworkError::Unknown);
         }
 
         let proxy = server
@@ -314,7 +356,7 @@ impl Client {
             };
             if let Err(error) = proxy_result {
                 ak::warnln!("WebSocketConnect: Proxy lookup failed: {error}");
-                return client.fail_pending_websocket(websocket_id);
+                return client.fail_pending_websocket(websocket_id, Requests_NetworkError::UnableToResolveProxy);
             }
 
             // Avoid leaking hostnames resolved by the proxy.
@@ -334,11 +376,11 @@ impl Client {
                     }
                     Ok(_) => {
                         ak::warnln!("WebSocketConnect: DNS lookup failed for '{host}'");
-                        return client.fail_pending_websocket(websocket_id);
+                        return client.fail_pending_websocket(websocket_id, Requests_NetworkError::UnableToResolveHost);
                     }
                     Err(error) => {
                         ak::warnln!("WebSocketConnect: DNS lookup failed: {error}");
-                        return client.fail_pending_websocket(websocket_id);
+                        return client.fail_pending_websocket(websocket_id, Requests_NetworkError::UnableToResolveHost);
                     }
                 }
             }
@@ -393,8 +435,66 @@ impl Client {
         if !cookie.is_empty() {
             pending.headers.push(Header::new(b"Cookie", cookie));
         }
+        self.report_websocket_send_headers(websocket_id, &pending.headers);
         self.connect_websocket(server, websocket_id, pending);
         true
+    }
+
+    /// Tells extensions' webRequest listeners of an event of a WebSocket a page opened. Returns whether the WebSocket now
+    /// waits for their decision, which may_wait allows when a blocking listener hears it.
+    pub fn report_websocket_web_request_event(
+        &self,
+        websocket_id: u64,
+        event: Requests_WebRequestEvent,
+        fill: impl FnOnce(&mut Requests_WebRequestEventDetails),
+        may_wait: bool,
+    ) -> bool {
+        let Some(server) = self.server.upgrade() else {
+            return false;
+        };
+        let mut web_requests = self.websocket_web_requests.borrow_mut();
+        let Some(web_request) = web_requests.get(&websocket_id) else {
+            return false;
+        };
+        let mut details = Requests_WebRequestEventDetails {
+            event,
+            url: web_request.wire_url.clone(),
+            method: ByteString(b"GET".to_vec()),
+            context: web_request.context.clone(),
+            status_code: None,
+            status_line: None,
+            ip: None,
+            from_cache: false,
+            request_headers: None,
+            response_headers: None,
+            redirect_url: None,
+            error: None,
+            is_websocket: true,
+        };
+        fill(&mut details);
+        let url = web_request.url.clone();
+        if matches!(
+            event,
+            Requests_WebRequestEvent::Completed | Requests_WebRequestEvent::ErrorOccurred
+        ) {
+            web_requests.remove(&websocket_id);
+        }
+        drop(web_requests);
+        server.send_web_request_event(&url, self.id, websocket_id, details, may_wait)
+    }
+
+    pub fn report_websocket_send_headers(&self, websocket_id: u64, headers: &[Header]) {
+        for event in [
+            Requests_WebRequestEvent::BeforeSendHeaders,
+            Requests_WebRequestEvent::SendHeaders,
+        ] {
+            self.report_websocket_web_request_event(
+                websocket_id,
+                event,
+                |details| details.request_headers = Some(to_wire_headers(&headers.to_vec().into())),
+                false,
+            );
+        }
     }
 
     // NB: The caller is in the middle of using the WebSocket, so it is removed from a deferred task.

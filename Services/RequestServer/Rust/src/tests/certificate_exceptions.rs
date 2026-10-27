@@ -355,6 +355,7 @@ async fn connect_websocket_to(service: &mut TestService, server: &TlsServer, hos
             is_safe_method: false,
         },
         include_credentials: HTTP_Cookie_IncludeCredentials::No,
+        web_request_context: None,
     });
     client
         .wait_for(|message| match message {

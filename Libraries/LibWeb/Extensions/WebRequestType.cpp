@@ -34,6 +34,11 @@ static Optional<Requests::WebRequestContext> web_request_context_for(StringView 
     return context;
 }
 
+Optional<Requests::WebRequestContext> web_request_context_for(Request const& request, Page const& page)
+{
+    return web_request_context_for(Fetch::Infrastructure::web_request_type_for(request.destination(), request.initiator_type(), request.initiator()), request.mode() == Request::Mode::Navigate, request.web_request_details(), &page);
+}
+
 Optional<Requests::WebRequestContext> web_request_context_for(Fetch::Engine::NetworkLoadRequest const& request, Page const* page)
 {
     return web_request_context_for(Fetch::Infrastructure::web_request_type_for(request.destination(), request.initiator_type(), request.initiator()), request.request_mode() == Request::Mode::Navigate, request.web_request_details(), page);

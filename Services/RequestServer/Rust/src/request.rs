@@ -53,6 +53,7 @@ use crate::ipc_types::{
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::server::{Server, Transfer};
 use crate::tls;
+use crate::web_request_interest::is_from_extension_page;
 use crate::wire_log::{self, LifecycleEvent, WireStats};
 
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
@@ -407,6 +408,7 @@ pub struct Request {
     web_request_ip: Option<Vec<u8>>,
     /// A navigation's response can move to another client; listeners keep hearing of it as the request it began as.
     web_request_client_id: i32,
+    held_by_startup_gate: bool,
     informed_client_requires_network: bool,
     informed_client_request_started: bool,
 
@@ -579,7 +581,7 @@ fn response_has_unsupported_content_encoding(headers: &HeaderList) -> bool {
         .any(|encoding| !encoding.is_empty() && !curl_supports_content_encoding(encoding))
 }
 
-fn to_wire_headers(headers: &HeaderList) -> Vec<HTTP_Header> {
+pub fn to_wire_headers(headers: &HeaderList) -> Vec<HTTP_Header> {
     headers
         .headers()
         .iter()
@@ -850,6 +852,7 @@ impl Request {
                 web_request_wait: None,
                 web_request_ip: None,
                 web_request_client_id: client.id,
+                held_by_startup_gate: false,
                 informed_client_requires_network: false,
                 informed_client_request_started: false,
                 curl_result_code: None,
@@ -2007,6 +2010,18 @@ impl Request {
     }
 
     fn handle_initial_state(&mut self) {
+        // A page's request waits at startup until the extensions that may block it can hear it.
+        if self.server.web_request_startup_gate.get()
+            && self
+                .web_request_context
+                .as_ref()
+                .is_some_and(|context| !is_from_extension_page(context))
+        {
+            self.held_by_startup_gate = true;
+            self.transition_to_state(State::WaitForWebRequest);
+            return;
+        }
+
         if self.report_web_request_event(
             Requests_WebRequestEvent::BeforeRequest,
             |_, _| {},
@@ -3563,7 +3578,7 @@ impl Drop for Request {
 }
 
 /// The name extensions compare an error with. Extensions compare these names, so they're fixed.
-fn web_request_error_name(error: Requests_NetworkError) -> &'static [u8] {
+pub fn web_request_error_name(error: Requests_NetworkError) -> &'static [u8] {
     match error {
         Requests_NetworkError::UnableToResolveProxy => b"NS_ERROR_UNKNOWN_PROXY_HOST",
         Requests_NetworkError::UnableToResolveHost => b"NS_ERROR_UNKNOWN_HOST",
@@ -3631,15 +3646,14 @@ impl Request {
         }
 
         let request_type = context.r#type.as_str().unwrap_or_default();
-        let interest = self.server.web_request_interest.borrow();
-        if !interest.should_report(event, &self.url, request_type) {
+        if !self
+            .server
+            .web_request_interest
+            .borrow()
+            .should_report(event, &self.url, request_type)
+        {
             return false;
         }
-        if !self.server.has_control_connection() {
-            return false;
-        }
-        let wants_answer = wait.is_some() && interest.wants_answer(event, &self.url, request_type);
-        drop(interest);
 
         let mut details = Requests_WebRequestEventDetails {
             event,
@@ -3654,19 +3668,31 @@ impl Request {
             response_headers: None,
             redirect_url: None,
             error: None,
+            is_websocket: false,
         };
         fill(self, &mut details);
-        if wants_answer {
+        let waits = self.server.send_web_request_event(
+            &self.url,
+            self.web_request_client_id,
+            self.request_id,
+            details,
+            wait.is_some(),
+        );
+        if waits {
             self.web_request_wait = wait;
         }
-        self.server
-            .post_to_control(request_server_control_client::messages::WebRequestEvent {
-                client_id: self.web_request_client_id,
-                request_id: self.request_id,
-                details,
-                wants_answer,
-            });
-        wants_answer
+        waits
+    }
+
+    pub fn is_held_by_startup_gate(&self) -> bool {
+        self.held_by_startup_gate
+    }
+
+    pub fn release_from_startup_gate(&mut self) {
+        if !std::mem::replace(&mut self.held_by_startup_gate, false) {
+            return;
+        }
+        self.transition_to_state(State::Init);
     }
 
     pub fn notify_web_request_decision(&mut self, decision: Requests_WebRequestDecision) {
@@ -3862,6 +3888,10 @@ impl Request {
         if redirected {
             self.web_request_ended = true;
         }
+    }
+
+    pub fn is_waiting_for_web_request_decision(&self) -> bool {
+        self.web_request_wait.is_some()
     }
 
     fn forget_reported_web_request_event(&mut self, event: Requests_WebRequestEvent) {

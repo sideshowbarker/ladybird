@@ -20,6 +20,7 @@ class NetworkLoadRequest;
 namespace Web::Extensions {
 
 // What extensions' webRequest listeners are told about a request of the page, while an enabled extension may listen.
+WEB_API Optional<Requests::WebRequestContext> web_request_context_for(Fetch::Infrastructure::Request const&, Page const&);
 WEB_API Optional<Requests::WebRequestContext> web_request_context_for(Fetch::Engine::NetworkLoadRequest const&, Page const*);
 
 }

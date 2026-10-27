@@ -759,6 +759,8 @@ pub struct Requests_WebRequestEventDetails {
     pub url: URL_URL,
     pub method: ByteString,
     pub context: Requests_WebRequestContext,
+    /// A WebSocket's ID is its own, apart from the IDs of the client's other requests.
+    pub is_websocket: bool,
     pub status_code: Option<u32>,
     pub status_line: Option<ByteString>,
     pub ip: Option<ByteString>,

@@ -25,7 +25,7 @@ use crate::aia::AiaCollector;
 use crate::client::Client;
 use crate::curl::{self, Multi};
 use crate::curl_sys::*;
-use crate::ipc_types::{Core_AnonymousBuffer, request_client};
+use crate::ipc_types::{Core_AnonymousBuffer, Requests_WebRequestEvent, request_client};
 use crate::request::{port_or_default, url_without_credentials};
 use crate::server::{Server, Transfer};
 use crate::socket::{self, Socket, WatchedSocket};
@@ -695,13 +695,23 @@ impl WebSocket {
                     message_byte_count,
                 },
             ),
-            Event::Error(error) => post_with(
-                client.as_ref(),
-                WebsocketErrored {
-                    websocket_id,
-                    message: error as i32,
-                },
-            ),
+            Event::Error(error) => {
+                if let Some(client) = &client {
+                    client.report_websocket_web_request_event(
+                        websocket_id,
+                        Requests_WebRequestEvent::ErrorOccurred,
+                        |details| details.error = Some(ByteString(b"NS_ERROR_NET_INTERRUPT".to_vec())),
+                        false,
+                    );
+                }
+                post_with(
+                    client.as_ref(),
+                    WebsocketErrored {
+                        websocket_id,
+                        message: error as i32,
+                    },
+                );
+            }
             Event::Close {
                 code,
                 reason,
@@ -716,6 +726,15 @@ impl WebSocket {
                 }
                 self.discard_connection();
 
+                // A connection that closes without an error has completed, as far as listeners hear.
+                if let Some(client) = &client {
+                    client.report_websocket_web_request_event(
+                        websocket_id,
+                        Requests_WebRequestEvent::Completed,
+                        |_| {},
+                        false,
+                    );
+                }
                 post_with(
                     client.as_ref(),
                     WebsocketClosed {

@@ -31,7 +31,7 @@ use tokio::sync::oneshot;
 use crate::aia::clear_aia_state;
 use crate::alternative_services::AlternativeServiceCache;
 use crate::certificate_exceptions::add_certificate_exception;
-use crate::client::{Client, PendingWebSocket, post};
+use crate::client::{Client, PendingWebSocket, WebSocketStart, WebSocketWebRequest, post};
 use crate::curl::Multi;
 use crate::curl_sys::CURL;
 use crate::debug::{REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
@@ -40,14 +40,16 @@ use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Header, HTTP_Proxy, HTTP_ProxyType,
     IPC_TransportHandle, RequestServer_IsPrivate, RequestServer_RequestType, RequestServer_SiteBinding,
     Requests_CacheAccessBucket, Requests_CacheSizes, Requests_ExportedRequest, Requests_NetworkError,
-    Requests_RequestTimingInfo, URL_URL, UnixDateTime, request_client, request_server, request_server_control,
-    request_server_control_client,
+    Requests_RequestTimingInfo, Requests_WebRequestDecision, Requests_WebRequestEvent, Requests_WebRequestEventDetails,
+    URL_URL, UnixDateTime, request_client, request_server, request_server_control, request_server_control_client,
 };
 use crate::network_usage::NetworkUsageMonitor;
-use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
+use crate::request::{
+    FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list, web_request_error_name,
+};
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::stats_log::{self, StatsLog};
-use crate::web_request_interest::WebRequestInterestSet;
+use crate::web_request_interest::{WebRequestInterestSet, is_from_extension_page};
 use crate::websocket::WebSocket;
 use crate::wire_log::EventLoopWatch;
 use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
@@ -212,6 +214,8 @@ pub struct Server {
     next_system_resolution_id: Cell<u64>,
 
     pub web_request_interest: RefCell<WebRequestInterestSet>,
+    /// While on, every request a page makes waits before it starts, for the extensions that may block it to start.
+    pub web_request_startup_gate: Cell<bool>,
 }
 
 fn proxy_is_given_by_name(proxy: &Proxy) -> bool {
@@ -742,11 +746,21 @@ impl Server {
                 }
             }
             Message::SetWebRequestInterest(message) => self.web_request_interest.borrow_mut().set(message.interest),
+            Message::SetWebRequestStartupGate(message) => {
+                self.web_request_startup_gate.set(message.on);
+                if !message.on {
+                    self.release_requests_held_by_startup_gate();
+                }
+            }
             Message::WebRequestDecision(message) => {
                 // The request may have ended while its listeners decided.
                 let Some(client) = self.clients.borrow().get(&message.client_id).cloned() else {
                     return;
                 };
+                if message.for_websocket {
+                    self.websocket_web_request_decision(&client, message.request_id, message.decision);
+                    return;
+                }
                 let request = client.requests.borrow().get(&message.request_id).cloned();
                 if let Some(request) = request {
                     request.borrow_mut().notify_web_request_decision(message.decision);
@@ -954,6 +968,10 @@ impl Server {
                     .websocket_cookie_requests
                     .borrow_mut()
                     .remove(&close.websocket_id);
+                client
+                    .websockets_held_by_startup_gate
+                    .borrow_mut()
+                    .remove(&close.websocket_id);
                 if client.pending_websockets.borrow_mut().remove(&close.websocket_id) {
                     client.fail_websocket(close.websocket_id, WebSocketError::CouldNotEstablishConnection);
                     return;
@@ -1055,35 +1073,206 @@ impl Server {
 
         client.pending_websockets.borrow_mut().insert(websocket_id);
 
+        let start = WebSocketStart {
+            pending,
+            include_credentials: connect.include_credentials,
+            partition_context: network_isolation_key.map(|key| HTTP_Cookie_PartitionContext {
+                top_level_site: key.top_level_site,
+                has_cross_site_ancestor: key.has_cross_site_ancestor,
+            }),
+            same_site_context,
+        };
+
+        let Some(context) = connect.web_request_context else {
+            self.retrieve_cookies_and_connect(client, websocket_id, start);
+            return;
+        };
+
+        // A page's WebSocket waits at startup like its other requests, for the extensions that may block it.
+        let is_held = self.web_request_startup_gate.get() && !is_from_extension_page(&context);
+        client.websocket_web_requests.borrow_mut().insert(
+            websocket_id,
+            WebSocketWebRequest {
+                url: start.pending.url.clone(),
+                wire_url: connect.url,
+                context,
+                waiting: None,
+            },
+        );
+        if is_held {
+            client
+                .websockets_held_by_startup_gate
+                .borrow_mut()
+                .insert(websocket_id, start);
+            return;
+        }
+        self.start_websocket_web_request(client, websocket_id, start);
+    }
+
+    fn retrieve_cookies_and_connect(self: &Rc<Self>, client: &Rc<Client>, websocket_id: u64, start: WebSocketStart) {
         // NB: A WebSocket of the browser itself can be to a service that must not learn who the user is.
-        if connect.include_credentials == HTTP_Cookie_IncludeCredentials::No {
-            client.connect_websocket(self, websocket_id, pending);
+        if start.include_credentials == HTTP_Cookie_IncludeCredentials::No {
+            client.report_websocket_send_headers(websocket_id, &start.pending.headers);
+            client.connect_websocket(self, websocket_id, start.pending);
             return;
         }
 
+        let url = URL_URL {
+            serialized: ByteString(start.pending.url.as_str().as_bytes().to_vec()),
+            blob_url_entry: None,
+        };
         let cookie_request_id = self.allocate_cookie_request_id();
         client
             .websocket_cookie_requests
             .borrow_mut()
-            .insert(websocket_id, (cookie_request_id, pending));
+            .insert(websocket_id, (cookie_request_id, start.pending));
 
         let is_sent = self.post_to_control(request_server_control_client::messages::RetrieveHttpCookie {
             client_id: client.id,
             request_id: websocket_id,
             request_type: RequestServer_RequestType::WebSocket,
             cookie_request_id,
-            url: connect.url,
-            partition_context: network_isolation_key.map(|key| HTTP_Cookie_PartitionContext {
-                top_level_site: key.top_level_site,
-                has_cross_site_ancestor: key.has_cross_site_ancestor,
-            }),
-            same_site_context,
+            url,
+            partition_context: start.partition_context,
+            same_site_context: start.same_site_context,
         });
         if !is_sent {
             client.websocket_cookie_requests.borrow_mut().remove(&websocket_id);
             client.pending_websockets.borrow_mut().remove(&websocket_id);
-            fail();
+            client.fail_websocket(websocket_id, WebSocketError::CouldNotEstablishConnection);
         }
+    }
+
+    /// Extensions' blocking listeners may cancel a WebSocket before anything about it goes out.
+    fn start_websocket_web_request(self: &Rc<Self>, client: &Rc<Client>, websocket_id: u64, start: WebSocketStart) {
+        if !client.report_websocket_web_request_event(
+            websocket_id,
+            Requests_WebRequestEvent::BeforeRequest,
+            |_| {},
+            true,
+        ) {
+            self.retrieve_cookies_and_connect(client, websocket_id, start);
+            return;
+        }
+        if let Some(web_request) = client.websocket_web_requests.borrow_mut().get_mut(&websocket_id) {
+            web_request.waiting = Some(start);
+        }
+    }
+
+    fn websocket_web_request_decision(
+        self: &Rc<Self>,
+        client: &Rc<Client>,
+        websocket_id: u64,
+        decision: Requests_WebRequestDecision,
+    ) {
+        let start = client
+            .websocket_web_requests
+            .borrow_mut()
+            .get_mut(&websocket_id)
+            .and_then(|web_request| web_request.waiting.take());
+        let Some(start) = start else {
+            return;
+        };
+        if !client.pending_websockets.borrow().contains(&websocket_id) {
+            return;
+        }
+        if decision.cancel {
+            client.pending_websockets.borrow_mut().remove(&websocket_id);
+            client.fail_websocket_with_web_request_error(
+                websocket_id,
+                WebSocketError::CouldNotEstablishConnection,
+                web_request_error_name(Requests_NetworkError::BlockedByExtension),
+            );
+            return;
+        }
+        self.retrieve_cookies_and_connect(client, websocket_id, start);
+    }
+
+    fn release_requests_held_by_startup_gate(self: &Rc<Self>) {
+        let clients: Vec<_> = self.clients.borrow().values().cloned().collect();
+        for client in clients {
+            let held: Vec<_> = client
+                .requests
+                .borrow()
+                .values()
+                .filter(|request| request.borrow().is_held_by_startup_gate())
+                .cloned()
+                .collect();
+            for request in held {
+                request.borrow_mut().release_from_startup_gate();
+            }
+
+            let held_websockets = std::mem::take(&mut *client.websockets_held_by_startup_gate.borrow_mut());
+            for (websocket_id, start) in held_websockets {
+                if client.pending_websockets.borrow().contains(&websocket_id) {
+                    self.start_websocket_web_request(&client, websocket_id, start);
+                }
+            }
+        }
+    }
+
+    /// Lets every request and WebSocket that waits on extensions go on as if no listener had answered, since the UI
+    /// process that would answer is gone.
+    fn release_web_request_waits(self: &Rc<Self>) {
+        self.web_request_startup_gate.set(false);
+        self.release_requests_held_by_startup_gate();
+
+        let no_decision = || Requests_WebRequestDecision {
+            cancel: false,
+            redirect_url: None,
+            request_headers: None,
+            response_headers: None,
+        };
+        let clients: Vec<_> = self.clients.borrow().values().cloned().collect();
+        for client in clients {
+            let waiting: Vec<_> = client
+                .requests
+                .borrow()
+                .values()
+                .filter(|request| request.borrow().is_waiting_for_web_request_decision())
+                .cloned()
+                .collect();
+            for request in waiting {
+                request.borrow_mut().notify_web_request_decision(no_decision());
+            }
+
+            let waiting_websockets: Vec<_> = client
+                .websocket_web_requests
+                .borrow()
+                .iter()
+                .filter(|(_, web_request)| web_request.waiting.is_some())
+                .map(|(websocket_id, _)| *websocket_id)
+                .collect();
+            for websocket_id in waiting_websockets {
+                self.websocket_web_request_decision(&client, websocket_id, no_decision());
+            }
+        }
+    }
+
+    /// Sends an event of a request to the UI process when some extension's listener wants to hear it. Returns whether
+    /// the request now waits for the listeners' decision, which may_wait allows when a blocking listener hears it.
+    pub fn send_web_request_event(
+        &self,
+        url: &Url,
+        client_id: i32,
+        request_id: u64,
+        details: Requests_WebRequestEventDetails,
+        may_wait: bool,
+    ) -> bool {
+        let interest = self.web_request_interest.borrow();
+        let request_type = details.context.r#type.as_str().unwrap_or_default();
+        if !interest.should_report(details.event, url, request_type) || !self.has_control_connection() {
+            return false;
+        }
+        let wants_answer = may_wait && interest.wants_answer(details.event, url, request_type);
+        drop(interest);
+        self.post_to_control(request_server_control_client::messages::WebRequestEvent {
+            client_id,
+            request_id,
+            details,
+            wants_answer,
+        });
+        wants_answer
     }
 
     /// Stores a request that a client started, unless it has completed already.
@@ -1505,6 +1694,7 @@ pub async fn run(control: Transport, options: Options) {
         cancelled_system_resolutions: RefCell::default(),
         next_system_resolution_id: Cell::new(0),
         web_request_interest: RefCell::new(WebRequestInterestSet::default()),
+        web_request_startup_gate: Cell::new(false),
     });
 
     if let Some(disk_cache) = &server.options.disk_cache {
@@ -1573,6 +1763,7 @@ pub async fn run(control: Transport, options: Options) {
                 server.set_performance_monitor_enabled(false);
                 // Lookups that are still waiting on the UI process will never be answered.
                 server.system_resolutions.borrow_mut().clear();
+                server.release_web_request_waits();
             }
             continue;
         };

@@ -158,6 +158,7 @@ fn websocket_traffic_is_reported_as_it_crosses_the_socket() {
                 is_safe_method: false,
             },
             include_credentials: HTTP_Cookie_IncludeCredentials::Yes,
+            web_request_context: None,
         });
 
         // NB: The WebSocket connects once the UI process has answered the lookup of its cookies.

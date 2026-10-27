@@ -12,12 +12,13 @@ use super::harness::{
 };
 use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
 use crate::ipc_types::{
-    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, RequestServer_SiteBinding, Requests_NetworkError,
-    Requests_WebRequestContext, Requests_WebRequestDecision, Requests_WebRequestEvent as Event,
-    Requests_WebRequestEventDetails, Requests_WebRequestInterest, request_server, request_server_control,
-    request_server_control_client,
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
+    RequestServer_SiteBinding, Requests_NetworkError, Requests_WebRequestContext, Requests_WebRequestDecision,
+    Requests_WebRequestEvent as Event, Requests_WebRequestEventDetails, Requests_WebRequestInterest, request_client,
+    request_server, request_server_control, request_server_control_client,
 };
 use crate::server::Options;
+use libipc_rust::wire::ByteString;
 
 const EVENTS: [Event; 9] = [
     Event::BeforeRequest,
@@ -196,6 +197,7 @@ async fn decide_until<Output>(
                 service.post(request_server_control::messages::WebRequestDecision {
                     client_id: event.client_id,
                     request_id: event.request_id,
+                    for_websocket: event.details.is_websocket,
                     decision: decide(&event.details),
                 });
             }
@@ -371,6 +373,167 @@ fn a_blocking_listener_redirects_a_request() {
     });
 }
 
+fn page_context(serial: u64, request_type: &str, document_url: &str) -> Requests_WebRequestContext {
+    Requests_WebRequestContext {
+        document_url: Some(wire_url(document_url)),
+        ..context(serial, request_type)
+    }
+}
+
+/// A URL nothing listens on: the port was free a moment ago.
+fn unreachable_url(scheme: &str) -> String {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .expect("a free port")
+        .port();
+    format!("{scheme}://127.0.0.1:{port}/")
+}
+
+fn websocket_connect(
+    websocket_id: u64,
+    url: &str,
+    web_request_context: Requests_WebRequestContext,
+) -> request_server::messages::WebsocketConnect {
+    request_server::messages::WebsocketConnect {
+        websocket_id,
+        url: wire_url(url),
+        network_isolation_key: None,
+        origin: ByteString(b"https://page.example".to_vec()),
+        protocols: Vec::new(),
+        extensions: Vec::new(),
+        additional_request_headers: Vec::new(),
+        originating_page_id: 1,
+        same_site_context: HTTP_Cookie_SameSiteContext {
+            status: HTTP_Cookie_SameSiteStatus::CrossSite,
+            is_top_level_navigation: false,
+            is_safe_method: false,
+        },
+        include_credentials: HTTP_Cookie_IncludeCredentials::No,
+        web_request_context: Some(web_request_context),
+    }
+}
+
+fn set_startup_gate(service: &TestService, on: bool) {
+    service.post(request_server_control::messages::SetWebRequestStartupGate { on });
+}
+
+#[test]
+fn a_page_request_waits_for_the_startup_gate() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(RESPONSE).await;
+        set_startup_gate(&service, true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(page_context(1, "script", "https://page.example/")),
+            ..start_request(1, &server.url("/held"))
+        });
+        // NB: A request of no page, and a request of an extension's own page, never wait.
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            ..start_request(2, &server.url("/no-context"))
+        });
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(page_context(3, "script", "ladybird-extension://abcdef/background.html")),
+            ..start_request(3, &server.url("/extension-page"))
+        });
+        client.wait_for_request_finished(2).await;
+        client.wait_for_request_finished(3).await;
+        assert!(!server.request_heads().iter().any(|head| head.contains("/held")));
+
+        set_startup_gate(&service, false);
+        client.wait_for_request_finished(1).await;
+        assert!(server.request_heads().iter().any(|head| head.contains("/held")));
+    });
+}
+
+#[test]
+fn a_page_websocket_waits_for_the_startup_gate_and_then_reaches_listeners() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(RESPONSE).await;
+        listen_to_every_event(&service, &[]);
+        set_startup_gate(&service, true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(websocket_connect(
+            7,
+            &unreachable_url("ws"),
+            page_context(1, "websocket", "https://page.example/"),
+        ));
+        // NB: The extension page's request isn't held, so its reports would follow any report of the WebSocket.
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(page_context(2, "script", "ladybird-extension://abcdef/background.html")),
+            ..start_request(1, &server.url("/extension-page"))
+        });
+        let events = events_until_the_end(&mut service).await;
+        assert!(events.iter().all(|details| !details.is_websocket));
+
+        set_startup_gate(&service, false);
+        let events = events_until_the_end(&mut service).await;
+        assert_eq!(
+            events.iter().map(|details| details.event).collect::<Vec<_>>(),
+            [
+                Event::BeforeRequest,
+                Event::BeforeSendHeaders,
+                Event::SendHeaders,
+                Event::ErrorOccurred,
+            ]
+        );
+        assert!(
+            events
+                .iter()
+                .all(|details| details.is_websocket && details.context.serial == 1)
+        );
+        assert!(events[1].request_headers.is_some());
+        client
+            .wait_for(|message| match message {
+                request_client::Message::WebsocketErrored(errored) if errored.websocket_id == 7 => Some(()),
+                _ => None,
+            })
+            .await;
+    });
+}
+
+#[test]
+fn a_blocking_listener_cancels_a_websocket_before_it_connects() {
+    run_test(default_options(), async |mut service| {
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(websocket_connect(
+            7,
+            &unreachable_url("ws"),
+            page_context(1, "websocket", "https://page.example/"),
+        ));
+        let closed = client.wait_for(|message| match message {
+            request_client::Message::WebsocketClosed(closed) if closed.websocket_id == 7 => Some(closed.clean),
+            _ => None,
+        });
+        let (clean, events) = decide_until(&mut service, closed, |_| Requests_WebRequestDecision {
+            cancel: true,
+            ..NO_DECISION
+        })
+        .await;
+        assert!(!clean);
+        assert_eq!(
+            events.iter().map(|details| details.event).collect::<Vec<_>>(),
+            [Event::BeforeRequest, Event::ErrorOccurred]
+        );
+        assert_eq!(
+            events[1].error.as_ref().map(|error| error.0.as_slice()),
+            Some(crate::request::web_request_error_name(
+                Requests_NetworkError::BlockedByExtension
+            ))
+        );
+    });
+}
+
 fn events_of(events: &[Requests_WebRequestEventDetails]) -> Vec<Event> {
     events.iter().map(|details| details.event).collect()
 }
@@ -497,6 +660,7 @@ fn a_cookie_a_listener_removes_stays_removed_when_the_request_is_retried() {
                     service.post(request_server_control::messages::WebRequestDecision {
                         client_id: event.client_id,
                         request_id: event.request_id,
+                        for_websocket: false,
                         decision,
                     });
                 }
@@ -645,6 +809,7 @@ fn a_cookie_a_listener_leaves_alone_is_refreshed_when_the_request_is_retried() {
                     service.post(request_server_control::messages::WebRequestDecision {
                         client_id: event.client_id,
                         request_id: event.request_id,
+                        for_websocket: false,
                         decision,
                     });
                 }
@@ -664,5 +829,31 @@ fn a_cookie_a_listener_leaves_alone_is_refreshed_when_the_request_is_retried() {
             "{}",
             heads[1]
         );
+    });
+}
+
+#[test]
+fn a_request_waiting_for_listeners_goes_on_once_the_ui_process_is_gone() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(RESPONSE).await;
+        listen(&service, &[], true);
+        service.wait_until_messages_are_handled().await;
+
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_context: Some(context(1, "script")),
+            ..start_request(1, &server.url("/"))
+        });
+        service
+            .wait_for(|message| match message {
+                request_server_control_client::Message::WebRequestEvent(event) if event.wants_answer => Some(()),
+                _ => None,
+            })
+            .await;
+        drop(service);
+
+        let finished = client.wait_for_request_finished(1).await;
+        assert_eq!(finished.network_error, None);
     });
 }

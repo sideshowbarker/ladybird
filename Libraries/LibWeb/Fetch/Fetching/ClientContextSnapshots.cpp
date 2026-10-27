@@ -128,8 +128,13 @@ bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const& client)
 static void take_extension_context(Infrastructure::ClientContext& context, HTML::EnvironmentSettingsObject& client, DOM::Document const* document)
 {
     context.extension_resource_initiator_url = document ? document->url_for_extension_matching() : Optional<URL::URL> { client.creation_url };
-    if (document)
+    if (document) {
+        // An about:blank or srcdoc document's requests are made on behalf of the document that created it, whose URL its
+        // fallback base URL is; so that's the document extensions see, and need host access to.
         context.web_request_document_url = document->url();
+        if (context.web_request_document_url->scheme() == "about"sv && context.web_request_document_url->serialize_path().is_one_of("blank"sv, "srcdoc"sv))
+            context.web_request_document_url = document->fallback_base_url();
+    }
 }
 
 NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject& client)
