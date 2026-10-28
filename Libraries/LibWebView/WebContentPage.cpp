@@ -45,6 +45,7 @@
 #include <LibWebView/Extensions/ExtensionPopupHost.h>
 #include <LibWebView/Extensions/ExtensionRegistry.h>
 #include <LibWebView/Extensions/ExtensionTabs.h>
+#include <LibWebView/Extensions/ExtensionWebNavigation.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/IndexedDBRegistry.h>
@@ -959,6 +960,20 @@ void WebContentPage::did_completely_finish_loading(Web::HTML::CrossProcessId nav
     if (!document || document->host() != this)
         return;
     navigable->document_completely_finished_loading(*document);
+    if (document == &navigable->active_document() && Application::is_initialized())
+        Application::the().dispatch_web_navigation_event("onCompleted"sv, *navigable, navigable->active_document_url());
+}
+
+void WebContentPage::did_fire_dom_content_loaded(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id)
+{
+    auto navigable = traversable().find(navigable_id);
+    if (!navigable.has_value())
+        return;
+    auto document = navigable->document_with_id(document_id);
+    if (!document || document->host() != this || document != &navigable->active_document())
+        return;
+    if (Application::is_initialized())
+        Application::the().dispatch_web_navigation_event("onDOMContentLoaded"sv, *navigable, navigable->active_document_url());
 }
 
 void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
@@ -2653,6 +2668,28 @@ void WebContentPage::did_call_extension_api(u64 context_id, u64 request_id, Stri
             complete_extension_runtime_message(request_id, Web::Extensions::MessageResult::NoReply {});
         else
             complete_extension_runtime_message(request_id, Web::Extensions::MessageResult::Reply { result.value().serialized() });
+        return;
+    }
+
+    // The extension's own documents look up a tab's frames with webNavigation.
+    if (api_namespace == "webNavigation"sv) {
+        if (!context->is_extension_document || !extension->descriptor().has_permission("webNavigation"sv))
+            return;
+        auto details = call_arguments.size() > 0 && call_arguments.at(0).is_object() ? call_arguments.at(0).as_object() : JsonObject {};
+        auto tab_id = details.get_i64("tabId"sv).value_or(-1);
+        auto tabs = Application::the().extension_tabs();
+        auto viewer = extension_tab_viewer(context->extension_id, extension->descriptor(), tabs);
+        auto tab = tabs.find_if([&](auto const& tab) { return tab.id == tab_id; });
+        auto view = tab != tabs.end() && tab->view_id.has_value() && may_see_tab(viewer, *tab) ? ViewImplementation::find_view_by_id(*tab->view_id) : Optional<ViewImplementation&> {};
+        if (!view.has_value()) {
+            // Extensions compare this message, so its wording is fixed.
+            complete_extension_runtime_message(request_id, Web::Extensions::MessageResult::Error { MUST(String::formatted("Invalid tab ID: {}", tab_id)) });
+            return;
+        }
+        auto result = name == "getFrame"sv
+            ? web_navigation_frame(view->traversable(), details.get_i64("frameId"sv).value_or(-1))
+            : JsonValue { web_navigation_all_frames(view->traversable()) };
+        complete_extension_runtime_message(request_id, Web::Extensions::MessageResult::Reply { result.serialized() });
         return;
     }
 
@@ -4432,6 +4469,8 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     };
     NonnullRefPtr loader = NavigationLoader::create(move(population_request));
     ongoing_navigation->state = CanonicalNavigation::Populating { loader };
+    if (Application::is_initialized())
+        Application::the().dispatch_web_navigation_event("onBeforeNavigate"sv, *navigable, loader->request().history_entry.url);
     // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
     auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes,
         [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
@@ -5196,6 +5235,8 @@ Messages::WebContentClient::DidRequestNewWebViewResponse WebContentPage::did_req
         return { {}, {}, {}, {}, {}, {}, {}, Web::HTML::VisibilityState::Hidden, move(window_handle) };
     }
     traversable.represent_group_everywhere();
+    if (Application::is_initialized())
+        Application::the().extension_navigation_target_created(traversable.view()->view_id(), *current_navigable);
 
     auto environment_id = traversable.active_document().relevant_global_object().relevant_settings_object().id();
     Optional<u64> browsing_context_group_id = traversable.active_browsing_context().group()->id();
