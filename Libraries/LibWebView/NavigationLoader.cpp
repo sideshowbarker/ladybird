@@ -256,6 +256,13 @@ void NavigationLoader::did_create_navigation_params(NavigationPopulationResult r
     auto& navigable = *m_navigable;
 
     m_request.history_entry = creation->take_history_entry();
+    // A navigation whose fetch failed shows an error page in place of what it asked for.
+    if (result.navigation_params.has<Web::HTML::NavigationParamsNullOrError>() && Application::is_initialized()) {
+        JsonObject error;
+        error.set("error"sv, "NS_ERROR_FAILURE"sv);
+        Application::the().dispatch_web_navigation_event("onErrorOccurred"sv, navigable, m_request.history_entry.url, move(error));
+    }
+
     did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(navigable));
 
     if (!acquire_response_body_fetched_through(creation->response_body_client(), creation->response_body_request(), creation->same_site_context())) {
