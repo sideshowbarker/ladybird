@@ -9,11 +9,13 @@
 #include <AK/AtomicRefCounted.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/Vector.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Infrastructure/KeepaliveQuotaAccountant.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/Extensions/MatchPattern.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironment.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
@@ -98,6 +100,8 @@ struct ClientContext {
     Optional<URL::URL> extension_resource_initiator_url {};
     // The URL of the responsible document, as extensions' webRequest listeners are told of it.
     Optional<URL::URL> web_request_document_url {};
+    // The URLs an extension's own page or worker has host access to.
+    Vector<Extensions::MatchPattern> extension_host_access {};
 };
 
 // A request's client context, taken when the fetch started, or, for a client another process hosts, made from what
