@@ -19,6 +19,7 @@ set(SOURCES
     Extensions/MessageSender.cpp
     Extensions/Storage.cpp
     Extensions/UrlFilter.cpp
+    Extensions/UrlGlob.cpp
     Extensions/ResourcePath.cpp
     Extensions/ResourceResponse.cpp
     Extensions/WebRequest.cpp
