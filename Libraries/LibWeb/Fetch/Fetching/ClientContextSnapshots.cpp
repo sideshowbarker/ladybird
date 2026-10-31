@@ -16,6 +16,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/MixedContent/SettingsObject.h>
+#include <LibWebCommon/Extensions/Scheme.h>
 
 namespace Web::Fetch::Fetching {
 
@@ -125,6 +126,20 @@ bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const& client)
     return false;
 }
 
+// The URLs that the extension whose page or worker has the origin has host access to.
+static Vector<Extensions::MatchPattern> extension_host_access_of(URL::Origin const& origin)
+{
+    if (origin.is_opaque() || origin.scheme() != Extensions::scheme)
+        return {};
+    auto const* extension = Extensions::ExtensionSet::the().find(origin.host().serialize());
+    if (!extension)
+        return {};
+    Vector<Extensions::MatchPattern> patterns;
+    patterns.extend(extension->host_permissions);
+    patterns.extend(extension->granted_origins);
+    return patterns;
+}
+
 static void take_extension_context(Infrastructure::ClientContext& context, HTML::EnvironmentSettingsObject& client, DOM::Document const* document)
 {
     context.extension_resource_initiator_url = document ? document->url_for_extension_matching() : Optional<URL::URL> { client.creation_url };
@@ -135,6 +150,7 @@ static void take_extension_context(Infrastructure::ClientContext& context, HTML:
         if (context.web_request_document_url->scheme() == "about"sv && context.web_request_document_url->serialize_path().is_one_of("blank"sv, "srcdoc"sv))
             context.web_request_document_url = document->fallback_base_url();
     }
+    context.extension_host_access = extension_host_access_of(context.origin);
 }
 
 NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject& client)
@@ -216,6 +232,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
     // NB: Of a client another process hosts, extensions know only the URL it was created with and its origin.
     if (!Extensions::ExtensionSet::the().extensions().is_empty()) {
         context.extension_resource_initiator_url = settings.environment.creation_url;
+        context.extension_host_access = extension_host_access_of(context.origin);
     }
     return make_ref_counted<Infrastructure::ClientContextSnapshot>(move(context));
 }
