@@ -216,6 +216,8 @@ pub struct Server {
     pub web_request_interest: RefCell<WebRequestInterestSet>,
     /// While on, every request a page makes waits before it starts, for the extensions that may block it to start.
     pub web_request_startup_gate: Cell<bool>,
+    /// Whether a page's EnsureConnection resolves or connects ahead of time, as an extension's privacy setting decides.
+    network_prediction_enabled: Cell<bool>,
 }
 
 fn proxy_is_given_by_name(proxy: &Proxy) -> bool {
@@ -746,6 +748,7 @@ impl Server {
                 }
             }
             Message::SetWebRequestInterest(message) => self.web_request_interest.borrow_mut().set(message.interest),
+            Message::SetNetworkPredictionEnabled(message) => self.network_prediction_enabled.set(message.enabled),
             Message::SetWebRequestStartupGate(message) => {
                 self.web_request_startup_gate.set(message.on);
                 if !message.on {
@@ -859,6 +862,9 @@ impl Server {
             Message::EnsureConnection(request) => {
                 if self.is_live_request_id(&client, request.request_id) {
                     client.did_misbehave("reused live request ID");
+                    return;
+                }
+                if !self.network_prediction_enabled.get() {
                     return;
                 }
                 let Some(url) = parse_url(&request.url).filter(is_fetchable_url) else {
@@ -1695,6 +1701,7 @@ pub async fn run(control: Transport, options: Options) {
         next_system_resolution_id: Cell::new(0),
         web_request_interest: RefCell::new(WebRequestInterestSet::default()),
         web_request_startup_gate: Cell::new(false),
+        network_prediction_enabled: Cell::new(true),
     });
 
     if let Some(disk_cache) = &server.options.disk_cache {

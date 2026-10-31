@@ -20,6 +20,7 @@ mod disk_cache_waiters;
 mod dns_over_udp;
 mod export_import;
 mod http2_connection_specific_fields;
+mod network_prediction;
 mod network_usage;
 mod proxy_host_resolution;
 mod request_timing_info;
