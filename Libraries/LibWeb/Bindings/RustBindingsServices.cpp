@@ -11,6 +11,7 @@
 #include <LibJS/Runtime/Realm.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/DOMException.h>
+#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/RustInterface.h>
@@ -163,6 +164,7 @@ bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_
 HTML::WorkerGlobalScope* web_bindings_worker_global_scope_from_global_object(JSObject* global_object);
 HTML::EnvironmentSettingsObject* web_bindings_relevant_settings_object(JSObject* global_object);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm);
+HTML::EnvironmentSettingsObject* web_bindings_realm_execution_settings_object(void* realm);
 JSObject* web_bindings_environment_settings_object_global_object(HTML::EnvironmentSettingsObject*);
 JS::Realm* web_bindings_environment_settings_object_realm(HTML::EnvironmentSettingsObject*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
@@ -547,6 +549,14 @@ HTML::EnvironmentSettingsObject* web_bindings_relevant_settings_object(JSObject*
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm)
 {
     return &HTML::principal_realm_settings_object(*static_cast<JS::Realm*>(realm));
+}
+
+HTML::EnvironmentSettingsObject* web_bindings_realm_execution_settings_object(void* realm)
+{
+    auto& js_realm = *static_cast<JS::Realm*>(realm);
+    if (auto own_settings_object = Bindings::host_defined_of(js_realm).own_settings_object)
+        return own_settings_object.ptr();
+    return &HTML::principal_realm_settings_object(js_realm);
 }
 
 JSObject* web_bindings_environment_settings_object_global_object(HTML::EnvironmentSettingsObject* settings_object)
