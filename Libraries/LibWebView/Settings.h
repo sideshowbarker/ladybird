@@ -453,7 +453,10 @@ private:
     void persist_settings();
     ErrorOr<void> write_settings_file(JsonValue const&);
 
+    void persist_installed_extensions();
+
     ByteString m_settings_path;
+    ByteString m_installed_extensions_path;
     Vector<InstalledExtension> m_installed_extensions;
     bool m_last_save_failed { false };
     bool m_dns_override_by_command_line { false };
