@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/Intrinsics.h>
@@ -59,6 +60,10 @@ GC::Ref<ExtensionWorld> ExtensionWorld::create(DOM::Document& document, Extensio
 
     world->m_message_listeners = vm.heap().allocate<EventListenerList>();
     install_namespace(realm, *world, NamespaceContext::ContentScript);
+
+    // self.wrappedJSObject is the page's own window, past this world's wrappers: a content script reads the globals
+    // the page's scripts set through it, as a Firefox content script does. The page's realm has no such property.
+    realm.global_object().define_direct_accessor("wrappedJSObject"_utf16_fly_string, JS::NativeFunction::create(realm, GC::create_function(realm.heap(), GC::captures(GC::Ref<JS::Object> { window->principal_realm().global_object() }), [](auto& page_window, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> { return JS::Value { page_window.ptr() }; }), 0, "wrappedJSObject"_utf16_fly_string, &realm, "get"sv), nullptr, JS::Attribute::Configurable);
     MessageRouter::the().register_context(*world);
     return world;
 }
