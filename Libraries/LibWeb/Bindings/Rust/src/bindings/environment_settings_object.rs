@@ -21,7 +21,6 @@ use crate::bindings::realm_data::realm_data;
 unsafe extern "C" {
     fn web_bindings_relevant_settings_object(global_object: *mut c_void) -> *mut c_void;
     fn web_bindings_principal_realm_settings_object(realm: *mut c_void) -> *mut c_void;
-    fn web_bindings_realm_execution_settings_object(realm: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_global_object(settings_object: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_realm(settings_object: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_time_origin(settings_object: *mut c_void) -> f64;
@@ -106,15 +105,6 @@ pub(crate) fn settings_object_of_realm(vm: &Vm, realm: Gc<Realm>) -> CppEnvironm
     });
     data.set_settings_object(&settings_object);
     settings_object
-}
-
-/// The settings object whose realm execution context is the realm's: the realm's own, where it has one of its own, and
-/// otherwise its principal realm's.
-pub(crate) fn realm_execution_settings_object(realm: Gc<Realm>) -> CppEnvironmentSettingsObject {
-    // SAFETY: The realm is live, and LibWeb returns a live settings object.
-    CppEnvironmentSettingsObject(unsafe {
-        CppCell::from_raw(web_bindings_realm_execution_settings_object(realm.as_ptr().cast()))
-    })
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#current-settings-object

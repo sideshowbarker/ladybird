@@ -19,9 +19,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::{
-    CppEnvironmentSettingsObject, realm_execution_settings_object, settings_object_of_realm,
-};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::html::microtask_queue::{EventLoopOfAgent, Microtask, perform_a_microtask_checkpoint};
 
 unsafe extern "C" {
@@ -241,7 +239,7 @@ fn entry_realm(vm: &Vm) -> Gc<Realm> {
             let Some(realm) = unsafe { context.as_ref() }.realm() else {
                 return false;
             };
-            realm_execution_context(&realm_execution_settings_object(realm)) == context
+            realm_execution_context(&settings_object_of_realm(vm, realm)) == context
         })
         .expect("there is an entry execution context");
     // SAFETY: The context is live, on the stack of the VM.
