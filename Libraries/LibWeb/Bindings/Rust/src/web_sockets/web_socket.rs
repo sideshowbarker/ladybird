@@ -27,7 +27,7 @@ use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, UsvString};
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::environment_settings_object::relevant_settings_object;
+use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, EventListenerListChanged, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_task};
@@ -197,7 +197,9 @@ impl WebSocket {
         let connection = web_socket.connection.get_or_init(|| connection);
         WEB_SOCKETS.with_borrow_mut(|web_sockets| web_sockets.add(vm, web_socket));
 
-        let settings = relevant_settings_object(realm.global_object());
+        // NB: The settings object is that of the realm the constructor ran in, which a content script's realm has of its
+        //     own, while the WebSocket's global object is the page's.
+        let settings = current_settings_object(vm);
 
         // 1. Let baseURL be this's relevant settings object's API base URL.
         let base_url = settings.api_base_url();

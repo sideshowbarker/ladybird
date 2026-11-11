@@ -8,6 +8,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Extensions/ExtensionSet.h>
+#include <LibWeb/Extensions/ExtensionWorldEnvironmentSettingsObject.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -142,6 +143,8 @@ static Vector<Extensions::MatchPattern> extension_host_access_of(URL::Origin con
 
 static void take_extension_context(Infrastructure::ClientContext& context, HTML::EnvironmentSettingsObject& client, DOM::Document const* document)
 {
+    using Context = Infrastructure::ClientContext;
+
     context.extension_resource_initiator_url = document ? document->url_for_extension_matching() : Optional<URL::URL> { client.creation_url };
     if (document) {
         // An about:blank or srcdoc document's requests are made on behalf of the document that created it, whose URL its
@@ -151,6 +154,7 @@ static void take_extension_context(Infrastructure::ClientContext& context, HTML:
             context.web_request_document_url = document->fallback_base_url();
     }
     context.extension_host_access = extension_host_access_of(context.origin);
+    context.is_content_script = is<Extensions::ExtensionWorldEnvironmentSettingsObject>(client) ? Context::IsContentScript::Yes : Context::IsContentScript::No;
 }
 
 NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject& client)

@@ -65,6 +65,12 @@ struct ClientContext {
         Yes,
     };
 
+    // Whether the settings object is that of a content script's extension world.
+    enum class IsContentScript : u8 {
+        No,
+        Yes,
+    };
+
     URL::Origin origin;
     URL::Origin site_for_cookies;
     HTML::SerializedEnvironment environment;
@@ -102,6 +108,7 @@ struct ClientContext {
     Optional<URL::URL> web_request_document_url {};
     // The URLs an extension's own page or worker has host access to.
     Vector<Extensions::MatchPattern> extension_host_access {};
+    IsContentScript is_content_script { IsContentScript::No };
 };
 
 // A request's client context, taken when the fetch started, or, for a client another process hosts, made from what
