@@ -1,0 +1,7 @@
+When the Compositor dies while a new WebContent process is being
+connected to it, Ladybird keeps the process, and the relaunched
+Compositor connects it along with the others. Chromium’s renderers
+don’t depend on the GPU process to start either: A renderer that loses
+its compositor connection asks for a new one once the GPU process is
+back, in cc::LayerTreeHost::DidLoseLayerTreeFrameSink() and in its
+RequestNewLayerTreeFrameSink(). From reading the source.
