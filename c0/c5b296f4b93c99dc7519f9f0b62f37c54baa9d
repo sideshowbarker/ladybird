@@ -1,25 +1,47 @@
-Ladybird queues a media element’s tasks so that they follow the element
-into whatever document it’s adopted into, and run only once that
-document is fully active. A task that can never run where the element is
-(its node document destroyed, or without a browsing context) goes back
-to the element, which queues it again in order once it’s adopted into a
-document that can run it. Gecko behaves the same way: Its
-HTMLMediaElement::QueueTask() dispatches each event runner to the main
-thread rather than to a document, and while the owner document is
-inactive, its event blocker postpones the runners and dispatches them in
-order once the document is active again. WebKit queues the tasks to the
-old document’s EventLoopTaskGroup, which they stay in when the element
-moves (ActiveDOMObject::didMoveToNewDocument() moves only the element
-itself), as the spec’s “queue an element task” has it. Blink moves its
-internal media timers to the new document’s task runner in
-HTMLMediaElement::DidMoveToNewDocument(), and restarts a load that’s
-under way when the element moves to another frame, in
-AttachToNewFrame().
+A Ladybird media element task takes its document from the element each
+time the event loop checks it: the associated Document of the window
+that’s the node document’s relevant global object. So queued events
+follow an adopted element, fire while the node document is inert but
+its window is live, and are dropped once that window’s document is
+destroyed. Only a resource selection step waits for the node document
+to be fully active, and resumes once it is. HTML instead fixes a
+task’s document at queue time, from the element’s relevant global
+object, and has no step that moves queued tasks at adoption.
 
-Run in Chrome 158.0.8127.38, Firefox 151.0, and Playwright’s WebKit
-26.5: A video queues volumechange, is adopted into a document without a
-browsing context and left there, then queues ratechange and is adopted
-back. Firefox fires both once it’s back, in order, as Ladybird now does;
-Chrome and WebKit fire them while it’s away. With a removed iframe’s
-document instead, Firefox again fires both once it’s back, in order, as
-Ladybird does; Chrome and WebKit fire only ratechange.
+Run in Chrome 158.0.8127.89, Firefox 151.0, and WebKit 26.5 (through
+engine-compare.mjs), the probes gave these results. A video created in
+a createHTMLDocument() document fired volumechange and ratechange
+while inert in Chrome and WebKit, as in Ladybird; Firefox held them
+until the video was adopted into a fully active document. Events
+queued in an iframe’s document, after which the video was adopted into
+the parent before the iframe was removed, fired in all three, as in
+Ladybird. Events queued while the video sat in a removed iframe’s
+document, and adopted back in the same task, fired in all three, as in
+Ladybird. A load() after eight volume changes left only the later
+ratechange in all three, as in Ladybird.
+
+The engines differ among themselves on events queued for an element
+whose own iframe had just been removed: Chrome and WebKit dropped them
+even after adoption into the parent, while Firefox fired them, as
+Ladybird does. And a volumechange queued in a fully active document,
+after which the video was adopted into a removed iframe’s document
+and stayed there for a while, Ladybird drops, as Chrome and WebKit
+do; Firefox fired it once the video was adopted back.
+
+Blink’s HTMLMediaElement::DidMoveToNewDocument() moves the element’s
+timers to the new document, and AttachToNewFrame() restarts a load
+that’s under way. Its EventQueue posts to the execution context it
+was created for, and ContextDestroyed() closes it. WebKit’s
+HTMLMediaElement::didMoveToNewDocument() moves the load-event delay,
+and ActiveDOMObject::didMoveToNewDocument() its observed context; its
+queued event tasks stay in the old document’s EventLoopTaskGroup. And
+Gecko’s HTMLMediaElement::QueueTask() posts runners to the main
+thread, while NotifyOwnerDocumentActivityChanged() suspends the element
+through SuspendOrResumeElement(), whose EventBlocker holds runners
+while the owner document is inactive, and dispatches them in order
+once that document is active again.
+
+An earlier probe of the round trip in f721d9181c5’s tests (in Chrome
+158.0.8127.38) found Firefox firing the failed candidate’s error and
+going on to the next source, as Ladybird does. Chrome and WebKit
+instead loaded a source inserted before the failed candidate.
