@@ -1,0 +1,25 @@
+Ladybird queues a media element’s tasks so that they follow the element
+into whatever document it’s adopted into, and run only once that
+document is fully active. A task that can never run where the element is
+(its node document destroyed, or without a browsing context) goes back
+to the element, which queues it again in order once it’s adopted into a
+document that can run it. Gecko behaves the same way: Its
+HTMLMediaElement::QueueTask() dispatches each event runner to the main
+thread rather than to a document, and while the owner document is
+inactive, its event blocker postpones the runners and dispatches them in
+order once the document is active again. WebKit queues the tasks to the
+old document’s EventLoopTaskGroup, which they stay in when the element
+moves (ActiveDOMObject::didMoveToNewDocument() moves only the element
+itself), as the spec’s “queue an element task” has it. Blink moves its
+internal media timers to the new document’s task runner in
+HTMLMediaElement::DidMoveToNewDocument(), and restarts a load that’s
+under way when the element moves to another frame, in
+AttachToNewFrame().
+
+Run in Chrome 158.0.8127.38, Firefox 151.0, and Playwright’s WebKit
+26.5: A video queues volumechange, is adopted into a document without a
+browsing context and left there, then queues ratechange and is adopted
+back. Firefox fires both once it’s back, in order, as Ladybird now does;
+Chrome and WebKit fire them while it’s away. With a removed iframe’s
+document instead, Firefox again fires both once it’s back, in order, as
+Ladybird does; Chrome and WebKit fire only ratechange.
