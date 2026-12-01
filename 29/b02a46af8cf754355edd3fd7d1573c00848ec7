@@ -10,3 +10,9 @@ AtkValue, which GetCurrentValue reads. Gecko’s getCurrentValueCB and
 getMinimumIncrementCB read the accessible’s values. WebKitGTK’s
 AccessibilityObjectAtspi::currentValue() reads valueForRange(), and
 setCurrentValue() updates the control.
+
+An accessibility write that changes the value dispatches input and
+change, including when a different control has focus. Chromium and
+Firefox both dispatched those events on an AT-SPI write from 25 to 40.
+In WebKit source, AccessibilitySlider::setValue() passes
+DispatchInputAndChangeEvent to the input when its value differs.
