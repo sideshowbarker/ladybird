@@ -1,0 +1,19 @@
+A Ladybird media task follows the element to its current window.
+Volume and rate changes in an inert HTML document still fire if the
+window is active. Resource selection waits for a fully active node
+document, and resumes at the failed candidate after adoption.
+
+Chrome 158.0.8127.38 and WebKit 26.5 dispatched both events in the
+inert document. Firefox 151.0 delivered them after adoption back.
+In the failed-candidate round trip, Firefox fired the first error
+and loaded the next source, as Ladybird does. Chrome and WebKit
+loaded the source inserted before the failed candidate instead.
+
+Blink moves its media timers in HTMLMediaElement::DidMoveToNewDocument
+and normally calls AttachToNewFrame(). EventQueue::EnqueueEvent posts
+to its execution context, and EventQueue::ContextDestroyed closes it.
+WebKit moves the active object to the new document in ActiveDOMObject::
+didMoveToNewDocument. Its queueTaskInEventLoop posts to the current
+script context. Gecko dispatches from HTMLMediaElement::QueueTask.
+SuspendOrResumeElement uses EventBlocker to postpone delivery while
+the owner document is inactive, then dispatches the pending events.
