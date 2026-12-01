@@ -12,3 +12,13 @@ RangeInputType::HandleKeydownEvent(). WebKit’s
 RangeInputType::handleKeydownEvent() requests both events. Gecko calls
 FireChangeEventIfNeeded() after applying a keyboard step in
 HTMLInputElement::PostHandleEvent().
+
+Ladybird fires change before blur when WebDriver clears a range input.
+Chrome 158.0.8127.38, Firefox 161.0 and WebKitGTK 2.52.6 did the same
+when clearing 42 to the default of 50 and when clearing 50 itself.
+Ladybird also fires input, as it did before the range edit was lost.
+
+ChromeDriver calls the Selenium CLEAR atom in ExecuteClearElement().
+Gecko dispatches change in clearResettableElement(). WebKit does so in
+its FormElementClear automation atom. All three finish the command by
+moving focus away from the control.
