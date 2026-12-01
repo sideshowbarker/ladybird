@@ -1,0 +1,14 @@
+A keyboard step that changes a Ladybird slider dispatches input and
+change during keydown. Setting the same value through AT-SPI dispatches
+neither event. A later blur doesn’t repeat the change event.
+
+Chromium 149.0.7827.0, Firefox 151.0 and WebKitGTK 2.53.3 all dispatched
+input and change for a right-arrow step from 25 to 30 before keyup.
+Chromium dispatched neither event when an AT-SPI client then set 30
+again. Firefox dispatched another input, but no additional change.
+
+Blink passes kDispatchInputAndChangeEvent in
+RangeInputType::HandleKeydownEvent(). WebKit’s
+RangeInputType::handleKeydownEvent() requests both events. Gecko calls
+FireChangeEventIfNeeded() after applying a keyboard step in
+HTMLInputElement::PostHandleEvent().
