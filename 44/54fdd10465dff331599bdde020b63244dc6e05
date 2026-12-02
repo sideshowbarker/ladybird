@@ -11,6 +11,5 @@ change when the hit gives no position ("not on a node"). WebKit 26.5
 ends the selection at the overlay's boundary, as the spec says, and
 as Ladybird did, so pdf.js moves its endOfContent div next to the
 selection's end in WebKit. Over an in-flow user-select: none block,
-and over user-select: none text, the engines don't agree: Chrome ends
-at the boundary there (which Ladybird still does), and Firefox keeps
-the focus.
+and over user-select: none text, the engines don't agree: Chrome and
+Ladybird end at the boundary there, and Firefox keeps the focus.
