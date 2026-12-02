@@ -58,3 +58,9 @@ error only once it’s adopted into a fully active document, as in
 Firefox and WebKit; Chrome fired them while the video was inert.
 Ladybird holds back the rejection of play() along with them; Chrome
 rejected it while inert, and Firefox and WebKit at once.
+
+And for a muted video in a parent document whose play() promise was
+still pending, moved into an iframe and paused there, with the iframe
+removed before the pause task ran: Once the video was adopted back
+into the parent, the promise rejected with AbortError in Ladybird,
+Chrome and Firefox. In WebKit it stayed pending.
