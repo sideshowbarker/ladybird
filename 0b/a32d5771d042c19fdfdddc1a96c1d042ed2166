@@ -19,11 +19,15 @@ security.dialog_enable_delay, 1000ms by default. It’s copied since it’s
 the tuned value Firefox applies to its security prompts, long enough
 that a second click or key press meant for the page can’t press Paste.
 
-WebKit asks the same way, through WebPageProxy::requestDOMPasteAccess(),
-which on macOS shows a one-item Paste NSMenu at the pointer with no
-delay. It skips the menu when the pasteboard’s origin identifier matches
-the reader’s, but that comes from WebKit’s source only, not from a run:
-Safari wasn’t run, and Playwright’s WebKit build has no Paste UI and
-rejected every read. Chrome instead asks for a clipboard-read permission
-that it keeps per-site. So on wpt.fyi, only Chrome passes the WPT test
-permissions/readText-granted.https.html, which isn’t imported.
+Safari 26.6.2, run through safaridriver in a macOS VM, behaves the same
+way too: a read of another origin’s text showed its one-item Paste menu,
+a read of the page’s own text (readText() and read()) resolved with no
+menu, a read without activation rejected with no menu, two reads from
+one click got one menu, and a read after a dismissal showed the menu
+again. Accepting the menu couldn’t be driven there, since pressing its
+item through accessibility rejected the read. In WebKit’s source,
+WebPageProxy::requestDOMPasteAccess() asks for that menu, which shows at
+the pointer with no delay, and the skip compares the pasteboard’s origin
+identifier with the reader’s. Chrome instead asks for a clipboard-read
+permission that it keeps per-site. So on wpt.fyi, only Chrome passes the
+WPT test permissions/readText-granted.https.html, which isn’t imported.
