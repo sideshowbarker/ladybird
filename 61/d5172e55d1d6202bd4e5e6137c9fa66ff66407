@@ -1,0 +1,4 @@
+Ladybird’s compiled code now leaves accesses to typed arrays of 2^31
+elements or more to the slow path. Node 26 prints undefined 0 for the
+issue’s script, as IsValidIntegerIndex requires for a negative index;
+the browsers weren’t run with an array that large.
