@@ -1,0 +1,21 @@
+Ladybird now takes the time of a style change event that a style update
+outside a rendering update processes from the current high-resolution
+time, once per style update, rather than from the document timeline,
+whose time only advances in a rendering update.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5
+(engine-compare.mjs), a box given visibility: hidden with “transition:
+visibility 0s 1s” after half a second idle, and read back at once with
+getComputedStyle(), stayed visible 300ms later and fired transitionend
+only after the delay, in all three, as it now does in Ladybird.
+
+All three create a CSS transition play-pending. Blink’s
+Animation::PlayInternal() leaves its start time unresolved,
+and PendingAnimations::Update() resolves it at the next
+frame. Gecko’s Animation::PlayNoUpdate() does too, and its
+EnsurePaintIsScheduled() records no ready time outside a
+refresh, so the next tick resolves it. WebKit’s
+WebAnimation::play() takes its start from the snapshot that
+AnimationTimelinesController::cacheCurrentTime() keeps,
+which it refreshes from the current time after idle — the
+closest to what Ladybird now does.
