@@ -20,3 +20,7 @@ and Ladybird now matches. A col with “width: 50%; max-width: 10%” gets
 10% in Chrome, Firefox and Ladybird, and 50% in WebKit. A col with
 “width: 200px; max-width: 50px” stays 200px in Chrome, WebKit and
 Ladybird, and gets 50px in Firefox.
+
+In fixed layout, Firefox and WebKit make a col with “width: 0%” 0px
+wide, and Ladybird now does too, although css-tables-3 doesn’t make it a
+percent column. Chrome sizes that col as if it had no width at all.
