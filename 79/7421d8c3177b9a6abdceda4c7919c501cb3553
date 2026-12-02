@@ -17,4 +17,6 @@ the margin out of a box that max-height makes shorter.
 Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
 engine-compare.mjs, on the variants in last-child-bottom-margin-and-
 min-height.html: Chrome and Firefox agree on every one, and Ladybird now
-matches them. WebKit differs only on the max-height case.
+matches them. WebKit differs only on the max-height case. So it does in
+last-child-bottom-margin-and-min-height-fragmented.html, where the box
+splits across columns and the same rule applies to its last fragment.
