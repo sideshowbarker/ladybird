@@ -45,3 +45,16 @@ An earlier probe of the round trip in f721d9181c5’s tests (in Chrome
 158.0.8127.38) found Firefox firing the failed candidate’s error and
 going on to the next source, as Ladybird does. Chrome and WebKit
 instead loaded a source inserted before the failed candidate.
+
+Two more probes, in the same versions. With an iframe removed after
+its video fired loadedmetadata, and the video adopted into the parent
+700ms later, Ladybird finishes the load (readyState 4) and then fires
+loadeddata, canplay and canplaythrough, but drops what was queued
+while the iframe’s document was destroyed. Chrome reached readyState
+4 too, firing nothing after adoption; Firefox reached it and fired the
+held events; WebKit stayed at readyState 0. And a video given a
+missing src in a createHTMLDocument() document fires loadstart and
+error only once it’s adopted into a fully active document, as in
+Firefox and WebKit; Chrome fired them while the video was inert.
+Ladybird holds back the rejection of play() along with them; Chrome
+rejected it while inert, and Firefox and WebKit at once.
