@@ -1,3 +1,4 @@
-Ladybird’s compiled code now rounds the double where the int32 of its
-check may go away. Node 26 prints 0 for the script in the PR review, as
-Ladybird’s interpreter does.
+Ladybird’s compiled code now converts or rounds the double where the
+int32 of its check may go away. For the scripts in the PR review, Node
+26 prints 0 for Math.floor() and 1 2 -3 for x | 0, which is what the
+interpreter of Ladybird prints too.
