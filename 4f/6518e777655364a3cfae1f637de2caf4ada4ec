@@ -1,0 +1,20 @@
+Ladybird checks a lock request in the order that the spec gives:
+a focused, fully active document first, then transient activation
+or an earlier release with exitPointerLock(), then the sandbox
+flag, and then unadjustedMovement. WebKit’s PointerLockController::
+requestPointerLock() checks the same things in the same order, and keeps
+the relock exception in m_documentAllowedToRelockWithoutUserGesture;
+Blink’s PointerLockController::RequestPointerLock() rejects with
+the same exceptions. Gecko’s GetPointerLockError() checks that the
+element is in the document, the sandbox flag, and that the document is
+visible in the active tab.
+
+Blink unlocks in PointerLockController::ElementRemoved() when the target
+leaves its document, WebKit in elementWasRemovedInternal(), and Gecko
+from Element::UnbindFromTree(). Blink and WebKit also unlock when the
+document detaches (DocumentDetached(), documentDetached()), and Gecko
+unlocks on page hide and on a focus change.
+
+Ladybird fires pointerlockerror without bubbling, as the spec’s plain
+“fire an event” and Chrome 158 do; WebKit 26.5 makes it bubble to the
+window. Firefox 151’s requestPointerLock() still returns no promise.
