@@ -15,6 +15,23 @@ from Element::UnbindFromTree(). Blink and WebKit also unlock when the
 document detaches (DocumentDetached(), documentDetached()), and Gecko
 unlocks on page hide and on a focus change.
 
+Ladybird also unlocks as soon as the navigable of the target’s document,
+or of an ancestor, is destroyed, which is when Blink’s and WebKit’s
+document-detach hooks run.
+
+When the target leaves its document, or moves to another, while the
+chrome is still answering a lock request, Ladybird fails the request
+once the answer comes: pointerlockerror fires at the document the
+element was in, and the promise rejects with WrongDocumentError. The
+spec’s request steps don’t cover this case, and no w3c/pointerlock issue
+raises it. WebKit’s elementWasRemovedInternal() rejects the pending
+promise with WrongDocumentError too, though the event it fires is
+pointerlockchange, once its unlock completes. Gecko’s PointerLockManager
+fails the request in its answer callback, with pointerlockerror and
+an InvalidStateError. Blink instead resolves the promise, after
+PointerLockController::ElementRemoved() has fired pointerlockchange. All
+three come from reading the engines’ sources.
+
 Ladybird fires pointerlockerror without bubbling, as the spec’s plain
 “fire an event” and Chrome 158 do; WebKit 26.5 makes it bubble to the
 window. Firefox 151’s requestPointerLock() still returns no promise.
