@@ -1,0 +1,11 @@
+When a page asks for a dropped file's entry, Ladybird now returns a
+FileSystemFileEntry that keeps the file's contents, and its file()
+hands the callback a new File from a queued task. Gecko does the same:
+Its FileSystemFileEntry holds the dropped File in mFile, and GetFile()
+dispatches a FileCallbackRunnable that wraps a new File around the
+same blob impl. WebKit's FileSystemFileEntry::file() and Blink's
+FileEntry::file() both get the File from their file system object
+(DOMFileSystem::getFile() in WebKit, DOMFileSystem::CreateFile() in
+Blink), and run the callback asynchronously. These comparisons come
+from reading the engines' sources: No page script can make the OS
+drop a file, so engine-compare.mjs can't run them.
