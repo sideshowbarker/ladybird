@@ -1,0 +1,6 @@
+When an SVG gradient or filter that a box uses has no style yet,
+because script inserted it beside a layout in flight, Ladybird now
+paints the box with the resource resolved before, and resolves it
+again on the next paint. The other engines don’t paint a layout
+that flew beside script, so they don’t meet such an element: Blink
+updates style before it paints.
