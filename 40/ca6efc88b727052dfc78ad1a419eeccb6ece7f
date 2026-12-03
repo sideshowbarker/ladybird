@@ -8,3 +8,12 @@ the page’s wheel listener with ctrlKey set and cancelable true, and the
 listener’s preventDefault() left the page unscrolled in all three, as it
 now does in Ladybird. Headless runs can’t show whether the browser zooms
 when the event isn’t canceled.
+
+Chromium zooms only for a wheel event the page didn’t consume:
+RenderWidgetHostImpl::OnWheelEventAck() hands an unconsumed event
+to WebContentsImpl::HandleWheelEvent(), which zooms for a kPageZoom
+event, except on macOS, where Chrome doesn’t zoom on a modifier and the
+wheel at all. Gecko’s EventStateManager takes WheelPrefs::ACTION_ZOOM,
+DoScrollZoom(), only after the wheel event’s dispatch, as the default
+action that mousewheel.with_control.action sets for Ctrl. On macOS,
+Ladybird keeps the Command-and-wheel zoom its Qt UI already had.
