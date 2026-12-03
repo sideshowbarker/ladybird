@@ -1,0 +1,13 @@
+Ladybird lets a top-level navigation to an external URL ask the user to
+confirm the handoff without input, once until the browser’s UI loads a
+page in the view again, and requires input for other navigables. Chrome
+asks the same way: ExternalProtocolHandler::LaunchUrl() prompts for the
+first request with or without a user gesture, then blocks requests while
+g_accept_requests is false, until a typed or bookmarked navigation, the
+omnibox, or reload calls PermitLaunchUrl(). Firefox requires user
+activation only in frames: nsDocShell::DoURILoad() blocks an iframe’s
+external protocol load without it (dom.block_external_protocol_in_
+iframes), with one free pass for a frame same-origin with top, and a
+top-level navigation goes to the external protocol prompt. Both come
+from reading source, not from running the browsers: Neither prompt is
+visible to a page, so engine-compare.mjs can’t observe it.
