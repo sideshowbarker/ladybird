@@ -1,7 +1,6 @@
-Ladybird now paints a gradient or filter primitive that has no style
-yet with its initial color-interpolation, flood-color and flood-opacity
-for that one frame, and resolves the resources again once a style
-update has styled it. The other engines don’t paint a layout that flew
-beside script, so they don’t meet such an element: Blink updates style
-before it paints, and SVGFEFloodElement::Build() builds no effect for a
-primitive that has no layout object.
+When an SVG gradient or filter that a box uses has no style yet,
+because script inserted it beside a layout in flight, Ladybird now
+paints the box with the resource resolved before, and resolves it
+again on the next paint. The other engines don’t paint a layout
+that flew beside script, so they don’t meet such an element: Blink
+updates style before it paints.
