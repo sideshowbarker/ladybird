@@ -24,3 +24,12 @@ ExternalProtocolHandler::LaunchUrlWithoutSecurityCheck() then closes the
 tab, so the new tab went away. But it left a window opened with the
 “popup” feature open and blank: It closes only a tab in a window that
 has other tabs. Firefox left the new tab open at about:blank.
+
+Ladybird closes such a tab only if it shows nothing: Its document is
+still the initial about:blank, with an empty body. Firefox 151, run the
+same way, kept open a new tab whose opener had written into it before
+sending it to a mailto: URL, and also one the opener sent there while it
+was still empty. Chromium decides by its NavigationController::
+IsInitialNavigation(), which a script writing into the tab doesn’t
+change. That’s from reading its source, since its Flatpak hung loading
+every page in the VM, so it wasn’t run.
