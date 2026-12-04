@@ -1,7 +1,9 @@
-When a color picker that previewed a color is canceled, Ladybird puts
-back the value the input had before the first preview and fires input,
+When a color picker is canceled, Ladybird puts back the value the input
+had when the picker opened, and fires input if that changes the value,
 but not change, since the value ends where the last committed change
-left it. A picker canceled without a preview changes nothing.
+left it. So a value that a script assigns while the picker is open is
+undone too, as every engine below keeps the color from when its picker
+opened: colorWhenOpened_, mInitialColor, and m_initialColor.
 
 Blink does the same, by source reading: Escape in its color popup
 (color_picker.js) first sends colorWhenOpened_ back as a chosen color
