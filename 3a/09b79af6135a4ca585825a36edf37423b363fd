@@ -10,7 +10,7 @@ check only for the buffer. WebKit’s WebGL2RenderingContext overloads
 make the buffer and flag checks, but leave a negative offset to GL.
 Gecko’s ClientWebGLContext::TexImage() hands the offset on unchecked,
 and WebGLTexture::CompressedTexImage() checks the buffer’s selection
-and size, but neither of them checks the flags.
-So Chrome 158 matches Ladybird in every case the test covers, while
-Firefox 151 and WebKit 26.5 generate INVALID_OPERATION for a negative
-offset, and Firefox ignores the two flags for these uploads.
+and size, but neither of them checks the flags. So Chrome 158 matches
+Ladybird in every case the test covers, while Firefox 151 and WebKit
+26.5 generate INVALID_OPERATION for a negative offset, and Firefox
+ignores the two flags for these uploads.
