@@ -1,0 +1,20 @@
+Ladybird’s video helper allows semget() and shmget() only for the Intel
+media driver’s fixed key, 0x44005658, and allows semop(), semtimedop(),
+shmat() and shmdt() for any identifier. It limits semctl() to IPC_RMID,
+IPC_STAT, GETZCNT and SETVAL, and shmctl() to IPC_RMID and IPC_STAT.
+
+Gecko’s media-decoding process applies the same key rule, in its
+RDDSandboxPolicy::EvaluateIpcCall(), but allows semctl() and shmctl()
+with every command. Chromium’s GPU process, which runs VA-API decoding,
+allows all SysV shared memory on Linux, through its GPU policy’s call
+to SyscallSets::IsSystemVSharedMemory(). But its baseline policy
+answers every other SysV call with EPERM — so the driver’s semaphore
+setup fails there. WebKitGTK’s seccomp filter is a short blocklist that
+doesn’t touch SysV IPC, and bubblewrap gives its web process (where
+GStreamer decodes) its own IPC namespace only under Wayland; under X11,
+that namespace stays shared with the host, for XShm.
+
+These claims come from reading the engines’ sources only. No machine
+here has an Intel GPU with two video engines, so the driver’s calls
+were checked against its source (OsContextSpecific::CreateIPC() in
+mos_context_specific.cpp) and replayed in the helper’s tests.
