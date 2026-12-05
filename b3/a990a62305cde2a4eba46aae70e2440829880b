@@ -15,5 +15,12 @@ city otherwise. Ladybird reads an altitude of the lowest double, and a
 speed or a heading below zero, as unknown: That’s how the location
 service marks the values it doesn’t have.
 
+While a session runs, Ladybird answers a one-shot request with the
+session’s last position, since the portal sends LocationUpdated only
+when the position changes. Gecko’s PortalLocationProvider goes further:
+Its SetRefreshTimer() and Notify() hand its callback the last portal
+position again every 5 seconds, with a fresh timestamp, because nothing
+comes from the portal while the device stays put.
+
 All of this comes from the engines’ sources, not from running them,
 since none of the three engines here runs in a Flatpak or a Snap.
