@@ -1,0 +1,17 @@
+Ladybird now draws the blurred shadow of a path or of text with a blur
+mask filter and a kSrcIn color filter, and no layer. Blink does the
+same: CanvasRenderingContext2DState::GetFlags() gives a shape, text, or
+an opaque image its ShadowAndForegroundDrawLooper(), a cc::DrawLooper
+whose shadow pass gets a mask filter from SkMaskFilter::MakeBlur() and a
+color filter from SkColorFilters::Blend(color, kSrcIn). Blink uses
+ShadowAndForegroundImageFilter() only for a non-opaque image or with a
+filter, and Canvas2DRecorderContext::CompositedDraw() only for the blend
+modes that need one — cases where Ladybird keeps the layer too, as it
+does for every image drawn with a shadow.
+
+Run in Chrome 158, Firefox 151, and Playwright’s WebKit, the blurred
+edge of the filled rectangle in the canvas-shadow test matches
+Ladybird’s within one level in every engine. Shadows under a scale and
+under a rotation, of a stroke, of a gradient that fades to transparent,
+under globalAlpha, of emoji, with a 40px blur, at fractional offsets,
+and inside a clip all match what Chrome draws.
