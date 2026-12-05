@@ -1,0 +1,10 @@
+Ladybird now widens each skip-ink gap around a glyph by the line’s
+thickness, at least a CSS pixel and at most a fifth of the font size.
+Run headless with system fonts on 1px, 2px, and 6px underlines at 32px
+and a default underline at 16px, Chrome 158 cuts gaps of the same width
+around the descenders. Gecko’s nsCSSRendering pads its intercepts by
+the line thickness clamped between one CSS pixel and 0.2em, which is
+the rule Ladybird now uses. Blink’s TextPainter dilates each clip by
+the thickness, capped at kDecorationClipMaxDilation (13px), and WebKit’s
+TextDecorationPainter by the underline’s height, capped at a fifth of
+the font’s height.
