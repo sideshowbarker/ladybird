@@ -1,0 +1,18 @@
+Ladybird draws a WebGL drawing buffer without alpha into an RGB texture,
+or an RGB8 multisampled renderbuffer when antialiased, and copies it
+into the shared color buffer when flushing. So the page reads every
+alpha as 1, ALPHA_BITS is 0, and copyTexImage2D() into RGBA fails.
+
+Blink stores such a buffer as RGB8, or as RGBX where its compositor
+wants that: Its DrawingBuffer sets requested_format_ to GL_RGB8 when
+want_alpha_channel is false. WebKit’s GraphicsContextGLCocoa binds its
+IOSurface with an EGL_TEXTURE_INTERNAL_FORMAT_ANGLE of GL_RGB, and ANGLE
+then keeps the alpha channel at 1. Gecko keeps an RGBA buffer, but
+WebGLContext::FinishInit() sets mNeedsFakeNoAlpha, which masks off alpha
+writes, and the buffer reports its format as RGB8.
+
+Run in Chrome 158, Firefox 151, and WebKit 26.5, the test’s cases give
+the same results in all three, and in Ladybird. The one case the test
+leaves out is a blit from an antialiased buffer without alpha into an
+RGBA8 texture: Chrome and WebKit reject it, as OpenGL ES requires of a
+multisampled source of another format, and Firefox resolves it.
