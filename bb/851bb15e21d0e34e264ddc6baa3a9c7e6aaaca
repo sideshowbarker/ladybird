@@ -1,0 +1,12 @@
+While the pointer is locked, Ladybird dispatches mouse input at the
+pointer-lock target, with the coordinates it had when the lock began,
+and fires no boundary events. That’s what Blink does too, in its own
+PointerLockController::DispatchLockedMouseEvent() (which takes the
+coordinates from GetPointerLockPosition()), and WebKit does it in
+PointerLockController::dispatchLockedMouseEvent() and, for wheel
+events, dispatchLockedWheelEvent(). Gecko’s EventStateManager drops
+mouseover, mouseout, mouseenter, and mouseleave while the pointer is
+locked (PointerLockManager::IsLocked()). And while the WPT test
+pointerlock_wheel_event_outside_target.html expects the target to
+scroll for a wheel event the page doesn’t cancel, Ladybird doesn’t
+scroll anything while the pointer is locked yet.
