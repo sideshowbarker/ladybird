@@ -5,7 +5,6 @@ to itself, or to a family that the configuration substitutes for it.
 
 Gecko does the same: gfxFcPlatformFontList::FindGenericFamilies()
 substitutes the generic family and takes the families of the fonts that
-FcFontSort() returns for it, with no alias check. That’s from reading
-its source. The issue’s reporter saw Firefox and Chromium both draw the
-CJK text in MiSans VF, the font fc-match gives for sans-serif on that
-system.
+FcFontSort() returns for it, with no alias check (from reading its
+source). The issue’s reporter saw Firefox and Chromium both draw the CJK
+text in MiSans VF, the font fc-match gave for sans-serif on that system.
