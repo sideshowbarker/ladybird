@@ -16,3 +16,9 @@ and line gap 25+12.5+12.5px, 25.5+12.5+0px, and 24.5+13.5+11.5px: Chrome
 up, and Ladybird 49px, 38px, and 50px, since it rounds ties to even.
 In that probe, Playwright’s Firefox 151 gave 112.5px, 120px, and
 111.5px, and its WebKit 26.5 gave 100px for each.
+
+An override that a calc() resolves to infinity counts as normal in
+Ladybird. Chrome 158 and Firefox 151 clamp it to the largest value they
+hold, which pushes the text out of view, and WebKit 26.5 doesn’t
+support the override descriptors. A metric that large only saturates
+layout, and grows the page past what a screenshot can capture.
