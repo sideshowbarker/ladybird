@@ -1,6 +1,7 @@
-Ladybird turns a vertical wheel step sideways for Shift in its Qt UI,
-on every platform but macOS, and only for a step with no horizontal
-movement; on macOS the system has already done it. Chromium does the
+Ladybird turns a vertical wheel step sideways for Shift in its
+frontends, only for a step with no horizontal movement: in its Qt UI on
+every platform but macOS, where the system has already done it, and in
+its terminal view everywhere. Chromium does the
 same in MouseWheelEventQueue, under !BUILDFLAG(IS_MAC) and only when
 delta_x is 0, but only for the gesture scroll: Its DOM wheel event
 keeps the vertical deltas, where Ladybird’s carries the swapped ones,
