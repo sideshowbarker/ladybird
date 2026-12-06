@@ -14,4 +14,5 @@ Measured with 100px Ahem, for overrides that make the ascent, descent,
 and line gap 25+12.5+12.5px, 25.5+12.5+0px, and 24.5+13.5+11.5px: Chrome
 158 gives line boxes of 51px, 39px, and 51px, rounding each metric half
 up, and Ladybird 49px, 38px, and 50px, since it rounds ties to even.
-Playwright’s Firefox 151 and WebKit 26.5 builds don’t apply them.
+In that probe, Playwright’s Firefox 151 gave 112.5px, 120px, and
+111.5px, and its WebKit 26.5 gave 100px for each.
