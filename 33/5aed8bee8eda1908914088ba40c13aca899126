@@ -1,0 +1,7 @@
+When a change to the page adds or removes accessible objects, Ladybird
+sends AT-SPI2 children-changed:add and children-changed:remove at each
+object’s exposed parent, skipping ignored nodes. Chromium does the same:
+AXPlatformNodeAuraLinux::OnSubtreeCreated() and OnSubtreeWillBeDeleted()
+emit on the parent, for unignored nodes only. And Firefox emits them in
+MaiAtkObject::FireAtkShowHideEvent(), for its show and hide events. That
+comes from reading their source, not from running their Linux builds.
