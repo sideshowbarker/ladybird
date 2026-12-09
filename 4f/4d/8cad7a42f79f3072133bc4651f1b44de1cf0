@@ -9,3 +9,6 @@ Firefox layers ContentPrefService2’s in-memory private-browsing store
 over its database, the way its per-site zoom works in private windows.
 WebKit has no per-site force dark setting. (Both from reading their
 sources, not from running them.)
+
+Chrome and Firefox keep a private window’s per-site zoom in memory the
+same way, apart from the profile’s saved zoom levels.
