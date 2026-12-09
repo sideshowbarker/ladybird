@@ -13,5 +13,4 @@ and leaves the other keys unhandled.
 Outside macOS, Blink’s MenuListSelectType::DefaultEventHandler() steps
 for the arrows, the page keys (three options at a time), Home and End.
 It opens the picker for Space unless a type-ahead search is active, and
-for Alt+Up, Alt+Down and F4 (and Enter); Ladybird doesn’t open it for
-F4 or Enter.
+for Alt+Up, Alt+Down, F4 and Enter. Ladybird leaves F4 and Enter alone.
