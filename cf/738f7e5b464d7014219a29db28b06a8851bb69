@@ -1,0 +1,6 @@
+Ladybird’s test_driver click now waits for the page’s load event,
+then for the task that asked for the click to end. That’s the order a
+WebDriver click arrives in under chromedriver: Its window commands,
+element click among them, call WebView::WaitForPendingNavigations()
+before they run (ExecuteWindowCommand() in window_commands.cc), so a
+page that’s still loading gets the click only after its load event.
