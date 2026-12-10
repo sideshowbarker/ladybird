@@ -16,3 +16,7 @@ ancestor that set a system color, Ladybird compares the colors at the
 node, so the node keeps the keyword in a style. Firefox 151 keeps it
 too, and Chrome 158 and WebKit 26.5 drop it, so the node takes the
 editor’s color.
+When a wrapper’s color is currentColor or a system color, Ladybird
+leaves the wrapper where it is rather than reorder it, so its color
+doesn’t change. Chrome 158, Firefox 151, and WebKit 26.5 all leave such
+a wrapper in place too.
