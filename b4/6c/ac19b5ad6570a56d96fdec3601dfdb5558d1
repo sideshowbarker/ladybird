@@ -23,5 +23,5 @@ a wrapper in place as well, with the same markup.
 Every color that depends on context gets the same treatment, so
 foreColor and backColor keep light-dark(red, blue) and a color-mix()
 over it in a style. Firefox 151 does the same. WebKit 26.5 keeps
-foreColor{A}s in a style and applies no backColor, and Chrome 158 writes
+foreColor’s in a style and applies no backColor, and Chrome 158 writes
 color="rgba(0, 0, 0, 0)" for foreColor and applies no backColor.
