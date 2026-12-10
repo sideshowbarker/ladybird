@@ -1,0 +1,9 @@
+Ladybird now sets a flex line’s auto margins to zero where the line has
+no free space for them, and then aligns its items by justify-content
+and the flex direction, as css-flexbox step 12 says. Chrome 158,
+Firefox 151, and WebKit 26.5 place the items the same way, on 13
+variants of overflowing and non-overflowing lines (reverse directions,
+center, flex-end, space-between, and auto margins on either side); only
+WebKit’s scroll extents differ, in a few of the overflowing cases. In
+Gecko’s source, MainAxisPositionTracker drops the auto margins when
+there’s no packing space left, and keeps justify-content as it is.
