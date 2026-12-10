@@ -1,8 +1,8 @@
 With force dark on, Ladybird now leaves a page alone when its page
 background comes out darker than mid-gray, besides a page that declares
 a dark color-scheme. The page background is the canvas color, or that of
-the covering box that paints last, where an opaque, visible, and
-untransformed box covers the whole page.
+the covering box that paints last, where an opaque, visible,
+untransformed, and unclipped box covers the whole page.
 
 Chrome 158 has no such check: Its filter decides per element, through
 ComputedStyle::ForceDark(), and only a dark color-scheme on an element
