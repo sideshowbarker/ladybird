@@ -1,5 +1,5 @@
 When a box scrolls, Ladybird marks the boxes laid out with position
-options for relayout at the next layout update, rather than at once.
+options for relayout only at the next layout update or geometry read.
 Blink re-checks them at its ResizeObserver step: LocalFrameView::
 RunResizeObserverSteps() calls StyleEngine::UpdateLastSuccessful-
 PositionFallbacksAndAnchorScrollShift(), whose AnchorPositionScroll-
