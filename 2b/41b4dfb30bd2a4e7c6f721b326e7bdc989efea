@@ -8,3 +8,7 @@ Chrome 159.0.8154.58 and Firefox 151.0 gave the image 50px with a single
 50% inset, as Ladybird does. WebKit 26.5 gave it the full 100px. Its
 computeConstrainedLogicalWidth() subtracts insets only when the image
 has both a left and a right inset.
+
+With both insets auto, Ladybird uses the static position. Chrome and
+Firefox also gave a square SVG at an 8px offset the remaining 1272px
+in a 1280px viewport. WebKit gave it the full 1280px.
