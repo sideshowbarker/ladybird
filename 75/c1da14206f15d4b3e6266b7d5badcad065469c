@@ -1,0 +1,8 @@
+Ladybird exposes the edited value and the form’s validity to the
+listener for each input event. Blink reads the text from the editor in
+TextFieldInputType::SubtreeHasChanged(). WebKit updates the input value
+in TextFieldInputType::subtreeHasChanged(). Gecko checks the length of
+user edits in HTMLInputElement::SetLastValueChangeWasInteractive().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 enabled the button
+on the sixth digit and disabled it again on deletion.
