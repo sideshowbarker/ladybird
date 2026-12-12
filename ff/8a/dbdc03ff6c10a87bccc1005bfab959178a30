@@ -1,0 +1,9 @@
+Ladybird offers suggestions from a datalist with a hidden or disabled
+attribute. Firefox 151.0 and WebKit 26.5 both offered Apple for ap in
+each case. Gecko reads the options in FormHistoryChild.sys.mjs, in
+getDataListSuggestions(). WebKit checks each option in the loop in
+TextFieldInputType::suggestions().
+
+Chrome 159.0.8154.58 showed no verifiable popup under automation. In
+the Blink source, HTMLInputElement::FilteredDataListOptions() uses
+the options without either check on the datalist.
