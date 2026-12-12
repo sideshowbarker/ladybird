@@ -1,0 +1,10 @@
+Ladybird uses the space between the insets for a positioned image with
+only a natural ratio. Blink’s TryCalculateOffset() uses imcb.Size()
+for the available space in ComputeReplacedSizeInternal(). Gecko’s
+InitAbsoluteConstraints() includes the offsets in the margins that
+ComputeSizeWithIntrinsicDimensions() subtracts.
+
+Chrome 159.0.8154.58 and Firefox 151.0 gave the image 50px with a single
+50% inset, as Ladybird does. WebKit 26.5 gave it the full 100px. Its
+computeConstrainedLogicalWidth() subtracts insets only when the image
+has both a left and a right inset.
