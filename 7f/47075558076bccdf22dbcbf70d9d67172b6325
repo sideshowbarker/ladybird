@@ -13,3 +13,11 @@ CSSParser::consumeQualifiedRule() stops at a semicolon only with
 a style-rule ancestor. For direct children of @scope, Ladybird
 keeps declaration recovery like Chrome and Firefox. WebKit
 discards the entire malformed rule there.
+
+For “--x:hover; .invalid {} .valid {}”, Ladybird and all three
+engines keep only .valid at the top level and in those five group
+rules. Inside a style rule, all four parse --x as a declaration
+with the value hover, and keep both nested rules. In a rule list,
+only the first block gets discarded. Blink skips that block in
+CSSParserImpl::ConsumeStyleRule(), Gecko in parse_qualified_rule(),
+and WebKit in CSSParser::consumeQualifiedRule().
