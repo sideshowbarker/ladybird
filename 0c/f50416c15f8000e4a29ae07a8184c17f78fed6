@@ -1,0 +1,14 @@
+Ladybird completes the address at the caret in a multiple-email input.
+If the address contains an @ sign and matches only the label, the
+choice goes after that address so the user keeps both recipients.
+
+Firefox 151.0 and WebKit 26.5 left the text after a comma unchanged
+and replaced Alice with Bob when the label matched Alice. Gecko uses
+the whole value in FormHistoryChild.getDataListSuggestions(), as does
+WebKit in TextFieldInputType::suggestions().
+
+Chrome 159.0.8154.58 showed no verifiable popup under automation.
+In source, Blink filters on the last nonempty address in its method
+HTMLInputElement::FilteredDataListOptions(). Chromium replaces the
+last entry in AutofillAgent::AcceptDataListSuggestion(). Ladybird
+also lets the user complete an earlier address in place.
