@@ -1,0 +1,11 @@
+Ladybird opens a select on an uncanceled primary mouse press. Blink
+does that in MenuListSelectType::DefaultEventHandler(), WebKit in
+HTMLSelectElement::menuListDefaultEventHandler(), and Gecko in
+HTMLSelectElement::HandleMouseDown() after PostHandleEvent() checks
+if the press was canceled.
+
+Chrome 159.0.8154.58, Firefox 151.0, and WebKit 26.5 all kept the
+picker closed when the page canceled pointerdown or mousedown.
+Canceling click came too late. In Chrome the picker was open in
+the mouseup listener, and in Firefox and WebKit it was open while
+the mouse button was down.
