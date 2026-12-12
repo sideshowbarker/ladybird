@@ -1,0 +1,9 @@
+Ladybird resizes the textarea from the point where the pointer went
+down. Blink’s PaintLayerScrollableArea::Resize(), WebKit’s RenderLayer::
+resize() and Gecko’s XULResizerElement::PostHandleEventInternal() apply
+the drag to the box as the pointer moves.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 resized both
+boxes by 2px horizontally and 1px vertically on the first move. The
+comparison used pointer input and measured geometry. Only Ladybird’s
+test inspected the cursor.
