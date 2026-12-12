@@ -1,0 +1,8 @@
+Ladybird keeps the edited value when a password field switches to
+text and back. Both input types use the same value mode. Blink’s
+HTMLInputElement::UpdateType(), WebKit’s HTMLInputElement::updateType()
+and Gecko’s HTMLInputElement::HandleTypeChange() keep the edited
+value across both changes.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all kept the text
+and appended the next character after each switch.
