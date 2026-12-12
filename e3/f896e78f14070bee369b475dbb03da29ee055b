@@ -1,0 +1,8 @@
+Ladybird reserves the wrapped legend’s full block size ahead of the
+first field. Blink’s FieldsetLayoutAlgorithm::LayoutLegend(), WebKit’s
+RenderBlock::layoutExcludedChildren() and Gecko’s nsFieldSetFrame::
+Reflow() account for the legend’s laid-out size.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 kept the 8px
+gap as the legend grew from one line to two and shrank back to
+one in both writing modes.
