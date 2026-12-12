@@ -1,0 +1,9 @@
+Ladybird follows a link around a button if the button has no action
+of its own and the click isn’t canceled. Blink leaves that click
+unhandled in HTMLButtonElement::HandleButtonActivation(), as WebKit
+does in HTMLButtonElement::defaultEventHandler(). In Gecko the click
+reaches Element::PostHandleEventForLinks() after HTMLButtonElement::
+PostHandleEvent() leaves the default action to the link.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 followed both links
+and stayed on the second fragment after the canceled click.
