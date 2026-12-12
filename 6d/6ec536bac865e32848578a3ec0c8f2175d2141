@@ -1,0 +1,10 @@
+Ladybird paints generated indicators in a grid and hit tests the
+controls in grid and table cells. The native control is separate from
+a label’s decoration. Blink’s RadioInputType::AutoAppearance() selects
+its native look, WebKit’s RadioInputType::willDispatchClick() updates
+checkedness and Gecko’s nsCheckboxRadioFrame::ComputeAutoSize() sizes
+the native radio control.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all gave each
+cell a nonempty hit target. Clicking the label checked its radio
+button in all three engines.
