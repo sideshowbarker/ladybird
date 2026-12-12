@@ -4,6 +4,5 @@ the same: DateTimeEditElement sizes the input from each field’s Maxi-
 mumWidth(), which for a numeric field is the widest of its placeholder,
 its maximum value, and its value. Run in Chrome 159.0.8154.58, Firefox
 151.0, and WebKit 26.5, the test’s checks all pass: A time input is
-narrower than a date input, which is narrower than both a text field
-and a datetime-local input, and neither one changes its width when it
-gets a value.
+narrower than a date input, which is narrower than a text field and a
+datetime-local input, and neither changes its width with a value.
