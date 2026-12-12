@@ -1,0 +1,15 @@
+Ladybird matches both the label and value of a datalist option and
+puts value prefixes first. WebKit 26.5 picked Coconut for “co” ahead
+of Chocolate, “L” for “lar” in the label “Large”, and “code” for “cod”
+with the label “Small”. TextFieldInputType::suggestions() checks
+labels when the client can show them, and prefers value prefixes.
+
+Firefox 151.0 chose Chocolate for “co” and “L” for “lar”, and left “cod”
+unchanged. In Gecko, FormHistoryChild.getDataListSuggestions()
+searches the label, falling back to text and then to the value.
+
+Chrome 159.0.8154.58 left every query unchanged on Down and Enter
+in both headed and headless runs. The comparison with Blink comes
+from source only. HTMLInputElement::FilteredDataListOptions() looks
+for each word in the value or label and keeps tree order. Ladybird
+matches the whole query and gives value prefixes priority.
