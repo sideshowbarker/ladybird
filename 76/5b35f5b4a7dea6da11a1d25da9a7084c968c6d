@@ -1,0 +1,9 @@
+Ladybird leaves the marked text alone on Return during composition.
+Gecko closes the popup at the start of composition, in the method
+HandleStartComposition() on nsAutoCompleteController. On macOS,
+Chromium sends a process key for marked text in the key handler on
+RenderWidgetHostViewCocoa. In WebKit, EventHandler::internalKeyEvent()
+skips default handling for keys the input method handled.
+
+These comparisons come from source inspection. The automated runs
+used ordinary Return without a native input method.
