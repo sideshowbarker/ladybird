@@ -40,3 +40,10 @@ computeReplacedLogicalHeight() resolves the height from the ratio.
 The engines disagree on the dimensions. Ladybird keeps its audio
 sizing rules here so the inset calculation for images only affects
 boxes that actually used it.
+
+A positioned square image with box-sizing:border-box, 60px of left
+padding, and maxima of 70px by 50px comes out 60x50 in Ladybird, and
+65x65 with a 65px maximum height. Its block passes reuse the size pair
+its inline pass solved, so the pair respects every limit before it’s
+stored. Chrome 159.0.8154.58 gave the same sizes; Firefox 151.0 gave
+70x40 for both, and WebKit 26.5 gave 70x50 and 70x65.
