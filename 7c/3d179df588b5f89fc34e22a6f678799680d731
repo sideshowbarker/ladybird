@@ -1,0 +1,10 @@
+Ladybird shows the full option label literally in a narrow select
+list’s tooltip. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+preserved the tags, ampersands and spaces in the selected option’s
+label. The headless runs couldn’t inspect native tooltips.
+
+In source, Blink’s ExternalPopupMenu::GetPopupMenuInfo() and Gecko’s
+buildOptionList() pass the label and title separately. WebKit’s
+HTMLSelectElement::itemText() returns the label and itemToolTip()
+returns the title. Ladybird uses the label for the tooltip because
+the list clips long labels and doesn’t scroll horizontally.
