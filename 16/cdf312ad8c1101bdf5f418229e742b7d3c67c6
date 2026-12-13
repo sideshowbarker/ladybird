@@ -1,0 +1,27 @@
+Ladybird applies both axes’ limits to a replaced image in the box
+its aspect ratio uses. With a square border box, 60px left padding
+and maxima of 70px by 50px, the padding sets a floor of 60px on the
+width. The image comes out 60x50 whether positioned, in normal flow
+or floated. With a 65px height limit, the square fits at 65x65.
+
+Chrome 159.0.8154.58 gave the same sizes. Blink transfers the limits
+on the block axis in ComputeReplacedSizeInternal(), and clamps the
+height it gets from BlockSizeFromAspectRatio().
+
+Firefox 151.0 gave 70x40 when positioned and 70x25 in normal flow and
+as a float. Gecko uses the tentative content dimensions as a ratio
+in nsLayoutUtils::ComputeAutoSizeWithIntrinsicDimensions(), even
+when nsContainerFrame::ComputeSizeWithIntrinsicDimensions() derived
+them from a border-box ratio.
+
+WebKit 26.5 gave 70x50 in all three cases and 70x65 with the higher
+limit. RenderReplaced::computeReplacedLogicalHeight() applies the
+height limits after resolveHeightForRatio(). Ladybird transfers the
+height limit back to the width to keep the border box square when
+both limits and the padding allow it.
+
+With content-box sizing, Ladybird, Chrome and Firefox gave 80x20.
+WebKit gave 100x40. With the 60px padding on top instead of the left,
+Ladybird and Chrome gave 60x60, and Firefox and WebKit gave 0x60.
+With left padding and a 50px minimum height instead of a maximum,
+only Firefox gave 70x50. The others gave 70x70.
