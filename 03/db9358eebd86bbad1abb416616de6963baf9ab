@@ -1,0 +1,9 @@
+Ladybird uses the side of a soft wrap the caret is on to find the
+start of the line for Cmd+Backspace. At the end of the first line,
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 on macOS deleted
+that line. At the start of the second, Ladybird deletes the previous
+character like Chrome and WebKit. Firefox deleted nothing there.
+
+Blink uses a line boundary in ExecuteDeleteToBeginningOfLine() and
+WebKit does the same in executeDeleteToBeginningOfLine(). Gecko
+maps the shortcut to DeleteToBeginningOfLine in NativeKeyBindings.

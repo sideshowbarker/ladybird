@@ -1,0 +1,11 @@
+Ladybird checks the whole rendered line when moving across a run
+whose direction differs from the editing host. With Hebrew and Latin
+in adjacent spans, repeated arrow keys reached the far end of the
+Latin span in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+on macOS. Their intermediate offsets differed.
+
+Ladybird follows the visual order within the Hebrew span, as WebKit
+does in FrameSelection::modifyMovingRight(). In Blink, the line
+direction can determine which way to move in SelectionModifier::
+ModifyMovingRight(). Gecko uses the frame at the focus to resolve
+the movement in nsFrameSelection::MoveCaret().

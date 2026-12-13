@@ -1,0 +1,7 @@
+Ladybird scrolls the focus into view when Left or Right moves the
+caret through a run whose direction differs from the editing host.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all scrolled an
+RTL host to show the caret in Latin text on macOS. Blink calls
+FrameSelection::RevealSelection(), WebKit calls FrameSelection::
+revealSelection() and Gecko scrolls the focus region into view in
+nsFrameSelection::MoveCaret().
