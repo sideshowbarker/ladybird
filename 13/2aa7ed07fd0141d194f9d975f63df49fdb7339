@@ -2,9 +2,10 @@ Ladybird takes the position from the ruby or an explicit annotation
 container. An override on the annotation itself doesn’t move it.
 Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 agreed on all
 six combinations in the ruby-position test. Chrome and WebKit
-returned over for the initial computed value, as Ladybird does.
-Firefox returned alternate, which puts the first reading over
-the base too. Ladybird supports a single level per segment.
+returned over for the initial computed value. Firefox returned
+alternate, which puts the first reading over the base too. This
+commit handles a single level and gives it an initial value of
+over. The next commit implements alternate for multiple levels.
 
 Blink places the reading in RubyBlockPositionCalculator and adjusts
 inline spacing in ApplyRubyAlign(). Gecko’s nsRubyFrame::
