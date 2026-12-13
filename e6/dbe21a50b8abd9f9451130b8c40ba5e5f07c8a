@@ -1,0 +1,16 @@
+Ladybird pairs every level with the same bases and stacks readings
+on each side in document order. Firefox 151.0 did the same. Gecko
+measures the columns in nsRubyBaseContainerFrame::ReflowOneColumn()
+and positions the levels in nsRubyFrame::ReflowSegment(). Two 10px
+readings and a 20px base took 40px of block space on opposite sides
+or on the same side. Both engines split a 60px spanning reading
+evenly between two 20px bases. Firefox reported the filled column
+width for each text range and Ladybird reported the glyph width.
+
+Chrome 159.0.8154.58 and WebKit 26.5 rendered the explicit rtc
+containers inline. Blink positions nested ruby annotations in its
+RubyBlockPositionCalculator::ComputeOffsetsFromBase(). WebKit uses
+RubyFormattingContext::placeAnnotationBox() for a single reading.
+Ladybird follows CSS Ruby for explicit levels, and defaults to
+alternate as Firefox does, so the second reading goes below the
+base unless the author specifies another position.
