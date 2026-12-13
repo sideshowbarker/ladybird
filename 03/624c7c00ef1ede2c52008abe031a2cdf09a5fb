@@ -1,0 +1,17 @@
+Ladybird filters an open datalist again when an email input gains or
+loses the multiple attribute. Removing it from a field containing
+“a@b,bo” closes the list so Enter submits the form. Ladybird checks that
+the chosen value still matches, so a stale row would consume Enter
+without filling the field.
+
+Chrome 158.0.8127.108 replaced the whole field with “bob@example.test”
+after the switch. Blink filters on the last address in a multiple-
+email input in HTMLInputElement::FilteredDataListOptions(). When the
+user accepts a row, AutofillAgent::AcceptDataListSuggestion() checks
+if the field still takes multiple addresses.
+
+Firefox 151.0 and WebKit 26.5 left “a@b,bo” alone with or without the
+switch. Both filter on the whole field. Gecko does that in its method
+FormHistoryChild.getDataListSuggestions(), and WebKit does the same
+in TextFieldInputType::suggestions(). So neither offered the match
+on “bo” that Ladybird needs to discard.
