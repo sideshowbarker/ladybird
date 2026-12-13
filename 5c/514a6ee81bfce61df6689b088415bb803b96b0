@@ -1,0 +1,11 @@
+Ladybird moves a collapsed caret visually inside an Arabic run in
+an input, textarea or editable element. In Firefox 151.0 and WebKit
+26.5 on macOS, Left advanced the offset even in an LTR field. Chrome
+159.0.8154.58 followed the field direction. All three agreed on the RTL
+override across a nested span.
+
+Gecko chooses visual movement in nsFrameSelection::MoveCaret(). WebKit
+uses the visual position in FrameSelection::modifyMovingRight(). Blink’s
+SelectionModifier::ModifyMovingRight() can use the line direction.
+Ladybird follows the enclosing direction for Shift selection like Chrome
+and WebKit, so extending across a run boundary keeps the same anchor.
