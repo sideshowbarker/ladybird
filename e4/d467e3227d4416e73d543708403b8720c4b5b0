@@ -1,0 +1,10 @@
+Ladybird puts the caret at the end of the sanitized replacement in a
+multiple-email input. Picking “ b@x ” for the first address in “b,c@d”
+and typing “z” gives “b@xz,c@d”, just as picking “b@x” does.
+
+Chrome 158.0.8127.108, Firefox 151.0 and WebKit 26.5 accepted neither
+suggestion. In Chromium, AutofillAgent::AcceptDataListSuggestion()
+replaces only the last address. Gecko filters on the whole value in
+FormHistoryChild.getDataListSuggestions(), and WebKit does the same in
+TextFieldInputType::suggestions(). Ladybird lets the user complete any
+address at the caret, so the next edit has to stay in that address.
