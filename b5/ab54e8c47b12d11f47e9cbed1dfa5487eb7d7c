@@ -46,3 +46,17 @@ automation. In source, Blink filters on the last nonempty address
 in HTMLInputElement::FilteredDataListOptions(). Chromium replaces
 the last entry in AutofillAgent::AcceptDataListSuggestion(). Ladybird
 also lets the user complete an earlier address in place.
+
+Ladybird fires a cancelable beforeinput for a datalist replacement,
+as Input Events specifies for insertReplacementText. Firefox 151.0
+fired beforeinput with the chosen value but ignored preventDefault()
+on that noncancelable event. In Gecko, nsFormFillController calls
+SetUserInput() from SetTextValue(). WebKit 26.5 fired only input and
+change. Its TextFieldInputType::didSelectDataListOption() requests
+both events when it sets the value.
+
+Chrome 159.0.8154.58 left the text unchanged on Down and Enter under
+automation. In source, AutofillAgent::AcceptDataListSuggestion()
+calls DoFillFieldWithValue(). Blink sets the value through the method
+TextControlElement::SetAutofillValue(), and TextFieldInputType fires
+input and change in SetValue() without firing beforeinput.
