@@ -1,0 +1,10 @@
+Ladybird advances down a column on Down in a vertical textarea, and
+moves to the next column on Left in vertical-rl or Right in vertical-lr.
+That matches Firefox 151.0 on macOS, including Shift+Down. Gecko maps
+physical directions in nsFrameSelection::PhysicalMove() and checks the
+writing mode in NativeKeyBindings::GetEditCommands().
+
+Chrome 159.0.8154.58 and WebKit 26.5 on macOS moved between lines
+on Down. Blink’s SelectionModifier::ModifyMovingRight() and WebKit’s
+FrameSelection::modifyMovingRight() handle Right as a character move.
+Ladybird follows Gecko so the caret moves in the direction of the arrow.
