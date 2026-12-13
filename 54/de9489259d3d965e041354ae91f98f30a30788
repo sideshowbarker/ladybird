@@ -1,16 +1,33 @@
 Ladybird keeps each short base with its annotation, and reserves
-the wider of their two advances. A 20px base with a 10px annotation
+the wider of their two advances. A 20px base with a 10px reading
 took up 30px of block space in Chrome 159.0.8154.58, Firefox 151.0
-and WebKit 26.5. A 40px reading over a 20px base took the full 40px
-in Firefox. Chrome and WebKit allowed 5px of overhang. Ladybird
-uses the full width to avoid collisions with adjacent text.
+and WebKit 26.5. All three stacked a nested reading between the
+outer reading and the base, and broke at a wbr after the ruby.
+
+A 40px reading over a 20px base took the full 40px in Firefox.
+Chrome and WebKit allowed 5px of overhang. Ladybird uses the full
+width to avoid collisions with adjacent text.
 
 Blink measures both levels in LineBreaker::HandleRuby() and places
-the annotation in RubyBlockPositionCalculator::ComputeOffsetsFromBase().
+them in RubyBlockPositionCalculator::ComputeOffsetsFromBase().
 Gecko fits a column in nsRubyBaseContainerFrame::ReflowOneColumn()
 and places its levels in nsRubyFrame::ReflowSegment(). WebKit uses
 RubyFormattingContext::baseEndAdditionalLogicalWidth() to make room
 for the annotation, and placeAnnotationBox() to position it.
 
-With word-break set to break-all, Ladybird wraps between short pairs
-as Chrome and Firefox did. WebKit kept both pairs on one line.
+Ladybird pairs explicit bases and annotations in order, as Gecko
+does. Empty boxes still count for pairing. The UA stylesheet
+sizes rtc at half the base font size and lets its rt children inherit
+that size, as in Firefox. Chrome and WebKit treated rtc as inline.
+
+Ladybird and Firefox kept a space between segments, and wrapped
+there at min-content width. With word-break set to break-all,
+Ladybird wraps between short pairs as Chrome and Firefox did.
+WebKit kept both pairs on one line. All three balanced two lines
+of four words evenly and put one inline-block in each column in
+the two-column test, as Ladybird does.
+
+Ladybird, Chrome and Firefox measured a preserved newline between
+two words as a space. WebKit broke the line. With an inline-block
+containing two words, Ladybird and Chrome allowed the words to wrap
+at min-content width. Firefox and WebKit kept them on one line.
