@@ -1,0 +1,9 @@
+Ladybird gives each select list item its full label as a tooltip so
+options that differ at the end stay distinguishable in a narrow
+window. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 exposed
+both complete option labels in a 260px viewport. The headless runs
+couldn’t inspect native tooltips. In source, Blink sets the tooltip
+from the title in ExternalPopupMenu::GetPopupMenuInfo(), Gecko in
+buildOptionList() and WebKit in HTMLSelectElement::itemToolTip().
+Ladybird uses the label even without a title because it limits the
+width of the list to the window and disables horizontal scrolling.
