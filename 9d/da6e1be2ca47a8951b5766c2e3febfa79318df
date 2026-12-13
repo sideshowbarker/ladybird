@@ -1,0 +1,7 @@
+With a step of 0.00100000001 seconds, Ladybird rejects 6ms after
+midnight and suggests 5ms, the last time within its step tolerance.
+Firefox 151.0 keeps the fractional step in HTMLInputElement::GetStep()
+and rejects both times, but Gecko’s InputType::GetValidationMessage()
+suggests both. Chrome 159.0.8154.58 and WebKit 26.5 accept both times
+and show no message. Blink’s StepRange::ParseStep() and WebKit’s
+StepRange::parseStep() round the scaled step to 1ms.
