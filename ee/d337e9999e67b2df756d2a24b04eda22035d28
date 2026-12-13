@@ -1,0 +1,10 @@
+Ladybird uses the image’s natural width for max-content sizing. Blink
+measures the image in ComputeReplacedSizeInternal() and handles the
+percentage in ComputeMinAndMaxContentContributionForReplaced().
+Gecko’s nsImageFrame::IntrinsicISize() supplies the natural width and
+IntrinsicForAxis() transfers definite limits. WebKit computes the widths
+in computeAspectRatioAdjustedIntrinsicLogicalWidths().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all gave the link a
+width of 180px. At 60%, Ladybird follows Chrome and Firefox in sizing
+the image to 108 by 54px. WebKit kept the natural height of 90px.
