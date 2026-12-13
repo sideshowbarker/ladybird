@@ -31,3 +31,19 @@ Ladybird, Chrome and Firefox measured a preserved newline between
 two words as a space. WebKit broke the line. With an inline-block
 containing two words, Ladybird and Chrome allowed the words to wrap
 at min-content width. Firefox and WebKit kept them on one line.
+
+Ladybird, Firefox and WebKit centered the reading over the base
+when a float came between them. Chrome included the float in the
+base. With an absolutely positioned box, all three centered the
+reading and put the box after the base. All three placed an empty
+span after a 20px ruby at 20px, as Ladybird does.
+
+Ladybird suppresses forced breaks in annotations, even in a nested
+base. Chrome and Firefox suppressed breaks in both the nested base
+and an ordinary base. WebKit honored both. Ladybird keeps a break
+in a base outside an annotation, as box fixup step 7 allows.
+
+Ladybird, Chrome and WebKit trimmed the leading space in a span
+and kept its 12px of padding. Firefox kept the space too. With
+the padding, Ladybird advanced 22px for the reading. Chrome and
+WebKit allowed 1px of overhang, and advanced 21px.
