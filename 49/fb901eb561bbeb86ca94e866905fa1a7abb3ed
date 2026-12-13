@@ -1,0 +1,11 @@
+Ladybird uses the grid’s alignment for static positioning and the
+child’s own alignment with two specified insets per-axis. Blink’s
+ComputeAlignment() resolves self-alignment without a parent style.
+Gecko’s CSSAlignmentForAbsPosChildWithinContainingBlock() passes
+a null parent to UsedSelfAlignment(). WebKit consults the parent
+for static positioning in a grid container in its implementation
+of PositionedLayoutConstraints::resolveAlignmentValue().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 agreed on the
+offsets with auto, safe and unsafe alignment, including when the
+image overflowed its containing block.
