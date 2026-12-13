@@ -52,3 +52,58 @@ replaces the value, as the Input Events spec has it, and checks the
 input again after the listeners run. Firefox 151.0 fired a beforeinput
 that couldn’t be canceled, and WebKit 26.5 fired none. Chrome
 159.0.8154.58 didn’t accept suggestions under automation.
+
+Ladybird looks up the address at the caret in the editor text.
+It maps the start of that address into the sanitized value, so
+spaces before a comma don’t change which address gets replaced.
+
+Blink’s HTMLInputElement::FilteredDataListOptions() also reads
+the editor text. It filters on the last nonempty address, and
+AutofillAgent::AcceptDataListSuggestion() replaces the last entry.
+Ladybird lets the user complete an earlier address in place.
+
+Gecko’s FormHistoryChild.getDataListSuggestions() and WebKit’s
+TextFieldInputType::suggestions() filter on the whole value. With
+the caret just before the second comma in “a@b, c@d,e@f”, Down and
+Enter left all three addresses alone in Firefox 151.0 and WebKit
+26.5. Chrome 159.0.8154.58 didn’t accept a suggestion headlessly,
+so the comparison with Blink comes from source inspection.
+
+Ladybird refreshes an open list when a script changes the value.
+That keeps the highlighted option in sync with the check that
+Ladybird makes again when the user chooses an option.
+
+After a script changed “a” to “b”, Firefox 151.0 and WebKit 26.5
+both filled in “alice” on Down and Enter. Ladybird checks the
+choice against the current query, so a stale row would leave the
+input at “b”. Gecko filters on the input’s value when it calls
+FormHistoryChild.getDataListSuggestions(). WebKit caches matches
+by value in TextFieldInputType::suggestions(). Blink reads the
+editor in HTMLInputElement::FilteredDataListOptions(). Chrome
+159.0.8154.58 didn’t accept a suggestion in the headless run.
+
+Ladybird keeps the accepted value on Undo. When a suggestion
+changes the input, Ladybird forgets the edits for that input.
+
+After typing “a” and choosing “alice”, Command-Z left “alice” in
+Chrome 158.0.8127.108 and WebKit 26.5. Both produced “aliceaa” on
+Redo. Ladybird discards the stale edit, so Redo can’t insert the
+typed prefix again. Chrome moved the caret to the start on Undo.
+Ladybird leaves it at the end of the accepted value.
+
+Chromium’s AutofillAgent::AcceptDataListSuggestion() fills the
+input through TextControlElement::SetAutofillValue(). WebKit’s
+TextFieldInputType::didSelectDataListOption() calls setValue().
+Gecko’s nsFormFillController::SetTextValue() uses SetUserInput().
+Firefox 151.0 restored “a” on Undo and “alice” on Redo.
+
+Ladybird checks that the view still has focus when it opens a
+datalist popup. Chromium’s AutofillPopupControllerImpl::Show()
+also checks the focus of the view that requested the popup.
+
+Gecko’s nsFormFillController::StopControllingInput() closes the
+popup on blur. WebKit’s TextFieldInputType::elementDidBlur() calls
+closeSuggestions(). After focus moved to another field, Down and
+Enter left the first field alone in Firefox 151.0, WebKit 26.5 and
+Chrome 159.0.8154.58. The late request after a move to the address
+bar was tested separately in Ladybird’s offscreen Qt popup.
