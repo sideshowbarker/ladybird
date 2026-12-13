@@ -1,0 +1,14 @@
+Ladybird updates a scroll-driven animation’s timing at every sample
+but doesn’t request another frame for an unchanged local time.
+Changes to the attachment interval still invalidate the effect.
+
+Blink’s ScrollSnapshotTimeline::ShouldScheduleNextService() checks
+whether the time moved. Gecko’s ScrollTimeline::UpdateIfStale()
+checks UpdateCachedCurrentTime(), which compares the offset and
+range. WebKit’s ScrollTimeline::updateCurrentTimeIfStale() checks
+the maximum offset, and animationTimingDidChange() schedules an
+update for a pending animation.
+
+Chrome 159.0.8154.58 and WebKit 26.5 agreed on the widths after a
+scroll, a resize, a pause and a resume. Firefox 151.0 had no support
+for either CSS timeline function in this run.
