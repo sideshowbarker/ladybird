@@ -11,3 +11,9 @@ size. Gecko’s VectorImage::Draw() passes on a viewport size, and
 WebKit’s SVGImage::drawImage() adjusts the source rect for container
 rounding. Ladybird follows CSS Images and the WPT here, so rounding
 the raster doesn’t change the aspect ratio of the SVG viewport.
+
+Ladybird maps the fractional SVG viewport to the rounded recording
+size after layout. Chrome 159.0.8154.58 and WebKit 26.5 also filled
+the last row of a 100px by 20.5px image and the last column of a
+20.5px by 100px image. Firefox 151.0 filled the last row but left
+the last column partly covered with the default aspect ratio.
