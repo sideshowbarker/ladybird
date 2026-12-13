@@ -12,3 +12,12 @@ on the computed values. WebKit’s TreeResolver::resolvePseudoElement()
 handles animations separately from pseudoElementRendererIsNeeded().
 WebKit 26.5 fired events even for literal none. Ladybird follows
 CSS Pseudo-Elements and the other two engines here.
+
+Ladybird and Firefox 151.0 generate the box and start its animation
+when an animation or transition on the originating element gives
+the pseudo-element a string through “content: inherit”. That works
+through a var() fallback too. Chrome 159.0.8154.58 computed the
+string on the element but left the pseudo-element without a box.
+WebKit 26.5 reported animations even with no box and generated no
+box for the fallback. Ladybird follows CSS Pseudo-Elements here
+and remembers the explicit inheritance even without a style record.
