@@ -1,0 +1,11 @@
+Ladybird anchors a native select menu to the control’s rectangle and
+keeps the menu within the visible part of the window. Blink passes
+the anchor rectangle to adjustWindowRect() in ListPicker’s method
+fixWindowSize_(). WebKit’s WebPopupMenuProxyGtk::showPopupMenu()
+sets the rectangle for GTK to position the popup against. Gecko’s
+SelectParentHelper.open() constrains the menu to the browser, and
+passes the rectangle to openPopupAtScreenRect().
+
+Ladybird uses the room above and below the control on every platform.
+Gecko aligns the selection on macOS. The comparison is from source,
+since the page has no access to the native popup geometry.
