@@ -46,3 +46,9 @@ automation. In source, Blink filters on the last nonempty address
 in HTMLInputElement::FilteredDataListOptions(). Chromium replaces
 the last entry in AutofillAgent::AcceptDataListSuggestion(). Ladybird
 also lets the user complete an earlier address in place.
+
+Ladybird fires a cancelable beforeinput before a chosen suggestion
+replaces the value, as the Input Events spec has it, and checks the
+input again after the listeners run. Firefox 151.0 fired a beforeinput
+that couldn’t be canceled, and WebKit 26.5 fired none. Chrome
+159.0.8154.58 didn’t accept suggestions under automation.
