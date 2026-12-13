@@ -1,0 +1,12 @@
+Ladybird keeps a stationary pointer at the same device-pixel position
+when the browser zooms, then updates hover after layout. Blink keeps
+the widget position in MouseEventManager::SetLastKnownMousePosition()
+and uses it in RecomputeMouseHoverStateIfNeeded(). WebKit converts
+the window position in updateMouseEventTargetAfterLayoutIfNeeded().
+Gecko dispatches from the stored pointer location in PresShell::
+ProcessSynthMouseOrPointerMoveEvent().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all moved hover
+to the link under the stationary pointer at 110% CSS zoom. Injecting
+Ctrl and a wheel step left browser zoom unchanged in those headless
+runs. The Ladybird test changes browser zoom through the UI process.
