@@ -1,0 +1,16 @@
+Ladybird takes the position from the ruby or an explicit annotation
+container. An override on the annotation itself doesn’t move it.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 agreed on all
+six combinations in the ruby-position test.
+
+Blink places the reading in RubyBlockPositionCalculator and adjusts
+inline spacing in ApplyRubyAlign(). Gecko’s nsRubyFrame::ReflowSegment()
+places the reading and nsLineLayout::ExpandRubyBox() distributes the
+extra width. WebKit uses RubyFormattingContext::placeAnnotationBox()
+and applyRubyAlign(). Ladybird keeps the base and annotation on
+separate baselines and aligns the shorter of the two independently.
+
+Like Blink, Ladybird lets an annotation inherit its wrapping mode
+and keeps the pair together during layout. Gecko and WebKit set
+nowrap in their style sheets. In Ladybird that would prevent the
+line breaker from finding spaces for text-align-last to justify.
