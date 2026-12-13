@@ -60,3 +60,19 @@ empty inline box on the second line. Both wrapped after a base
 with word-break set to break-all. Chrome and WebKit kept the two
 bases on one line. Only WebKit and Ladybird honored both manual
 and none for a soft hyphen at the end of the first base.
+
+Ladybird groups spans with the “inline ruby” and ruby-text display
+values just as it groups ruby and rt elements. Chrome 159.0.8154.58
+and Firefox 151.0 also put the reading 10px above the base. WebKit
+26.5 computed both spans as inline and put the reading beside the
+base. Blink checks IsInlineRuby() in InlineItemsBuilderTemplate::
+EnterInline() when opening a column.
+
+Ladybird resolves the images in a ruby again for each column since
+the inline item cache excludes runs containing ruby. In two 60px
+columns, each image measured 20px square and the second started at
+60px in all four engines. The images started 10px below the tops of
+the readings in Ladybird and Chrome, and 6px below in Firefox and
+WebKit. Gecko reflows the base frame in nsRubyBaseContainerFrame::
+ReflowOneColumn(). WebKit positions the reading relative to the base
+in RubyFormattingContext::placeAnnotationBox().
