@@ -1,0 +1,19 @@
+Ladybird reuses the block size of a positioned box only when inline
+sizing solved both axes together. An audio control with automatic
+sizes, a 40px minimum width, a zero minimum height and a 1:1 aspect
+ratio in a 100px square keeps its 40x100 size. The inline pass sizes
+it as a normal box, so the block pass computes its own result.
+
+Chrome 159.0.8154.58 gave 40x40. Blink computes both dimensions in
+ComputeReplacedSizeInternal() for the space TryCalculateOffset()
+provides. Firefox 151.0 gave 300x40. For audio, Gecko uses the
+nsContainerFrame::ComputeSize() path in nsVideoFrame::ComputeSize().
+nsVideoFrame::IntrinsicISize() gets the 300px fallback width from
+GetIntrinsicSize(). WebKit 26.5 gave 100x100. With just the left
+inset set on the inline axis, computeConstrainedLogicalWidth() in
+RenderReplaced uses the full width of the containing block, and
+computeReplacedLogicalHeight() resolves the height from the ratio.
+
+The engines disagree on the dimensions. Ladybird keeps its audio
+sizing rules here so the inset calculation for images only affects
+boxes that actually used it.
