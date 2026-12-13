@@ -1,0 +1,14 @@
+Ladybird starts CSS animations on ::before and ::after only when
+their computed content generates them. Chrome 159.0.8154.58 and
+Firefox 151.0 also fired no events for none through a fallback,
+an inherited variable or a registered property. Switching either
+variable to an empty string started both animations, and setting
+it back to none removed both.
+
+Blink’s PseudoElementLayoutObjectIsNeeded() checks computed content
+through ComputedStyle::ContentPreventsBoxGeneration(). Gecko’s
+PseudoElement::should_exist() uses ineffective_content_property()
+on the computed values. WebKit’s TreeResolver::resolvePseudoElement()
+handles animations separately from pseudoElementRendererIsNeeded().
+WebKit 26.5 fired events even for literal none. Ladybird follows
+CSS Pseudo-Elements and the other two engines here.
