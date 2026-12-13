@@ -13,19 +13,10 @@ With both insets auto, Ladybird uses the static position. Chrome and
 Firefox also gave a square SVG at an 8px offset the remaining 1272px
 in a 1280px viewport. WebKit gave it the full 1280px.
 
-Ladybird resolves intrinsic height limits on a positioned image with
-only an aspect ratio from the width between the insets. Both axes
-use the same constrained pair. With 50px available, a square image
-gets a 50px minimum from calc-size(max-content, 100px - size).
-
-Blink uses the inset-modified space in TryCalculateOffset(). Its
-ComputeReplacedSizeInternal() resolves the basis with block lengths
-ignored. Chrome 159.0.8154.58 gave 50x50 for the calculation and
-80x80 for an 80px minimum, matching Ladybird in both cases.
-
-Gecko includes the offsets in InitAbsoluteConstraints(). It applies
-both limits together in ComputeAutoSizeWithIntrinsicDimensions().
-WebKit uses the whole width for a single inset in RenderReplaced::
-computeConstrainedLogicalWidth(). Firefox 151.0 gave 50x50 and
-80x80, and WebKit 26.5 gave 100x100 for both. Neither accepted the
-calc-size() declaration in the first case.
+Ladybird resolves the image’s intrinsic height limits against the
+width between the insets, and takes both axes from one constrained
+pair. So, with 50px available, a square image with min-height:
+calc-size(max-content, 100px - size) gets a 50px minimum and comes out
+50x50, as in Chrome 159.0.8154.58. With a plain 80px minimum, Ladybird,
+Chrome, and Firefox 151.0 give 80x80, and WebKit 26.5 gives 100x100.
+Firefox and WebKit don’t support calc-size(), so they drop it.
