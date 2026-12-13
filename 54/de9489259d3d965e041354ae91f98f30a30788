@@ -23,9 +23,9 @@ that size, as in Firefox. Chrome and WebKit treated rtc as inline.
 Ladybird and Firefox kept a space between segments, and wrapped
 there at min-content width. With word-break set to break-all,
 Ladybird wraps between short pairs as Chrome and Firefox did.
-WebKit kept both pairs on one line. All three balanced two lines
-of four words evenly and put one inline-block in each column in
-the two-column test, as Ladybird does.
+WebKit kept both pairs on one line. All three split four words
+evenly across two lines. And in two columns, they put one inline-
+block in each column, as Ladybird does.
 
 Ladybird, Chrome and Firefox measured a preserved newline between
 two words as a space. WebKit broke the line. With an inline-block
