@@ -1,0 +1,21 @@
+Ladybird rounds a positive date, month or week step to the nearest
+whole unit, with a minimum of one. HTML scales the parsed step as
+given. Rounding first matches how browsers validate and step through
+dates that can only represent whole days.
+
+With a minimum of January 1, Chrome 159.0.8154.58, Firefox 151.0 and
+WebKit 26.5 all stepped to January 3 for a step of 1.5 days. Each
+accepted January 3 and rejected January 2. Steps of 0.1, 0.75 and
+1.49 advanced one day, and 2.5 advanced three.
+
+Chrome applied the same rule to weeks and months. The Firefox and
+WebKit builds treated both types as text. In source, all three use
+the same rounding for dates, months and weeks. Blink rounds before
+scaling in StepRange::ParseStep(), WebKit in StepRange::parseStep()
+and Gecko in HTMLInputElement::GetStep().
+
+All three kept fractional seconds for time and datetime-local when
+the step was a whole number of milliseconds. For a step of 1.5ms,
+Ladybird and Firefox accept multiples of 3ms. Chrome and WebKit
+round the step to 2ms. Ladybird keeps the fractional step for those
+types, as HTML specifies.
