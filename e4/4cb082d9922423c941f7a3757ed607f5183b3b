@@ -1,0 +1,10 @@
+Ladybird accepts week and datetime-local bounds in year 300000, so it
+shows the original attribute when it can’t serialize the bound. Chrome
+159.0.8154.58 and WebKit 26.5 limit the input year to 275760 in
+DateComponents::ParseYear() and DateComponents::parseYear(). In Firefox
+151.0, DateTimeLocalInputType::ConvertStringToNumber() applies
+JS::TimeClip() to reject the same out-of-range bound. All three ignored
+the datetime-local minimum, showed no message and stepped by a minute
+either way. Chrome ignored the week minimum and stepped by a week.
+Firefox and WebKit treated week as text, with no message and an
+InvalidStateError from both stepping methods.
