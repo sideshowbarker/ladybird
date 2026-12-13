@@ -47,3 +47,16 @@ Ladybird, Chrome and WebKit trimmed the leading space in a span
 and kept its 12px of padding. Firefox kept the space too. With
 the padding, Ladybird advanced 22px for the reading. Chrome and
 WebKit allowed 1px of overhang, and advanced 21px.
+
+Ladybird measures the annotation after positioning it, including
+any inline boxes inside it. With a 100px reading on a 20px base,
+the next line started 20px below the base in Chrome 159.0.8154.58,
+Firefox 151.0 and WebKit 26.5, even with a nested ruby. And all
+three kept a space in the reading out of paragraph justification.
+
+Ladybird ignores a wbr in the annotation, as all three engines did.
+Firefox and Ladybird wrapped at a wbr between bases and kept the
+empty inline box on the second line. Both wrapped after a base
+with word-break set to break-all. Chrome and WebKit kept the two
+bases on one line. Only WebKit and Ladybird honored both manual
+and none for a soft hyphen at the end of the first base.
