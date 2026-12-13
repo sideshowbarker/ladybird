@@ -1,0 +1,10 @@
+Ladybird maps the whole select rectangle through each local frame
+so the menu clears the scaled control. At scale(2), the control grew
+from 80x20px to 160x40px in Chrome 159.0.8154.58 and Firefox 151.0,
+and from 80x18px to 160x36px in WebKit 26.5. The native popup geometry
+comes from source inspection. Blink maps the full rectangle through
+LocalFrameView::FrameToViewport() in ExternalPopupMenu::ShowInternal().
+Gecko does the same in nsDOMWindowUtils::ConvertTo(), which calls
+nsLayoutUtils::TransformRect(). WebKit maps only the origin in
+WebPopupMenu::show(). Keeping the original size would put the menu
+over the lower half of a control scaled up by a factor of two.
