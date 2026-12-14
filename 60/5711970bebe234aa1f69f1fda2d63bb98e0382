@@ -9,10 +9,12 @@ each CSS mask layer in PaintMaskSurface() by calling nsCSSRendering::
 PaintStyleImageLayerWithSC(), which gets the positioning geometry
 from BoxDecorationRectForBackground().
 
-Chrome 159, Firefox 151, and WebKit 26.5 all masked both the text and
-background of a single-line span in the supplied reduction. Results
-differed for wrapped text. The comparison of how each engine paints
-the mask comes from source inspection.
+Ref/input/css-mask-inline.html renders in Chrome 159 and Firefox 151
+exactly as its reference does: a masked single-line span, the masked
+::after icon, a span wrapped with slice and with clone, and a masked
+span with a border. WebKit 26.5 matches too, except that it doesn’t
+clone the mask onto each line of the “box-decoration-break: clone”
+span.
 
 For “mask-clip: no-clip”, Ladybird includes overflowing descendants
 in the painting area. Blink’s CSSMaskPainter::MaskBoundingBox() uses
