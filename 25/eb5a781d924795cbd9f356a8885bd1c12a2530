@@ -1,0 +1,3 @@
+Ladybird dispatches TestRendered for both test-wait and reftest-wait.
+The WPT runner does the same in screenshot_if_ready() in test-wait.js.
+This is a test-runner change, independent of which engine runs a test.
