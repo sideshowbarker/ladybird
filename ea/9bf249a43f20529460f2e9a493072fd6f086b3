@@ -1,7 +1,8 @@
 In an LTR editing host with four Hebrew letters split evenly across
-two inline elements between “ab ” and “ cd”, Ladybird moves one DOM
-offset at a time from 0 to 10 with Selection.modify() to the right
-and from 10 to 0 to the left. That matches the arrow keys and Chrome
-159. Firefox 151 and WebKit 26.5 both visit offsets 6, 5 and 4 after
-3 going right, and 4, 5 and 6 after 7 going left. Firefox then visits
-the entry offset again. WebKit continues at the opposite boundary.
+two inline elements between “ab ” and “ cd”, Ladybird moves the caret
+with Selection.modify() through offsets 0 1 2 3 6 5 4 7 8 9 10 going
+right, and 10 9 8 7 4 5 6 3 2 1 0 going left. That’s the same walk as
+the arrow keys and as the unsplit text, and the one WebKit 26.5 takes.
+Chrome 159 moves one DOM offset at a time, from 0 to 10 and back.
+Firefox 151 also visits 6, 5 and 4 after 3 going right, but then
+returns to 3 before it continues at 8.
