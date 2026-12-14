@@ -2,11 +2,12 @@ In quirks mode, Ladybird resolves percentage heights against a block
 whose definite width and preferred aspect ratio give it a definite
 height, even when its computed height is auto.
 
-In the measured reduction, a 200px-wide block with a 2:1 aspect
-ratio inside a 500px-tall block gave a div, iframe and img with
-“height: 100%” a height of 100px in Chrome 159 and Firefox 151.
-WebKit 26.5 gave the div 500px and the iframe and img 100px. All
-three browsers gave all three children 100px in standards mode.
+On Text/input/css/quirks-percentage-height-aspect-ratio.html, Chrome
+159 and Firefox 151 give every height Ladybird gives, in both modes,
+including 100px in quirks mode for a percentage height that reaches
+the aspect-ratio box through a plain auto-height wrapper. WebKit 26.5
+skips the aspect-ratio box in quirks mode for a block child (500px),
+but not for an iframe or an img (100px).
 
 In the source, Blink’s ComputeBlockSizeForFragmentInternal() uses
 BlockSizeFromAspectRatio(). AdjustChildPercentageSize() passes the
