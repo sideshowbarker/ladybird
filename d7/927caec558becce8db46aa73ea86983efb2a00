@@ -1,0 +1,6 @@
+Ladybird sends a new view from a sidebar to the active tab of the
+sidebar’s window. The tab takes ownership even in a headless test.
+Chromium routes new tabs through ExtensionViewHost::OpenURLFromTab()
+and its browser delegate. Gecko hosts the extension in a content
+browser in webext-panels.js and opens new tabs through BrowserDOMWindow.
+WebKit calls openNewTab() in its sidebar navigation delegate.
