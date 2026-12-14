@@ -1,7 +1,7 @@
 Ladybird skips force dark when dark backgrounds show at more than
 half of 64 points across the initial containing block. Each document
-decides for its own viewport. That leaves light controls alone on a
-dark page, while still darkening a light panel beside a dark sidebar.
+decides for its own viewport. A box counts only inside its background
+painting area and the overflow clips along its containing block chain.
 
 Chrome 159, run headless with “--enable-features=WebContentsForceDark”,
 darkened the white panel beside the sidebar, the half-page panel and
