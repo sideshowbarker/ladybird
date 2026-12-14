@@ -21,3 +21,19 @@ string on the element but left the pseudo-element without a box.
 WebKit 26.5 reported animations even with no box and generated no
 box for the fallback. Ladybird follows CSS Pseudo-Elements here
 and remembers the explicit inheritance even without a style record.
+
+Ladybird tracks the container units a style query compares even when
+the result leaves a pseudo-element without a box. With a registered
+length of 200px, Ladybird and Chrome 159.0.8154.58 generate the box
+when the host grows from 100px to 200px, and remove it when the host
+shrinks back. Both also update the box when the comparison reads an
+ancestor’s height in calc(). Firefox 151.0 and WebKit 26.5 generated
+no box for either comparison.
+
+Blink resolves the query against the registration in StyleCascade::
+EvalIfStyleFeature() and records the container-size dependency in
+ApplyLengthConversionFlags(). Gecko’s StyleFeaturePlain::matches()
+computes the query value with the custom property’s registration.
+WebKit’s StyleFeatureSchema::evaluate() resolves the value in the
+query context. Ladybird follows CSS Conditional Rules in comparing
+the computed lengths, and matches Chrome on both resizes.
