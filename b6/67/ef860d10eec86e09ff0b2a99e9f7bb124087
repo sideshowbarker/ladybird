@@ -1,0 +1,7 @@
+Ladybird focuses the select when the user presses its border in
+an editing host. Chrome 159.0.8154.58 reported the picker open at
+mouseup. Firefox 151.0 and WebKit 26.5 did so on the press itself.
+Canceling pointerdown or mousedown kept it closed in all three.
+Blink handles the press in MenuListSelectType::DefaultEventHandler(),
+Gecko in HTMLSelectElement::HandleMouseDown(), and WebKit in its
+HTMLSelectElement::menuListDefaultEventHandler().
