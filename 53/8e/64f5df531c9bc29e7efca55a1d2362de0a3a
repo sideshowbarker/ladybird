@@ -1,0 +1,2 @@
+Ladybird tests the initial panel options and errors. A failure in
+the extension page reaches the test with its original diagnostic.
