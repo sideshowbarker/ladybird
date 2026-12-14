@@ -1,0 +1,10 @@
+Ladybird opens the select that got the primary mousedown even when
+the input under the pointer gets focus. With the select capturing
+the pointer over an input, Chrome 159.0.8154.58 and WebKit 26.5 sent
+mousedown to the select and opened it. Both focused the select.
+Blink handles the press in MenuListSelectType::DefaultEventHandler()
+and WebKit in HTMLSelectElement::menuListDefaultEventHandler().
+Firefox 151.0 sent mousedown to the input and left the picker closed.
+Gecko ignores pointer capture for eMouseDown in PointerEventHandler::
+GetPointerCapturingElementInternal(). Ladybird still uses the hit test
+to focus the input under the pointer.
