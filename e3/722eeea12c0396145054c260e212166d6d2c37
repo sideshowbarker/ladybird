@@ -1,0 +1,9 @@
+Ladybird maps the four corners into the root layout viewport, then
+applies the root pinch scale and offset once. In source, Blink does
+both conversions in LocalFrameView::FrameToViewport(). Gecko calls
+nsLayoutUtils::TransformRect() before applying the visual viewport
+transform in nsDOMWindowUtils::ConvertTo(). WebKit converts only the
+origin in WebPopupMenu::show(), so the size stays in frame units.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all reported an
+80x20px control after opposite rotations and 160x40px at scale(2).
+The headless runs didn’t expose the native menu rectangle.
