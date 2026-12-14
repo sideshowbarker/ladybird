@@ -136,3 +136,14 @@ switch. Both filter on the whole field. Gecko does that in its method
 FormHistoryChild.getDataListSuggestions(), and WebKit does the same
 in TextFieldInputType::suggestions(). So neither offered the match
 on “bo” that Ladybird needs to discard.
+
+Ladybird opens datalist suggestions below the input if they fit,
+and above it otherwise. If neither side has room, the list scrolls
+on the side with more room. Gecko’s nsMenuPopupFrame::FlipOrResize()
+makes the same choice. Chromium’s GetOptimalArrowSide() can also try
+either side. On macOS, WebKit’s WKDataListSuggestionsController
+clamps the list to the screen in “dropdownRectForElementRect:” so
+it can cover the input. Ladybird keeps the typed text visible.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 didn’t expose
+the native popup in headless screenshots, so the comparison comes
+from reading the three engines’ sources.
