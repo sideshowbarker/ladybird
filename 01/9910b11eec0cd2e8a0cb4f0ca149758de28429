@@ -1,0 +1,9 @@
+Ladybird maps all four corners through the local frames before
+taking their bounds. With opposite 45-degree rotations, Chrome
+159.0.8154.58, Firefox 151.0 and WebKit 26.5 all showed an 80x20px
+control. The native anchor comparison comes from source. Gecko
+combines the transforms in TransformGfxRectToAncestor(). Blink
+rounds the bounding rectangle at each frame in LocalFrameView::
+ConvertToContainingEmbeddedContentView(). WebKit maps the origin
+in WebPopupMenu::show(). Keeping the corners avoids the gap that
+bounding the first rotation leaves after the second undoes it.
