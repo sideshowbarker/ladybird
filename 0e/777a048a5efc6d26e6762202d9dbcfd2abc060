@@ -1,0 +1,43 @@
+Ladybird anchors a native select menu to the control’s rectangle and
+keeps the menu within the visible part of the window. Blink passes
+the anchor rectangle to adjustWindowRect() in ListPicker’s method
+fixWindowSize_(). WebKit’s WebPopupMenuProxyGtk::showPopupMenu()
+sets the rectangle for GTK to position the popup against. Gecko’s
+SelectParentHelper.open() constrains the menu to the browser, and
+passes the rectangle to openPopupAtScreenRect().
+
+Ladybird uses the room above and below the control on every platform.
+Gecko aligns the selection on macOS. The comparison is from source,
+since the page has no access to the native popup geometry.
+
+Ladybird maps the whole select rectangle through each local frame
+so the menu clears the scaled control. At scale(2), the control grew
+from 80x20px to 160x40px in Chrome 159.0.8154.58 and Firefox 151.0,
+and from 80x18px to 160x36px in WebKit 26.5. The native popup geometry
+comes from source inspection. Blink maps the full rectangle through
+LocalFrameView::FrameToViewport() in ExternalPopupMenu::ShowInternal().
+Gecko does the same in nsDOMWindowUtils::ConvertTo(), which calls
+nsLayoutUtils::TransformRect(). WebKit maps only the origin in
+WebPopupMenu::show(). Keeping the original size would put the menu
+over the lower half of a control scaled up by a factor of two.
+
+Ladybird gives each select list item its full label as a tooltip so
+options that differ at the end stay distinguishable in a narrow
+window. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 exposed
+both complete option labels in a 260px viewport. The headless runs
+couldn’t inspect native tooltips. In source, Blink sets the tooltip
+from the title in ExternalPopupMenu::GetPopupMenuInfo(), Gecko in
+buildOptionList() and WebKit in HTMLSelectElement::itemToolTip().
+Ladybird uses the label even without a title because it limits the
+width of the list to the window and disables horizontal scrolling.
+
+Ladybird shows the full option label literally in a narrow select
+list’s tooltip. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+preserved the tags, ampersands and spaces in the selected option’s
+label. The headless runs couldn’t inspect native tooltips.
+
+In source, Blink’s ExternalPopupMenu::GetPopupMenuInfo() and Gecko’s
+buildOptionList() pass the label and title separately. WebKit’s
+HTMLSelectElement::itemText() returns the label and itemToolTip()
+returns the title. Ladybird uses the label for the tooltip because
+the list clips long labels and doesn’t scroll horizontally.
