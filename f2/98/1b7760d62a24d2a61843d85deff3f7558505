@@ -2,13 +2,20 @@ Ladybird adds “by” animations and animations with additive set to sum
 to the value beneath them. A “to” animation takes that value as its
 starting point and replaces it with the interpolated result.
 
-The comparisons here are from source inspection alone. Blink sets
-the additive flag in SVGAnimationElement::ComputeEffectParameters()
-for “by” animations and explicit sums, except on “to” animations. WebKit
-includes “by” animations in SVGAnimationElement::isAdditive() and
-excludes “to” animations when applying the sum. Gecko calls SandwichAdd
-in SMILAnimationFunction::ComposeResult() for additive animations,
-and replaces the value when the type has no addition operation.
+On Text/input/SVG/animate-additive.html, Chrome 159, Firefox 151 and
+WebKit 26.5 all give the same widths and motion offsets as Ladybird.
+They differ only after a script changes the base value or the additive
+attribute of a paused animation: Ladybird samples again at once (24px,
+then 4px), Firefox picks up only the new base (24px, then 24px), and
+Chrome and WebKit keep the old result (14px for both).
+
+Blink sets the additive flag in SVGAnimationElement::
+ComputeEffectParameters() for “by” animations and explicit sums, except
+on “to” animations. WebKit includes “by” animations in SVGAnimation-
+Element::isAdditive() and excludes “to” animations when applying the
+sum. Gecko calls SandwichAdd in SMILAnimationFunction::ComposeResult()
+for additive animations, and replaces the value when the type has no
+addition operation.
 
 Ladybird adds matching path coordinates and leaves the base path
 intact on a mismatch. Blink adds compatible path streams in SVGPath::
