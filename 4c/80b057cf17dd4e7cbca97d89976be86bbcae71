@@ -1,0 +1,22 @@
+Ladybird stops building the XML tree when an inline script calls
+window.stop(). Blink’s XMLDocumentParserRs checks IsStopped(), WebKit’s
+XMLDocumentParser::stopParsing() calls xmlStopParser(), and Gecko’s
+nsParser::Terminate() terminates its Expat driver.
+
+All three skipped the following paragraph and script. Ladybird reaches
+complete, as Chrome and Firefox did. WebKit stayed at interactive.
+
+When a parent calls stop() while the XHTML parser waits for a script,
+Ladybird releases the load delay for that script. As in Chrome and
+Firefox, the child reaches complete without firing load, and the
+parent fires load. WebKit still had the child at loading and the
+parent at interactive after three seconds. None of the engines ran
+the script or parsed past it.
+
+Blink’s XMLParserScriptRunner::Detach() stops watching the pending
+script. On termination, Gecko’s ScriptLoader::ParsingComplete() cancels
+requests and calls DeferCheckpointReached() to unblock load. WebKit’s
+Document::cancelParsing() detaches the parser and calls explicitClose()
+on the document being stopped.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
