@@ -1,0 +1,10 @@
+Ladybird hides a tab panel while another tab has no panel to show.
+It keeps the document alive and sends no events on the round trip.
+Chromium caches the view in MaybeShowEntryOnTabStripModelChanged().
+ExtensionSidePanelCoordinator::OnEntryWillHide() ignores a switch,
+and OnEntryShown() skips the notification for an active panel.
+
+Gecko updates the window sidebar in updateButton() on tab selection.
+SidebarController._setExtensionAttributes() refreshes the open panel
+only if its URL changes. WebKit can share the window web view through
+WebExtensionSidebar::webView() when a tab has no override.
