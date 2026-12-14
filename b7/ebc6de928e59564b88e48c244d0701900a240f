@@ -1,0 +1,9 @@
+Ladybird shows part of a row and scrolls by pixel when neither
+side of a select has room for a full row. The headless runs in
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 didn’t expose
+native menu geometry. In the macOS sources, Chromium explicitly
+passes the bounds and the selected index to WebMenuRunner in its
+RenderWidgetHostNSViewBridge::DisplayPopupMenu(). Gecko aligns
+the selection in SelectParentHelper.open(). WebKit passes that
+index to AppKit in WebPopupMenuProxyMac::showPopupMenu(). The Qt
+menu stays beside the control so the user can still see it.
