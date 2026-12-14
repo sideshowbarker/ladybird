@@ -19,4 +19,18 @@ requests and calls DeferCheckpointReached() to unblock load. WebKit’s
 Document::cancelParsing() detaches the parser and calls explicitClose()
 on the document being stopped.
 
+Ladybird also completes both XHTML and HTML when stop() cancels a
+deferred script. Only the parent fires load, and the script never
+runs. Chrome and Firefox agreed on those results. Firefox reached
+interactive before stop() in both cases, and finished loading the
+parent before the child reached complete. Chrome reached interactive
+only for HTML. In XHTML, Blink’s XMLParserScriptRunner treats defer
+as parser-blocking in ProcessScriptElement(). Document::CancelParsing()
+sets readiness to complete without dispatching load.
+
+WebKit’s HTMLDocumentParser::attemptToRunDeferredScriptsAndEnd()
+waits for deferred scripts. In XHTML, XMLDocumentParser pauses for
+a pending script. After two seconds the child was still interactive
+for HTML and loading for XHTML. Both parents stayed interactive.
+
 Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
