@@ -28,3 +28,9 @@ macOS, Ladybird and WebKit 26.5 kept the lines 24px apart. Chrome
 AdjustTextOverUnderOffsetsForEmHeight() to adjust text bounds.
 Ladybird only borrows space outside the font-wide glyph bounds,
 and keeps an atomic reading clear of the line above it.
+
+Ladybird chooses a side for the whole annotation level before it
+drops empty cells. Firefox 151.0 also placed both second-level
+readings 30px below the top of the line when the first level had
+an empty cell over the second base. With the empty cell in the
+second level, both first-level readings stayed at the line top.
