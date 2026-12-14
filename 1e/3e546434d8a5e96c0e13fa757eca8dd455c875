@@ -1,0 +1,9 @@
+Ladybird ends a click on reply or document removal and gives a
+listener 30 seconds to reply. The limit bounds a missing reply
+while allowing synchronous work beyond the 5s activation window.
+
+Gecko scopes withHandlingUserInput() to the call. IsHandlingUserInput()
+checks event depth without a timer. Chromium uses a dispatch scope
+in ServiceWorkerData and NotifyUserActivation() for background pages.
+Blink sets kActivationLifespan to 5s, or 60s under MemorySanitizer.
+WebKit checks processingUserGesture() on sidebarAction.open().
