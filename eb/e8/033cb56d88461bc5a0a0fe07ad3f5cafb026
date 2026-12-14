@@ -1,0 +1,7 @@
+In an LTR editing host with four Hebrew letters split evenly across
+two inline elements between “ab ” and “ cd”, Ladybird moves one DOM
+offset at a time from 0 to 10 with Selection.modify() to the right
+and from 10 to 0 to the left. That matches the arrow keys and Chrome
+159. Firefox 151 and WebKit 26.5 both visit offsets 6, 5 and 4 after
+3 going right, and 4, 5 and 6 after 7 going left. Firefox then visits
+the entry offset again. WebKit continues at the opposite boundary.
