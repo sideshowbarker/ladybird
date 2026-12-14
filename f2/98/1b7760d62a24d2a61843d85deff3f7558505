@@ -1,0 +1,17 @@
+Ladybird adds “by” animations and animations with additive set to sum
+to the value beneath them. A “to” animation takes that value as its
+starting point and replaces it with the interpolated result.
+
+The comparisons here are from source inspection alone. Blink sets
+the additive flag in SVGAnimationElement::ComputeEffectParameters()
+for “by” animations and explicit sums, except on “to” animations. WebKit
+includes “by” animations in SVGAnimationElement::isAdditive() and
+excludes “to” animations when applying the sum. Gecko calls SandwichAdd
+in SMILAnimationFunction::ComposeResult() for additive animations,
+and replaces the value when the type has no addition operation.
+
+Ladybird adds matching path coordinates and leaves the base path
+intact on a mismatch. Blink adds compatible path streams in SVGPath::
+CalculateAnimatedValue(). WebKit uses addToSVGPathByteStream() in
+SVGAnimationPathFunction::animate() for a nonempty base. Gecko checks
+path lengths and normalizes commands in SVGPathData::animate().
