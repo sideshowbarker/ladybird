@@ -1,0 +1,5 @@
+Ladybird removes the sidebar from extension.getViews() before it
+delivers sidePanel.onClosed. The document can remain fully active
+until its discard task runs. Chromium reports the close through
+ExtensionSidePanelCoordinator::OnViewDestroyed() when the view
+goes away. Gecko and WebKit have no matching sidebarAction event.
