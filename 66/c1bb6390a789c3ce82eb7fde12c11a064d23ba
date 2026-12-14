@@ -1,0 +1,12 @@
+Ladybird filters the icon candidates by media before comparing sizes, as
+Blink does in Document::IconURLs(). WebKit collects the link attributes
+in LinkIconCollector::iconsOfTypes() without checking media there.
+Gecko’s selectIcons() in FaviconLoader.sys.mjs compares candidates
+without checking the media query. Ladybird follows the HTML rule for
+choosing among multiple icons.
+
+In light mode, Resource Timing showed a request for the light icon in
+Chrome, the dark icon in Firefox and neither in WebKit. Only the
+Ladybird test checked the selected link directly.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
