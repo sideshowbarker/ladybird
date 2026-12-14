@@ -13,8 +13,7 @@ Ref/input/css-mask-inline.html renders in Chrome 159 and Firefox 151
 exactly as its reference does: a masked single-line span, the masked
 ::after icon, a span wrapped with slice and with clone, and a masked
 span with a border. WebKit 26.5 matches too, except that it doesn’t
-clone the mask onto each line of the “box-decoration-break: clone”
-span.
+repeat the mask on each line of the span with clone.
 
 For “mask-clip: no-clip”, Ladybird includes overflowing descendants
 in the painting area. Blink’s CSSMaskPainter::MaskBoundingBox() uses
