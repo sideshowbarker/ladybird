@@ -1,0 +1,10 @@
+Ladybird interpolates transform parameters and adds the final values
+of completed repeats to them. It appends an additive transform to the
+list beneath it, so the matrices multiply in animation order.
+
+These comparisons are from source inspection alone. Blink computes
+the repeated transform in SVGTransformList::CalculateAnimatedValue()
+and appends it after clearing the list for a replacement. WebKit does
+the same in SVGAnimationTransformListFunction::animate(). Gecko uses
+SVGTransformListSMILType::Add() for adding parameters, and appends
+the transform to the list in SVGTransformListSMILType::SandwichAdd().
