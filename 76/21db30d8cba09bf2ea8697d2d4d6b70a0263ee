@@ -1,0 +1,3 @@
+Ladybird tests the error a sidebar action reports to its caller.
+Gecko requires user input for sidebarAction.open(). The test also
+checks the same rejection through the callback API.
