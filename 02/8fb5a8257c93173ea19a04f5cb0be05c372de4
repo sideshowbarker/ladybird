@@ -1,0 +1,7 @@
+Ladybird gives the plain-text tooltip the literal option label.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 preserved the
+literal tags in the selected option label. The headless runs didn’t
+expose native tooltips. In source, Blink takes the tooltip text
+from the title in ExternalPopupMenu::GetPopupMenuInfo(), Gecko
+in buildOptionList() and WebKit in HTMLSelectElement::itemToolTip().
+Ladybird uses the full label so users can tell clipped options apart.
