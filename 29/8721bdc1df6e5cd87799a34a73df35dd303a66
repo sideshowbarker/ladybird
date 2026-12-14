@@ -1,0 +1,6 @@
+Ladybird applies per-tab values over global defaults and requires
+a user gesture to open, close or toggle the sidebar. Gecko uses
+sidebarAction.getContextData() and the requireUserInput schema flag.
+The rejection strings match Gecko since extensions can read them.
+WebKit’s WebExtensionAPISidebarAction::toggle() checks the gesture
+too. Chromium’s SidePanelOpenFunction requires one only for opening.
