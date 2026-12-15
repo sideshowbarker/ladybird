@@ -1,0 +1,11 @@
+Ladybird puts the panel beside the page, below the toolbar and the
+bookmarks bar. The page stack and the panel each have a page host,
+so a frame of either page stays within that page as the user drags
+the handle. The window remembers the width in the profile and limits
+the panel to half the window even when the window itself shrinks.
+
+This is a browser UI choice. Gecko updates the selected tab’s sidebar
+in sidebarAction.updateWindow(). WebKit leaves the presentation to
+the delegate in WebExtensionContext::openSidebar(). Chromium uses
+SidePanelHeaderController::GetIconImage() and GetTitleText() for
+the icon and title above the page.
