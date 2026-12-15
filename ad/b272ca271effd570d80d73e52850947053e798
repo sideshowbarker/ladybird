@@ -1,0 +1,11 @@
+Ladybird accepts a request to open an inactive tab’s own panel and
+waits for tab activation to create the view and send onOpened. If
+the extension closes the panel first, neither event fires.
+
+Chromium’s OpenContextualExtensionSidePanel() selects the entry in
+the inactive tab’s registry. ExtensionSidePanelCoordinator sends the
+opening event from OnOpened() once the panel is shown and loaded.
+WebKit’s WebExtensionContext::sidebarOpen() finds a sidebar for the
+requested tab and asks the browser to show it. Gecko’s sidebarAction
+acts on a window and takes no tab ID in open(). These comparisons
+come from reading the sources.
