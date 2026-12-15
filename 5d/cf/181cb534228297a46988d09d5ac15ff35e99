@@ -1,0 +1,6 @@
+The click-activation test waits for the view’s first load before it
+takes the document, as its sibling test does, and backdates the click
+by six seconds rather than spinning the event loop for five: A click
+older than the transient-activation window still gives activation
+until its listeners have replied. No engine comparison applies; this
+changes only how the test shows it.
