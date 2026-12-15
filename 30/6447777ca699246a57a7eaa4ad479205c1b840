@@ -1,0 +1,7 @@
+Ladybird takes the panel title and icon from the selected tab’s
+sidebar action, even when the extension has a separate toolbar
+button. Gecko’s sidebarAction.updateWindow() gets the values for
+the selected tab from its tab context. WebKit uses the parent as
+a fallback in WebExtensionSidebar::title(). Chromium gets the title
+and icon from SidePanelHeaderController::GetTitleText() and
+GetIconImage() for the selected entry.
