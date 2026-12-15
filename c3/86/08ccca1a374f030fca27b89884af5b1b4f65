@@ -1,0 +1,10 @@
+Ladybird rejects an incomplete number in an optional transform
+argument. A single number still suffices for a translation, scale
+or rotation, even when whitespace follows it.
+
+In Blink’s source, ParseTransformArgumentsForType() advances the
+position only on success, so SVGTransformList sees a stray sign.
+Gecko’s ParseParameterList() rejects a token that fails to parse.
+WebKit’s parseTransformParamList() rejects an invalid argument,
+but SVGAnimationTransformListFunction::setFromAndToValues() can
+ignore a failure to parse the starting transform.
