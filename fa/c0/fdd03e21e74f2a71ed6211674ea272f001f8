@@ -77,3 +77,29 @@ Ladybird adds the final motion coordinates without repeating the
 rotation, as Blink and WebKit do in SVGAnimateMotionElement and
 Gecko does in SVGMotionSMILType::Add(). Like Blink and Gecko, it
 multiplies by the repeat count even for very large iteration numbers.
+
+Ladybird converts each pair of dash lengths with different absolute
+units to px before adding them. Halfway from “1in 1in” by “10px 10px”,
+Ladybird, Chrome 159 and WebKit 26.5 give “101px, 101px”, just as they
+do with “96px 96px”. Blink calls SVGLength::Add() for each pair in
+SVGLengthList::Add(). WebKit adds the lengths in user units in
+SVGAnimationLengthListFunction::addFromAndToValues(). Firefox 151
+keeps the base value of “5px, 5px” in both cases. Gecko rejects sums
+for stroke-dasharray in AddOrAccumulate() in SMILCSSValueType.cpp.
+
+Ladybird samples SMIL at the SVG timeline time when committing a Web
+Animation. At the end of a repeated animation with fill=“remove”, a
+1px addition to a 4px width commits 5px. While SMIL animates width,
+animVal reflects just the SMIL value. At the end it returns 4 again.
+
+Chrome 159 and WebKit 26.5 do the same. Blink removes inactive effects
+in SMILAnimationSandwich::UpdateActiveAnimationStack() and reads the
+attribute through SVGAnimatedPropertyCommon::CurrentValue(). WebKit
+checks the end in SVGSMILElement::determineActiveState() and detaches
+the animated value in SVGAnimatedValueProperty::stopAnimation().
+
+Firefox 151 agrees on both animVal readings. Gecko ends the interval in
+SMILTimedElement::DoSampleAt() and reads the animated length through
+DOMSVGAnimatedLength::AnimVal(). But Animation::CommitStyles() commits
+5px even during the second iteration, when Ladybird, Chrome and WebKit
+add 1px to the accumulated 35px and commit 36px.
