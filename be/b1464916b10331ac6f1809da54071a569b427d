@@ -22,3 +22,22 @@ intact on a mismatch. Blink adds compatible path streams in SVGPath::
 CalculateAnimatedValue(). WebKit uses addToSVGPathByteStream() in
 SVGAnimationPathFunction::animate() for a nonempty base. Gecko checks
 path lengths and normalizes commands in SVGPathData::animate().
+
+Ladybird adds the opacity endpoint once per completed iteration,
+keeping the opacity wrapper so the sum gets clamped as usual.
+
+In the engine sources, Blink’s ComputeAnimatedNumber() and WebKit’s
+SVGAnimationAdditiveFunction::animate() multiply the endpoint by
+the repeat count. Gecko’s SMILAnimationFunction::ComposeResult()
+passes the count to Add(), which SMILCSSValueType implements with
+the Accumulate operation for CSS properties.
+
+Ladybird adds the two coordinates of a “from-by” motion separately.
+It leaves relative lengths for the target’s style to resolve, even
+when one coordinate mixes absolute and relative units.
+
+In Gecko’s source, SVGMotionSMILPathUtils::PathGenerator resolves
+lengths against the target in ParseCoordinatePair() before adding
+the offset in LineToRelative(). Blink’s ParsePointInternal() and
+WebKit’s parsePoint() parse numbers. Ladybird accepts lengths as
+SVG Animations specifies for motion coordinates.
