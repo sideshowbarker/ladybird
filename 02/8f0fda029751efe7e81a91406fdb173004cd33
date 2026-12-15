@@ -1,0 +1,9 @@
+Ladybird scrolls to the caret after a datalist choice, as it does
+when the user types. Firefox 151.0 scrolled to the end of the alphabet
+in a 60px input. Gecko scrolls in EditorBase::ReplaceTextAsAction().
+WebKit 26.5 left the start visible. TextFieldInputType::setValue()
+sets the selection with the default of SelectionRevealMode::DoNotReveal.
+Chrome 159.0.8154.59 left the typed prefix alone under automation.
+In Blink, TextControlElement::SetAutofillValue() requests a caret at
+the end. All three scrolled on typing and none scrolled when a script
+set the same text in an empty field.
