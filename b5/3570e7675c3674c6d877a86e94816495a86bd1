@@ -55,3 +55,21 @@ and modifyExtendingLeft(). Firefox 151 differed on both operations.
 In Gecko, Selection::Modify() collapses to the focus before calling
 nsFrameSelection::MoveCaret() for a move, and requests visual movement
 for both physical directions.
+
+Ladybird uses the visual order of a Hebrew run even when it fills
+an LTR paragraph. For three letters, Right visits offsets 0, 2, 1
+and 3, then enters the next editable text. Left visits 3, 1, 2 and
+0, then stops at the start of the editor. Both the arrow keys and
+Selection.modify() take the same steps in character_arrow_step().
+
+WebKit 26.5 took those steps in FrameSelection::modifyMovingRight()
+and modifyMovingLeft(), which use VisiblePosition::right() and left().
+Chrome 159.0.8154.59 agreed on both exits but used offsets 1 and 2
+in logical order on the way right. Blink uses LineDirectionOfFocus()
+in SelectionModifier::ModifyMovingRight() and ModifyMovingLeft().
+
+Firefox 151.0 moved from 0 to the next editor on Right and to 1
+on Left. From 3 it moved to 2 on Right and stayed at 3 on Left.
+Gecko requests visual movement in Selection::Modify(). Its call
+to nsFrameSelection::MoveCaret() passes the resolved direction on
+to SelectionMovementUtils::PeekOffsetForCaretMove().
