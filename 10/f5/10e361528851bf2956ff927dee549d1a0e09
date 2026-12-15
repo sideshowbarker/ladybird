@@ -1,0 +1,9 @@
+Ladybird gives a sidebar the window of the tab that opened it and
+leaves its page out of tabs.query() and windows.getAll(). The Hub
+checks is_exposed_to_webdriver() before placing a view as a tab.
+
+Chromium uses window controllers in TabsQueryFunction::BuildTabList()
+and WindowsGetAllFunction::Run(). Gecko uses tabManager.query() and
+windowManager.getAll(). WebKit enumerates the tabs of open windows
+in WebExtensionContext::tabsQuery() and windowsGetAll(). These
+comparisons come from reading the sources.
