@@ -1,0 +1,13 @@
+Ladybird returns the path the extension gave in its manifest or in
+sidePanel.setOptions(). Loading the panel and reporting its URL in
+sidebarAction.getPanel() still use the resolved path. A path set by
+sidebarAction.setPanel() keeps its leading slash in getOptions().
+
+Chromium stores the manifest string in SidePanelInfo::default_path.
+SidePanelService::SetOptions() keeps the path as supplied, and its
+GetOptions() returns it. WebKit keeps the path in WebExtensionSidebar::
+setOptions() and resolves it against the base URL when loading the
+page. Gecko resolves the URL in sidebarAction.setPanel() and returns
+that URL from getPanel(). Ladybird shares the panel across both APIs.
+
+These comparisons come from reading the engines’ sources only.
