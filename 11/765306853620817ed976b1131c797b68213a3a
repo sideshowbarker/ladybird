@@ -1,0 +1,11 @@
+Ladybird enables the toolbar button when the action is enabled or
+a click would toggle a panel on the selected tab. Without a panel,
+the action can still open its popup or fire onClicked.
+
+In Chromium, ExtensionActionViewModel::IsEnabled() accepts either
+case. ExtensionActionRunner::RunAction() checks the panel first with
+SidePanelService::HasSidePanelActionForTab(). WebKit checks for the
+sidebar in WebExtensionContext::performAction() before the popup or
+click event. Gecko keeps sidebarAction separate from the action in
+ext-browserAction.js, where triggerAction() calls triggerClickOrPopup().
+These comparisons come from the sources.
