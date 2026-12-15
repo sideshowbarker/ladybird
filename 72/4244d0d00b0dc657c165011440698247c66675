@@ -1,0 +1,8 @@
+Ladybird adds the opacity endpoint once per completed iteration,
+keeping the opacity wrapper so the sum gets clamped as usual.
+
+In the engine sources, Blink’s ComputeAnimatedNumber() and WebKit’s
+SVGAnimationAdditiveFunction::animate() multiply the endpoint by
+the repeat count. Gecko’s SMILAnimationFunction::ComposeResult()
+passes the count to Add(), which SMILCSSValueType implements with
+the Accumulate operation for CSS properties.
