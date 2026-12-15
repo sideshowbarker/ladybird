@@ -1,8 +1,11 @@
-Ladybird shares the sidebar between both APIs. Its click preference
-and lifecycle events follow Chromium’s SidePanelService methods
-OpenSidePanelOnIconClick(), DispatchOnOpenedEvent() and
-DispatchOnClosedEvent(). The errors match Chromium where extensions
-can observe them. GetOptions() returns a stored tab record as a unit.
-Ladybird inherits each unset field, as Gecko’s sidebarAction does
-in getContextData(). WebKit uses getSidebarWithIdentifiers() for
-the tab, window and default sidebar.
+Ladybird shares the sidebar between both APIs. Its toolbar clicks
+follow Chromium’s SidePanelService::OpenSidePanelOnIconClick(). The
+events match DispatchOnOpenedEvent() and DispatchOnClosedEvent().
+The errors match Chromium since scripts can read them.
+
+Ladybird uses a tab’s own sidePanel options as a unit. Chromium’s
+SidePanelService::GetOptions() returns the tab’s own record, even
+when it has no path. SetOptions() merges changes for the same tab.
+Gecko’s sidebarAction.getContextData() inherits individual values.
+WebKit’s getSidebarWithIdentifiers() looks up the sidebar by tab,
+window or default, and sidebarPath() can use a parent’s path.
