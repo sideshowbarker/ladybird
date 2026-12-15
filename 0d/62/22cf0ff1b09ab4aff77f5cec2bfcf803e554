@@ -1,0 +1,10 @@
+Ladybird reverses the collapse direction only for endpoints in one
+opposite-direction run. Two Hebrew runs separated by a Latin letter
+in an LTR editor keep their order even though each runs right to left.
+
+In source, Blink’s SelectionModifier::DirectionOfSelection() and
+WebKit’s FrameSelection::directionOfSelection() use the directions
+at the two endpoints when they agree. Ladybird checks run identity
+too, so selecting across separate runs keeps the visual order of the
+endpoints. Gecko’s nsFrameSelection::MoveCaret() picks a range end
+using the direction resolved at the focus frame.
