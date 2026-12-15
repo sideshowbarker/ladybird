@@ -11,3 +11,14 @@ NS_BINDING_ABORTED to DocLoaderIsEmpty(). So, nsDocumentViewer::
 LoadComplete() skips load and pageshow. In WebKit, the parser that
 Document::implicitClose() needs to fire load has been detached by
 Document::cancelParsing() already.
+
+Ladybird also lets document.open() replace the contents while the
+HTML parser waits for a deferred script. Canceling a navigation in
+open() and calling stop() explicitly both leave the document writable.
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 accepted two
+successive writes in both cases. The deferred script never ran.
+
+Blink’s Document::CancelParsing() checks IsParsing() and WebKit’s
+Document::cancelParsing() checks processingData() before blocking
+writes. Gecko’s Document::Open() resets mParserAborted when it
+creates the replacement parser.
