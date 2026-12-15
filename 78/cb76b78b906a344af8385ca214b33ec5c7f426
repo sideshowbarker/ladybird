@@ -1,0 +1,50 @@
+Ladybird adds “by” animations and animations with additive set to sum
+to the value beneath them. A “to” animation takes that value as its
+starting point and replaces it with the interpolated result.
+
+On Text/input/SVG/animate-additive.html, Chrome 159, Firefox 151 and
+WebKit 26.5 all give the same widths and motion offsets as Ladybird.
+They differ only after a script changes the base value or the additive
+attribute of a paused animation: Ladybird samples again at once (24px,
+then 4px), Firefox picks up only the new base (24px, then 24px), and
+Chrome and WebKit keep the old result (14px for both).
+
+Blink sets the additive flag in SVGAnimationElement::
+ComputeEffectParameters() for “by” animations and explicit sums, except
+on “to” animations. WebKit includes “by” animations in SVGAnimation-
+Element::isAdditive() and excludes “to” animations when applying the
+sum. Gecko calls SandwichAdd in SMILAnimationFunction::ComposeResult()
+for additive animations, and replaces the value when the type has no
+addition operation.
+
+Ladybird adds matching path coordinates and leaves the base path
+intact on a mismatch. Blink adds compatible path streams in SVGPath::
+CalculateAnimatedValue(). WebKit uses addToSVGPathByteStream() in
+SVGAnimationPathFunction::animate() for a nonempty base. Gecko checks
+path lengths and normalizes commands in SVGPathData::animate().
+
+Ladybird adds the opacity endpoint once per completed iteration,
+keeping the opacity wrapper so the sum gets clamped as usual.
+
+In the engine sources, Blink’s ComputeAnimatedNumber() and WebKit’s
+SVGAnimationAdditiveFunction::animate() multiply the endpoint by
+the repeat count. Gecko’s SMILAnimationFunction::ComposeResult()
+passes the count to Add(), which SMILCSSValueType implements with
+the Accumulate operation for CSS properties.
+
+Ladybird adds the two coordinates of a “from-by” motion separately.
+It leaves relative lengths for the target’s style to resolve, even
+when one coordinate mixes absolute and relative units.
+
+In Gecko’s source, SVGMotionSMILPathUtils::PathGenerator resolves
+lengths against the target in ParseCoordinatePair() before adding
+the offset in LineToRelative(). Blink’s ParsePointInternal() and
+WebKit’s parsePoint() parse numbers. Ladybird accepts lengths as
+SVG Animations specifies for motion coordinates.
+
+An opacity animation from 0.1 to 0.2 with repeatCount="3" and
+accumulate="sum" gives 0.15, 0.35, and 0.55 at 0.5s, 1.5s, and 2.5s
+in Ladybird, as in Chrome 159 and WebKit 26.5; Firefox 151 stops at
+0.50 in the third iteration. For animateMotion with from="1em 0" and
+by="2em 0", Ladybird ends at the summed lengths, as Firefox does;
+Chrome and WebKit don’t move the element at all for these values.
