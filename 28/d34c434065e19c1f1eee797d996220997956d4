@@ -1,0 +1,9 @@
+Ladybird uses the last-focused browser window for a background page in
+ExtensionTabs::window_id_of(). A toolbar or menu click lets its handler
+open, close, or toggle the sidebar there. Without user input, the
+background page gets the same rejection as any other caller.
+
+In the sources, Gecko uses windowTracker.topWindow for all three
+calls in ext-sidebarAction.js. WebKit uses getTabFromIdentifiers() in
+WebExtensionContext::sidebarToggle(). Chromium takes an explicit target
+in SidePanelOpenFunction::RunFunction().
