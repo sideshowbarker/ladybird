@@ -1,0 +1,14 @@
+Ladybird uses the same range direction for Selection.modify() as
+for Left and Right. Extending by a character follows the editor
+direction, keeping the anchor fixed. Chrome 159 and WebKit 26.5
+agreed on all eight collapses and all twelve extension steps.
+
+In Blink, SelectionModifier::DirectionOfSelection() compares the
+endpoint directions. ModifyExtendingLeftInternal() and its rightward
+counterpart can extend in block order. WebKit uses FrameSelection::
+directionOfSelection() for ranges and directionOfEnclosingBlock()
+in modifyExtendingLeft() and modifyExtendingRight().
+
+Firefox 151 took another step from the focus and extended visually
+inside a run. Gecko calls nsFrameSelection::MoveCaret() only after
+Selection::Modify() collapses a range for a move.
