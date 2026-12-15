@@ -41,3 +41,10 @@ lengths against the target in ParseCoordinatePair() before adding
 the offset in LineToRelative(). Blink’s ParsePointInternal() and
 WebKit’s parsePoint() parse numbers. Ladybird accepts lengths as
 SVG Animations specifies for motion coordinates.
+
+An opacity animation from 0.1 to 0.2 with repeatCount="3" and
+accumulate="sum" gives 0.15, 0.35, and 0.55 at 0.5s, 1.5s, and 2.5s
+in Ladybird, as in Chrome 159 and WebKit 26.5; Firefox 151 stops at
+0.50 in the third iteration. For animateMotion with from="1em 0" and
+by="2em 0", Ladybird ends at the summed lengths, as Firefox does;
+Chrome and WebKit don’t move the element at all for these values.
