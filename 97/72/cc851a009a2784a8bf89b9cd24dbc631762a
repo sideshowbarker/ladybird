@@ -1,0 +1,10 @@
+Ladybird truncates the bottom edge of the select in device pixels
+and maps that edge to screen coordinates in Qt. At y=20.75px with
+a height of 20.5px, the menu starts at 41px at unit scale. Chrome
+159.0.8154.59, Firefox 151.0 and WebKit 26.5 all reported a bottom
+edge of 41.25px. The native menu comparison comes from source.
+Blink encloses the border box in ExternalPopupMenu::ShowInternal().
+Gecko passes the screen rectangle to openPopupAtScreenRect() in
+SelectParentHelper.open(). WebKit rounds the origin separately in
+HTMLSelectElement::showPopup(). Ladybird keeps the same bottom edge
+as a menu positioned by the bottom left corner alone.
