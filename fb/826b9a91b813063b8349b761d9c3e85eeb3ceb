@@ -17,3 +17,11 @@ stops matching or its replacement fails to rasterize. Chrome requested
 light icon after an invalid SVG. Firefox requested each linked icon
 once. WebKit requested neither. Only the Ladybird test observes the
 notification that replaces the icon in the tab.
+
+Ladybird checks the links again when it evaluates media queries.
+Blink’s MediaQueryMatcher::MediaFeaturesChanged() calls LocalFrame::
+UpdateFaviconURL(), which asks Document::IconURLs() for matching
+links. At viewport widths of 600px, 1000px, 600px and 1000px, Chrome
+159.0.8154.59 requested the small and large icons in turn. Firefox
+151.0 requested only the large icon. Both fetched a control icon
+added at the end. WebKit 26.5 fetched none, including the control.
