@@ -1,0 +1,5 @@
+Ladybird hosts one sidebar per window and treats it as a separate
+extension view. Gecko’s sidebarAction.updateWindow() applies the
+selected tab’s settings. WebKit’s WebExtensionContext::openSidebar()
+asks the window’s delegate to show it. Chromium’s SidePanelService
+also targets a window in OpenSidePanelForWindow().
