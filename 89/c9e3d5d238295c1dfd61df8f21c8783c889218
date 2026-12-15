@@ -1,0 +1,11 @@
+Ladybird opens a tab’s own panel on a toolbar click, using the global
+panel if the tab has no options. With openPanelOnActionClick set, a tab
+with neither panel has a disabled button. The Hub sends each selected
+tab’s state even if the action has no overrides.
+
+In Chromium’s sources, HasSidePanelActionForTab() checks the effective
+path and enabled flag. An ordinary action can still enable the button
+in ExtensionActionViewModel::IsEnabled(). Ladybird disables the
+button when it’s set to open a panel and none is available. Gecko’s
+updateButton() uses the selected tab’s settings. In WebKit, isEnabled()
+on WebExtensionSidebar can inherit the parent’s value.
