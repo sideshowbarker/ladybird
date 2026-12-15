@@ -37,3 +37,13 @@ computes the query value with the custom property’s registration.
 WebKit’s StyleFeatureSchema::evaluate() resolves the value in the
 query context. Ladybird follows CSS Conditional Rules in comparing
 the computed lengths, and matches Chrome on both resizes.
+
+Ladybird records the container units a style query reads where the
+custom property computes, before var() substitutes the result.
+Blink resolves the declaration in StyleCascade::ResolveVariableData()
+and records the units in ApplyLengthConversionFlags(). Ladybird and
+Chrome 159.0.8154.59 both showed heights of 0px, 10px and 0px as the
+container went from 200px to 100px and back. The query set the
+content of ::before through a local or inherited custom property,
+or the height of the element itself. Firefox 151.0 and WebKit 26.5
+kept all three heights at 0px.
