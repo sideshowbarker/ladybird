@@ -1,0 +1,5 @@
+Ladybird gives the sidebar a menu entry of its own. Gecko uses
+sidebarAction.getMenuIcon() and updateWindow() to reflect the tab.
+WebKit leaves presentation to the host in WebExtensionContext::
+notifyDelegateOfSidebarUpdate(). Chromium’s SidePanelService checks
+for a menu entry in HasSidePanelContextMenuActionForTab().

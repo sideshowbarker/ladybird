@@ -1,0 +1,9 @@
+Ladybird keeps a separate document for the window and each tab with
+its own panel, even when their URLs match. Switching back restores
+the same document. Chromium selects the entry for the new tab in
+GetNewActiveKeyOnTabChanged() and preserves its view in CacheView().
+TabSpecificPanelsOwnViewState checks each document independently.
+
+Gecko has one sidebar per window. Its updateButton() compares URLs,
+so Ladybird keeps that behavior for sidebarAction. WebKit chooses a
+shared or separate view in WebExtensionSidebar::webView().

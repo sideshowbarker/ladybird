@@ -1,0 +1,8 @@
+Ladybird keeps the click active for the receiving document through
+the synchronous toolbar or menu listeners. Gecko uses the scope of
+withHandlingUserInput() in ExtensionChild and ext-menus.js. Chromium
+calls NotifyUserActivation() in Dispatcher::DispatchEvent() when it
+delivers the event to a background page. ServiceWorkerData uses
+ExtensionInteractionProvider::Scope::ForWorker() for dispatch.
+WebKit checks UserGestureIndicator::processingUserGesture() in
+WebExtensionAPISidebarAction::open().

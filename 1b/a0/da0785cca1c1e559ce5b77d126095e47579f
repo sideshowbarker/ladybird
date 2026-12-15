@@ -1,0 +1,9 @@
+Ladybird closes only a panel of the requested scope. The errors
+match Chromium since the extension can read them. SidePanelService
+checks the configured path and enabled state in CloseSidePanelForTab()
+and CloseSidePanelForWindow(). CloseContextualExtensionSidePanel()
+and CloseGlobalExtensionSidePanel() leave other panels alone.
+
+Gecko’s sidebarAction.close() acts on the window. WebKit checks for
+a tab sidebar in WebExtensionContext::sidebarClose() but uses its
+own error when the tab has none.

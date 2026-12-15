@@ -1,0 +1,4 @@
+Ladybird loads an action’s icon in an image element, as Chromium’s
+loadImagePathForNonServiceWorker() does. Gecko’s IconDetails.normalize()
+and WebKit’s WebExtensionAPIAction::setIcon() resolve the icon paths
+for the browser to load. Ladybird keeps the decoding in the page.

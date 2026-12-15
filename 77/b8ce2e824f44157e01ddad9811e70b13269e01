@@ -1,0 +1,2 @@
+Ladybird tests that the toolbar click shows the sidebar. An error
+from the test driver fails the test before it waits for the page.

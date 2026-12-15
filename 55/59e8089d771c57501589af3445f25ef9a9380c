@@ -1,0 +1,6 @@
+Ladybird displays the extension name for an empty sidebar title.
+The API still returns the empty string, and clearing the override
+restores the inherited title. Gecko separates these two values in
+sidebarAction.updateButton() and getProperty(). Chromium has no
+sidebarAction title API. WebKit keeps the title override separate
+from the extension name in WebExtensionSidebar::title().
