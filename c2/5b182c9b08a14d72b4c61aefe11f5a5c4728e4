@@ -1,0 +1,17 @@
+Ladybird adds the final sRGB channels, including alpha, once for
+each completed iteration of an SVG animation. On the color and
+fill test at 1.5s, Ladybird, Chrome 159, Firefox 151 and WebKit 26.5
+all paint red 35. With half-transparent endpoints, Ladybird matches
+Chrome and WebKit at (35, 70, 105). Firefox paints (18, 35, 53).
+
+Blink calls ComputeAnimatedNumber() for channels in SVGColorProperty::
+CalculateAnimatedValue(), and for angles and integers in SVGAngle and
+SVGInteger. WebKit uses SVGAnimationAdditiveFunction::animate() for
+colors, angles and integers. Gecko passes the number of repeats to
+Add() in SMILAnimationFunction::ComposeResult(). SMILCSSValueType::
+Add() uses Servo_AnimationValues_Accumulate() for CSS properties.
+
+Ladybird adds the final motion coordinates without repeating the
+rotation, as Blink and WebKit do in SVGAnimateMotionElement and
+Gecko does in SVGMotionSMILType::Add(). Like Blink and Gecko, it
+multiplies by the repeat count even for very large iteration numbers.
