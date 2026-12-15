@@ -1,0 +1,8 @@
+Ladybird keeps a panel view and its page host for each open scope.
+Only the visible panel occupies the page row. Closing its header
+removes that view, so a hidden tab’s panel keeps its document.
+
+Chromium’s SidePanelService::OpenSidePanelForTab() distinguishes a
+tab’s panel from the window’s. WebKit asks its delegate to present
+the sidebar in WebExtensionContext::openSidebar(). Gecko updates
+the selected tab through sidebarAction.updateWindow().
