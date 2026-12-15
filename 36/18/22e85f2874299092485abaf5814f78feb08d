@@ -1,0 +1,10 @@
+Ladybird rejects malformed tab and window IDs even when the other ID
+names a valid target. The error message for a negative tab ID names the
+field “tabId”. For a missing positive ID, the error keeps the word “id”.
+Scripts can read both messages.
+
+Chromium’s OpenSidePanelForTab() and CloseSidePanelForTab() both use
+kTabNotFoundError, which says “id” even for negative IDs. WebKit’s
+sidebarOpen() and sidebarClose() check getTabFromIdentifiers().
+Gecko’s sidebarAction.open() and close() take no arguments. These
+comparisons are from source.
