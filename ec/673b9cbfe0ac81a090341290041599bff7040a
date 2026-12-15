@@ -1,0 +1,10 @@
+Ladybird checks that the focus is editable before moving the caret
+directly to a visual offset in an editing host. This keeps the same
+restriction as the editing host’s logical character movement.
+
+In source, Blink’s SelectionModifier::ModifyMovingForward() can skip
+editing boundaries and WebKit’s FrameSelection::modifyMovingForward()
+restricts crossing them. Gecko’s nsFrameSelection::MoveCaret() passes
+an ancestor limiter to SelectionMovementUtils::PeekOffsetForCaretMove().
+Ladybird rejects a non-editable starting point before applying the
+step, even when the destination is in the same text node.
