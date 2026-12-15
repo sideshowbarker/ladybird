@@ -1,0 +1,8 @@
+A panel’s own document can close its panel: with sidePanel.close()
+for the window or for the tab, and from a click with
+sidebarAction.close() or sidebarAction.toggle(). In each case Ladybird
+fires sidePanel.onClosed once, reports the sidebar as closed, and
+lists no sidebar view afterward. Chromium’s SidePanelService::
+ClosePanel() and Firefox’s sidebarAction.close() likewise close the
+panel that hosts the caller (from reading their sources, not from
+running them).
