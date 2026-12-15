@@ -1,0 +1,31 @@
+Ladybird moves a collapsed caret visually inside an Arabic run in
+an input, textarea or editable element. In Firefox 151.0 and WebKit
+26.5 on macOS, Left advanced the offset even in an LTR field. Chrome
+159.0.8154.58 followed the field direction. All three agreed on the RTL
+override across a nested span.
+
+Gecko chooses visual movement in nsFrameSelection::MoveCaret(). WebKit
+uses the visual position in FrameSelection::modifyMovingRight(). Blink’s
+SelectionModifier::ModifyMovingRight() can use the line direction.
+Ladybird follows the enclosing direction for Shift selection like Chrome
+and WebKit, so extending across a run boundary keeps the same anchor.
+
+Ladybird scrolls the focus into view when Left or Right moves the
+caret through a run whose direction differs from the editing host.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all scrolled an
+RTL host to show the caret in Latin text on macOS. Blink calls
+FrameSelection::RevealSelection(), WebKit calls FrameSelection::
+revealSelection() and Gecko scrolls the focus region into view in
+nsFrameSelection::MoveCaret().
+
+Ladybird checks the whole rendered line when moving across a run
+whose direction differs from the editing host. With Hebrew and Latin
+in adjacent spans, repeated arrow keys reached the far end of the
+Latin span in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+on macOS. Their intermediate offsets differed.
+
+Ladybird follows the visual order within the Hebrew span, as WebKit
+does in FrameSelection::modifyMovingRight(). In Blink, the line
+direction can determine which way to move in SelectionModifier::
+ModifyMovingRight(). Gecko uses the frame at the focus to resolve
+the movement in nsFrameSelection::MoveCaret().
