@@ -1,0 +1,16 @@
+Ladybird samples SMIL at the SVG timeline time when committing a Web
+Animation. At the end of a repeated animation with fill=“remove”, a
+1px addition to a 4px width commits 5px. While SMIL animates width,
+animVal reflects just the SMIL value. At the end it returns 4 again.
+
+Chrome 159 and WebKit 26.5 do the same. Blink removes inactive effects
+in SMILAnimationSandwich::UpdateActiveAnimationStack() and reads the
+attribute through SVGAnimatedPropertyCommon::CurrentValue(). WebKit
+checks the end in SVGSMILElement::determineActiveState() and detaches
+the animated value in SVGAnimatedValueProperty::stopAnimation().
+
+Firefox 151 agrees on both animVal readings. Gecko ends the interval in
+SMILTimedElement::DoSampleAt() and reads the animated length through
+DOMSVGAnimatedLength::AnimVal(). But Animation::CommitStyles() commits
+5px even during the second iteration, when Ladybird, Chrome and WebKit
+add 1px to the accumulated 35px and commit 36px.
