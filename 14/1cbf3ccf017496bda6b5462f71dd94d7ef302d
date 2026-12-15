@@ -1,0 +1,9 @@
+Ladybird moves across non-editable inline text in the same block.
+Going right from the end of ab into a span containing cd lands at
+offset 1 in cd. Left from the start of cd lands at offset 1 in ab.
+Chrome 159, Firefox 151 and WebKit 26.5 gave those same results.
+
+In source, Blink can use the focus line in SelectionModifier::
+ModifyMovingRight(), WebKit moves a VisiblePosition in FrameSelection::
+modifyMovingRight(), and Gecko uses the focus frame and the selection
+limiter in nsFrameSelection::MoveCaret().
