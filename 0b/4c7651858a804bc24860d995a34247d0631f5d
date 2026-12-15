@@ -25,3 +25,10 @@ links. At viewport widths of 600px, 1000px, 600px and 1000px, Chrome
 159.0.8154.59 requested the small and large icons in turn. Firefox
 151.0 requested only the large icon. Both fetched a control icon
 added at the end. WebKit 26.5 fetched none, including the control.
+
+When the last matching link stops matching and there’s no cached
+SVG fallback, Ladybird clears the tab’s bitmap and icon URL. With a
+light-only PNG, Chrome 159.0.8154.59 requested /favicon.ico in dark
+mode and the PNG again in light mode. Firefox 151.0 requested the PNG
+only once. WebKit 26.5 made no icon requests. Only the Ladybird test
+observed the bitmap and URL the page sent to the client.
