@@ -1,0 +1,12 @@
+Ladybird uses the last-focused window for sidebarAction calls from a
+background page. In test-web, each test that loads an extension and
+reports windows acts as a separate UI. So, its background page picks
+the last-focused window among those the test reported. Otherwise a
+parallel test can replace the sidebar before its document loads.
+
+Gecko takes windowTracker.topWindow for open(), close(), and toggle()
+in ext-sidebarAction.js. WebKit uses the active tab of frontmostWindow()
+in WebExtensionContext::getTabFromIdentifiers() for sidebarToggle().
+Chromium needs a tab or window in SidePanelOpenFunction::RunFunction().
+
+These comparisons come from reading the engines’ sources only.
