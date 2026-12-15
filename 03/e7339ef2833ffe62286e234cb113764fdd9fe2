@@ -1,0 +1,9 @@
+Ladybird opens the global panel for a tab with no options of its
+own. The opening event names the window alone, and closing the
+window’s panel closes that view.
+
+Chromium’s SidePanelService::OpenSidePanelForTab() falls back to
+OpenGlobalExtensionSidePanel(). WebKit’s WebExtensionSidebar::webView()
+shares the window’s view when the tab has no panel path of its own.
+Gecko’s getContextData() inherits settings for sidebarAction. These
+comparisons are from source.
