@@ -1,0 +1,12 @@
+Ladybird positions a mask on the inline even when only an absolute
+child paints. With no-clip, the mask covers the outline and the ink
+outside an inline whose overflow property doesn’t apply to it.
+
+Blink’s BackgroundImageGeometry::Calculate() skips the intersection
+with the paint rect for no-clip. Gecko’s GetImageLayerClip() uses the
+dirty rect. WebKit’s BackgroundPainter::paintFillLayerImpl() can clip
+a no-clip layer to the outer border shape when it rounds the corners.
+
+Chrome 159 and Firefox 151 match all three unmasked references, with
+an absolute child alone, overflow hidden, and a 10px outline. WebKit
+26.5 matches only the outline reference, including its offset case.
