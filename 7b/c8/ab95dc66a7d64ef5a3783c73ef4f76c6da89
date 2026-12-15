@@ -1,0 +1,4 @@
+Ladybird waits for the UI to place a tab that a sidebar call names,
+as it does for tabs.get(). Both APIs share the limits that the Hub
+sets for calls waiting on a tab. A call keeps the user activation
+it had when the document made it.
