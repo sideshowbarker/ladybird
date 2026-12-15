@@ -1,0 +1,4 @@
+Ladybird tests sidebar calls on a tab whose first navigation has
+committed, while the UI still holds its placement. The URL picks
+out the tab of this test. Committing the document clears any title
+set for the initial document, so the test sets it after the commit.
