@@ -91,8 +91,6 @@ OpenTab(). Gecko selects the tab only when active is true in the
 create() handler in ext-tabs.js. WebKit passes shouldBeActive to
 the delegate in WebExtensionContext::tabsCreate().
 
-These comparisons come from reading the engines’ sources only.
-
 Ladybird opens a tab’s own panel on a toolbar click, using the global
 panel if the tab has no options. With openPanelOnActionClick set, a tab
 with neither panel has a disabled button. The Hub sends each selected
@@ -146,3 +144,5 @@ In the sources, Gecko uses windowTracker.topWindow for all three
 calls in ext-sidebarAction.js. WebKit uses getTabFromIdentifiers() in
 WebExtensionContext::sidebarToggle(). Chromium takes an explicit target
 in SidePanelOpenFunction::RunFunction().
+
+These comparisons come from reading the engines’ sources only.
