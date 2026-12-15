@@ -1,0 +1,10 @@
+Ladybird keeps one panel for the window and one for each tab that has
+opened its own. Opening a panel replaces only the panel of the same
+scope. Switching tabs restores the selected tab’s document or the
+window’s document without sending another opening event.
+
+In Chromium’s sources, GetNewActiveKeyOnTabChanged() checks the
+selected tab’s registry first. SidePanelCoordinator keeps the view with
+CacheView() on a tab switch. WebKit’s WebExtensionSidebar::webView() can
+share a window’s view or keep a tab’s own view. Gecko’s updateButton()
+updates one sidebar per window for sidebarAction.
