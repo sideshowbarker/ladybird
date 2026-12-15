@@ -1,0 +1,15 @@
+Ladybird gives ANGLE a GBM device on the Vulkan render node, or on
+the presentation’s render node with CPU painting. The GL backend
+accepts a GBM native display in DisplayEGL::initialize(). But if
+initialization fails, FunctionsEGL::getNativeDisplay() can choose
+another GPU. So, Ladybird checks the device numbers before WebGL
+can import a drawing buffer.
+
+In the Linux sources, WebKit’s WebProcess uses mainGBMDevice() in
+initializePlatformDisplayIfNeeded() for hardware transport. Gecko’s
+GetAndInitDeviceDisplay() matches gfxVars::DrmRenderDevice() to an
+EGL device, with a surfaceless fallback in the headless GTK path.
+Chromium’s GLOzoneEGLGbm::GetNativeDisplay() calls the driver-based
+GetPreferredEGLDevice(), which can fall back to the first device.
+Ladybird needs the same GPU for both sides of a dma-buf import, so
+it rejects a fallback it can’t verify.
