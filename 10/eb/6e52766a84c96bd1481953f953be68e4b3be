@@ -1,0 +1,5 @@
+Ladybird keeps the tab’s path across changes to its enabled state.
+A tab with only an enabled flag has no path. Chromium checks that
+case in setEnabledToTrueWithoutAPath. Its SidePanelService rejects
+OpenSidePanelForTab() and CloseSidePanelForTab() for that tab but
+OpenSidePanelForWindow() can still open the enabled global panel.
