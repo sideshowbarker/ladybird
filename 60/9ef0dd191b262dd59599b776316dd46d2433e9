@@ -1,0 +1,10 @@
+Ladybird adds matching dash lengths in additive SVG animations. For a
+base of 2px, 2px and a “by” value of 8px, 8px, Chrome 159 and WebKit
+26.5 both give 6px, 6px halfway through and 10px, 10px at the end.
+Firefox 151 keeps the base value throughout the animation.
+
+Blink’s SVGLengthList::CalculateAnimatedValue() and WebKit’s
+SVGAnimationLengthListFunction::animate() animate each length. Gecko
+rejects addition in AddOrAccumulate() in SMILCSSValueType.cpp, as
+SVG 2 specifies. Ladybird follows Chrome and WebKit for SMIL. It
+keeps the non-additive rule for CSS and Web Animations.
