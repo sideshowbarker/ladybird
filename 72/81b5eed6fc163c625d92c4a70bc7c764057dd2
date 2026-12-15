@@ -3,3 +3,26 @@ extension view. Gecko’s sidebarAction.updateWindow() applies the
 selected tab’s settings. WebKit’s WebExtensionContext::openSidebar()
 asks the window’s delegate to show it. Chromium’s SidePanelService
 also targets a window in OpenSidePanelForWindow().
+
+Ladybird sends a new view from a sidebar to the active tab of the
+sidebar’s window. The tab takes ownership even in a headless test.
+Chromium routes new tabs through ExtensionViewHost::OpenURLFromTab()
+and its browser delegate. Gecko hosts the extension in a content
+browser in webext-panels.js and opens new tabs through BrowserDOMWindow.
+WebKit calls openNewTab() in its sidebar navigation delegate.
+
+Ladybird gives each docked sidebar a page host of its own, so the
+window can show the tab and the sidebar at the same time. The Hub
+leaves the view out of the page host shared by the window’s tabs.
+
+Ladybird puts the panel beside the page, below the toolbar and the
+bookmarks bar. The page stack and the panel each have a page host,
+so a frame of either page stays within that page as the user drags
+the handle. The window remembers the width in the profile and limits
+the panel to half the window even when the window itself shrinks.
+
+This is a browser UI choice. Gecko updates the selected tab’s sidebar
+in sidebarAction.updateWindow(). WebKit leaves the presentation to
+the delegate in WebExtensionContext::openSidebar(). Chromium uses
+SidePanelHeaderController::GetIconImage() and GetTitleText() for
+the icon and title above the page.

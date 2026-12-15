@@ -1,0 +1,43 @@
+Ladybird applies per-tab values over global defaults and requires
+a user gesture to open, close or toggle the sidebar. Gecko uses
+sidebarAction.getContextData() and the requireUserInput schema flag.
+The rejection strings match Gecko since extensions can read them.
+WebKit’s WebExtensionAPISidebarAction::toggle() checks the gesture
+too. Chromium’s SidePanelOpenFunction requires one only for opening.
+
+Ladybird tests the error a sidebar action reports to its caller.
+Gecko requires user input for sidebarAction.open(). The test also
+checks the same rejection through the callback API.
+
+Ladybird keeps the click active for the receiving document through
+the synchronous toolbar or menu listeners. Gecko uses the scope of
+withHandlingUserInput() in ExtensionChild and ext-menus.js. Chromium
+calls NotifyUserActivation() in Dispatcher::DispatchEvent() when it
+delivers the event to a background page. ServiceWorkerData uses
+ExtensionInteractionProvider::Scope::ForWorker() for dispatch.
+WebKit checks UserGestureIndicator::processingUserGesture() in
+WebExtensionAPISidebarAction::open().
+
+Ladybird displays the extension name for an empty sidebar title.
+The API still returns the empty string, and clearing the override
+restores the inherited title. Gecko separates these two values in
+sidebarAction.updateButton() and getProperty(). Chromium has no
+sidebarAction title API. WebKit keeps the title override separate
+from the extension name in WebExtensionSidebar::title().
+
+Ladybird ends a click on reply or document removal and gives a
+listener 30 seconds to reply. The limit bounds a missing reply
+while allowing synchronous work beyond the 5s activation window.
+
+Gecko scopes withHandlingUserInput() to the call. IsHandlingUserInput()
+checks event depth without a timer. Chromium uses a dispatch scope
+in ServiceWorkerData and NotifyUserActivation() for background pages.
+Blink sets kActivationLifespan to 5s, or 60s under MemorySanitizer.
+WebKit checks processingUserGesture() on sidebarAction.open().
+
+The click-activation test waits for the view’s first load before it
+takes the document, as its sibling test does, and backdates the click
+by six seconds rather than spinning the event loop for five: A click
+older than the transient-activation window still gives activation
+until its listeners have replied. No engine comparison applies; this
+changes only how the test shows it.
