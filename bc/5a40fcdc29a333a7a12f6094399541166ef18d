@@ -1,0 +1,14 @@
+Ladybird collapses a range according to the direction at each end.
+In an LTR editor, Left takes the end of the range if both offsets
+are inside RTL runs, even separate ones. At the edges of an embedded
+run, Left takes the start. Shift+Right extends backward in an RTL
+editor, even in Latin text. Chrome 159 and WebKit 26.5 agree.
+
+Blink compares both ends in SelectionModifier::DirectionOfSelection()
+and uses the block direction in ModifyExtendingRightInternal() and
+ModifyExtendingLeftInternal() when visual movement is off. WebKit
+uses FrameSelection::directionOfSelection(), modifyExtendingRight()
+and modifyExtendingLeft(). Firefox 151 differed on both operations.
+In Gecko, Selection::Modify() collapses to the focus before calling
+nsFrameSelection::MoveCaret() for a move, and requests visual movement
+for both physical directions.
