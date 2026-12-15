@@ -1,0 +1,3 @@
+Ladybird gives each docked sidebar a page host of its own, so the
+window can show the tab and the sidebar at the same time. The Hub
+leaves the view out of the page host shared by the window’s tabs.
