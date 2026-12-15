@@ -1,0 +1,14 @@
+Ladybird hides the global panel on a switch to a tab that disables
+it. The view stays alive, so switching back restores the same page
+without sending onClosed or another onOpened.
+
+In Chromium, ExtensionSidePanelCoordinator::OnEntryWillHide() skips
+the close event on a tab switch. OnViewDestroyed() reports a close
+when the view goes away. OnPanelOptionsChanged() deregisters only
+the disabled tab entry, so GetNewActiveKeyOnTabChanged() can still
+select the global entry. Ladybird honors the explicit tab override
+on activation, as it does when opening the panel for that tab.
+
+WebKit lets WebExtensionSidebar::isEnabled() override the inherited
+setting. Gecko uses the selected tab in sidebarAction.updateWindow()
+and has no sidePanel events. These comparisons come from the sources.
