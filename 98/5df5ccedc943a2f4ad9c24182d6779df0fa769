@@ -1,0 +1,12 @@
+Ladybird interpolates a “to” transform from the first transform in
+the underlying list when their types match. A lower animation can
+replace that transform. Appending a second transform leaves the
+first one in place, so two translations don’t become one.
+
+SVG 1.1 leaves this case undefined. In Blink’s source, the “to”
+case of SVGAnimateElement::CalculateAnimationValue() passes the
+animated value to SVGTransformList::CalculateAnimatedValue(), which
+uses the first transform if its type matches the endpoint. Gecko’s
+SVGTransformListSMILType::Interpolate() needs a single item. WebKit’s
+SVGAnimationTransformListFunction::animate() reads the first item of
+m_from and uses a zero transform when that list is empty.
