@@ -1,0 +1,10 @@
+Ladybird extends a selection in an editing host from its focus in
+the visual direction of the arrow. Shift+Right at offset 1 in abc
+selects b even when the editing host runs right to left.
+
+In source, Blink’s SelectionModifier::ModifyExtendingRightInternal()
+has a visual path and a fallback based on the enclosing block. WebKit
+uses the block direction in FrameSelection::modifyExtendingRight().
+Ladybird uses the visual step to preserve forward extension in Latin
+text. Gecko’s nsFrameSelection::MoveCaret() passes the extension flag
+to Caret::IsVisualMovement() when it resolves the focus frame.
