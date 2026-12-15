@@ -34,3 +34,15 @@ a pending script. After two seconds the child was still interactive
 for HTML and loading for XHTML. Both parents stayed interactive.
 
 Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
+
+With a pending deferred script, Ladybird leaves a document being
+replaced at interactive, as WebKit 26.5 did. Chrome 159.0.8154.59
+also reported complete. Firefox 151.0 reported the slow script’s
+error, ran the next script, fired DOMContentLoaded and reported
+complete before the replacement document ran.
+
+A generated background page in Ladybird keeps the fetched modules
+that follow the one that called stop(). In an HTTP page with two
+modules importing the same dependency, Firefox and WebKit ran the
+second module too. Chrome skipped it. This exception allows the
+background page to install its listeners before held messages arrive.
