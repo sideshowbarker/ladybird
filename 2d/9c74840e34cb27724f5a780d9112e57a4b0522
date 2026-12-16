@@ -1,0 +1,28 @@
+Ladybird uses the world that dispatches a modified click on a link.
+With transient activation, Ctrl (Command on macOS) opens a background
+tab for an isolated content script and a foreground tab for page
+script. Shift selects the new tab in both cases. The dispatcher
+chooses which link to follow, and its world is still current when
+activation runs. Passing an event to another world gives that world
+no control over later clicks in the first one.
+
+On macOS, Chrome for Testing 156.0.8078.4 and Firefox 162.0.1 both
+opened a background tab for a content script’s Command-click and a
+foreground tab with Shift. For page script, Chrome selected the tab
+in both cases. Firefox selected it only with Shift. Ladybird keeps
+its page behavior and still blocks both scripts without activation
+when popup blocking is on. In the tests without activation Firefox
+opened nothing, while Chrome allowed the content script’s new tab.
+
+Blink’s NavigationPolicyFromEvent() keeps a background request when
+UIEventWithKeyState::NewTabModifierSetFromIsolatedWorld() is set.
+MouseEvent::Create() records the modifier at construction. Ladybird
+doesn’t need shared state or a flag on every event. In Firefox,
+ClickHandlerChild.handleClickEvent() checks activation. BrowserUtils
+chooses the tab in whereToOpenLink() and applies the background-tab
+preference in willLoadInBackground(). WebKit instead passes along
+only untrusted modifiers that match a recent user click, checked
+in modifiersForNavigationAction() with consumeLastUserClickEvent().
+
+The function traces and the WebKit comparison are from source only.
+Neither browser run mixed construction and dispatch across worlds.
