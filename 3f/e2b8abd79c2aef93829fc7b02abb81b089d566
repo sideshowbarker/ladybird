@@ -1,0 +1,16 @@
+Ladybird resolves element boundaries to text before checking the
+visual direction of a character step. In an LTR paragraph in an RTL
+editor, Left from (p, 0) stays there and Right goes to offset 1 in
+the text. Chrome 159, Firefox 151 and WebKit 26.5 agreed at both
+ends of the paragraph, in nested inlines and with RTL text in an
+RTL paragraph in an LTR editor.
+
+For a Hebrew run between Latin words, Ladybird and WebKit 26.5
+enter the three-letter run at offset 2 from the left and offset 1
+from the right. Chrome 159 enters at 1 and 2. Firefox 151 enters
+at 2 from the left and moves into the Latin text from the right.
+
+Blink can use the line in SelectionModifier::ModifyMovingRight()
+and ModifyMovingLeft(). WebKit moves a VisiblePosition in the two
+FrameSelection methods modifyMovingRight() and modifyMovingLeft().
+Gecko uses the frame at the focus in nsFrameSelection::MoveCaret().
