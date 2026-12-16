@@ -1,0 +1,10 @@
+Ladybird rejects calls to tabs.query without a query object or with an
+unknown property before dispatch.
+
+Firefox’s Schemas checks the required queryInfo object in tabs.json and
+ObjectType rejects unknown properties. Chromium’s APISignature and
+ArgumentSpec check the object against the tabs schema. WebKit’s
+WebExtensionAPITabs accepts an optional dictionary. Ladybird recognizes
+the filter names from both extension APIs.
+
+The comparison is based on reading the engine sources only.
