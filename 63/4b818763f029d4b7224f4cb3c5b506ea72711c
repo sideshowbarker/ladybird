@@ -33,4 +33,15 @@ the host’s last committed URL in ExtensionSidePanelCoordinator::
 NavigateIfNecessary(). The Hub denies a sidebar’s fullscreen request,
 as the UI does for an extension window.
 
+Ladybird sends each panel the position and size of its window, including
+hidden panels, just as it does for tabs. Chromium sends the top-level
+bounds in RenderWidgetHostImpl::SendScreenRects() and waits for a hidden
+widget to become visible before sending an update.
+
+A click on the resize handle leaves the preferred width alone. A drag
+saves the width only if the panel ends up wider or narrower. In
+Chromium, ResizeArea::OnMouseReleased() reports a resize only after a
+drag, and SidePanel::OnResize() checks for a change in width before it
+updates the saved preference.
+
 These comparisons come from reading the engines’ sources only.
