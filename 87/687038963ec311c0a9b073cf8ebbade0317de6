@@ -26,3 +26,12 @@ still reported the parent input as active. Ladybird designates the
 iframe in the parent, as Firefox does, so the focus chain still
 leads to the keyboard target. All three let the parent input’s
 focus handler send focus back into the frame.
+
+When the departing document's blur handler focuses one of its own
+iframes, Ladybird makes the iframe that document's focused area, and
+the iframe's document doesn't get focus, whichever process hosts it.
+Chrome 159.0.8154.59 and WebKit 26.5 end the same way: The destination
+keeps focus, and the iframe document's hasFocus() is false. For a
+same-origin iframe, both fire focus and then blur at its window on
+the way; for a cross-site one, Chrome fires neither, and WebKit fires
+just the focus. Firefox 151.0 moves focus into the iframe.
