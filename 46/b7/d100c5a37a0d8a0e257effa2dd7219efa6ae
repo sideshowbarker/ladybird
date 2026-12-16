@@ -1,0 +1,17 @@
+Ladybird gives an extension’s “no-cors” fetch() a basic response at a
+permitted host. A redirect outside the grants makes the response opaque.
+Only fetch() gets the grant here, including for cookies. Subresource
+loads keep their usual behavior.
+
+Chromium’s CalculateResponseTainting() checks the origin access list and
+the redirect taint. Gecko’s CheckChannel() raises the tainting to opaque
+when NS_HasBeenCrossOrigin() finds a URL outside the principal’s grants.
+
+Chrome for Testing 156.0.8078.4 and Firefox 162.0.1 both returned a
+readable response directly and an opaque one after a redirect to an
+unpermitted host. Both gave MV3 content scripts opaque responses.
+
+In WebKit, a match in Page::shouldDisableCorsForRequestTo() makes
+DocumentThreadableLoader clear its m_responsesCanBeOpaque flag. So
+responseReceived() may make even the redirected response basic. That’s
+from reading the source only.
