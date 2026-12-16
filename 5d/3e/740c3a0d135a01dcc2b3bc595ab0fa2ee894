@@ -27,3 +27,9 @@ With an auto-height wrapper stretched into the row, with or without
 a percentage minimum, Ladybird and Firefox still give the grid zero
 width. Chrome uses the stretched height. WebKit gives the wrapper
 that width but leaves the grid at zero.
+
+With a 100px flex basis and a child whose height is 100% and whose
+aspect ratio is 1, Ladybird, Chrome 159, Firefox 151 and WebKit 26.5
+give the column zero width. That holds with or without flex growth,
+with a 50px sibling and with wrapping. Specifying a 100px height on
+the item instead gives the column a width of 100px.
