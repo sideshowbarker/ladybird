@@ -1,0 +1,27 @@
+Ladybird gives both namespaces the redirect URL for the extension
+ID and accepts its loopback alternative. The Hub checks the prefix
+before sending the result to the document that started the flow.
+
+Gecko’s child/ext-identity.js sets the pathname in getRedirectURL()
+and checks redirect_uri in launchWebAuthFlow(). Its parent script
+tries checkRedirected() even for interactive calls. Ladybird opens
+a visible tab right away for those, so the user can see the address.
+Both allow concurrent flows. Silent requests follow HTTP redirects
+without running any script from the response.
+
+Extensions can compare the errors. So, Ladybird uses the wording
+from Schemas.sys.mjs for argument errors and from ext-identity.js
+for “details.url is invalid”, “redirect_uri is invalid”, “redirect_uri
+not allowed”, “Invalid request”, “Requires user interaction” and
+“User cancelled or denied access.”
+
+Chromium’s identity_custom_bindings.js uses the extension ID as a
+subdomain of chromiumapp.org. IdentityLaunchWebAuthFlowFunction::
+ShouldInterceptRedirect() checks the origin or a configured path.
+WebAuthFlow::AfterUrlLoaded() can show a popup, and IdentityAPI::
+StartTrackingWebAuthFlow() limits interactive calls to one per
+extension. Ladybird follows the extension format that uses a hash
+of the ID, even for calls through chrome.identity.
+
+WebKit’s WebExtensionAPINamespace exposes neither function. These
+comparisons come only from reading the engines’ sources.
