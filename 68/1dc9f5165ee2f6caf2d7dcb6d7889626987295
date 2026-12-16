@@ -1,10 +1,19 @@
-Ladybird rejects calls to tabs.query without a query object or with an
-unknown property before dispatch.
+Ladybird checks the keys of tabs.query against the list the Hub
+supplies. It uses the window type and the default cookie store,
+and matches the fixed values of the properties shared by all tabs.
+It rejects openerTabId since the Hub keeps no record of openers.
 
-Firefox’s Schemas checks the required queryInfo object in tabs.json and
-ObjectType rejects unknown properties. Chromium’s APISignature and
-ArgumentSpec check the object against the tabs schema. WebKit’s
-WebExtensionAPITabs accepts an optional dictionary. Ladybird recognizes
-the filter names from both extension APIs.
+Firefox compares the properties in TabBase.matches and the window
+type in WindowBase.matches. Tab.openerTabId uses the native opener.
+TabBase.matches omits attention despite the schema. Ladybird checks
+it against the false value it reports. Chromium checks frozen in
+TabsQueryFunction::MatchesTab. Both engines use -1 for tabs in no
+group or split view. WebKit checks a smaller set of properties in
+WebExtensionAPITabs::parseTabQueryOptions.
+
+Ladybird uses the exact error messages from Firefox’s CallEntry and
+ObjectType for a missing query or unexpected keys, since scripts
+can compare them. The Hub keeps its own value errors, which reach
+the caller as a rejected promise.
 
 The comparison is based on reading the engine sources only.
