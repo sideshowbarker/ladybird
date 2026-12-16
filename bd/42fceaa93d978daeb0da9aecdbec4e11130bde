@@ -12,4 +12,10 @@ parent’s title in WebExtensionSidebar::title(). Chromium gets the
 title and icon from SidePanelHeaderController::GetTitleText() and
 GetIconImage() for the selected entry.
 
+Ladybird uses an extension icon for the panel when the extension
+has no sidebar action icon. Chromium’s ExtensionSidePanelCoordinator
+loads the extension’s icons in LoadExtensionIcon(). WebKit looks up
+sidebar overrides in WebExtensionSidebar::icon() before falling back
+to the extension’s action icon.
+
 These comparisons come from reading the engines’ sources only.
