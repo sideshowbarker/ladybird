@@ -31,3 +31,32 @@ in modifyExtendingLeft() and modifyExtendingRight().
 Firefox 151 took another step from the focus and extended visually
 inside a run. Gecko calls nsFrameSelection::MoveCaret() only after
 Selection::Modify() collapses a range for a move.
+
+Ladybird resolves element boundaries to text before checking the
+visual direction of a character step. In an LTR paragraph in an RTL
+editor, Left from (p, 0) stays there and Right goes to offset 1 in
+the text. Chrome 159, Firefox 151 and WebKit 26.5 agreed at both
+ends of the paragraph, in nested inlines and with RTL text in an
+RTL paragraph in an LTR editor.
+
+For a Hebrew run between Latin words, Ladybird and WebKit 26.5
+enter the three-letter run at offset 2 from the left and offset 1
+from the right. Chrome 159 enters at 1 and 2. Firefox 151 enters
+at 2 from the left and moves into the Latin text from the right.
+
+Blink can use the line in SelectionModifier::ModifyMovingRight()
+and ModifyMovingLeft(). WebKit moves a VisiblePosition in the two
+FrameSelection methods modifyMovingRight() and modifyMovingLeft().
+Gecko uses the frame at the focus in nsFrameSelection::MoveCaret().
+
+Ladybird paints the caret beside the following Latin letter when
+Right leaves a Hebrew run in an LTR paragraph. From offset 2 in
+xאבגy, Right and Selection.modify() both reach offset 4, beside y.
+WebKit 26.5 puts the collapsed range there. Chrome 159 stops at 3
+and Firefox 151 stops at 1.
+
+WebKit passes the selection affinity to VisiblePosition::right()
+in FrameSelection::modifyMovingRight(). Blink can use the focus
+line in SelectionModifier::ModifyMovingRight(). Gecko passes the
+caret hint and bidi level to PeekOffsetForCaretMove() from its
+nsFrameSelection::MoveCaret() implementation.
