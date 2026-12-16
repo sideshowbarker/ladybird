@@ -1,0 +1,12 @@
+Ladybird gives webRequest listeners the peer IP when available and
+the HTTP version, status code and reason phrase. A disk cache hit
+has no peer, and uses HTTP/1.1 when the version is unknown.
+
+Gecko gets both fields from ChannelWrapper::GetRemoteAddress() and
+GetStatusLine(). Ladybird follows Gecko in giving the address even
+to onHeadersReceived. Chromium invokes WebRequestEventDetails::
+SetResponseHeaders() there, but adds SetResponseSource() for the
+later events. WebKit’s headersReceivedDetails() gives the status
+text and the cache flag without the address.
+
+The comparison comes from reading the engine sources only.
