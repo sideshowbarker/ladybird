@@ -9,8 +9,10 @@ In a mouse press over a frame, Chrome 159.0.8154.59 followed the
 link and left it active for both origins. The span stayed active
 inside the frame. Firefox 151.0 followed the link too, but left
 the frame active when its window blur handler refocused the span.
-WebKit 26.5 followed the link without focusing it and only gave
-the span initial focus in the same-origin case.
+WebKit 26.5 needed a click to focus the cross-origin span first.
+It followed the link without focusing it. With a timer, all three
+let the frame reclaim focus before or after the click. Only Chrome
+and Ladybird missed the link in that case.
 
 Blink’s FocusController::SetFocusedElement clears the old document
 before SetFocusedFrame switches frames. WebKit’s FocusController::
@@ -20,7 +22,7 @@ calls Blur before Focus when switching browsing contexts.
 
 With inputs on both sides, all three sent the next key into the
 frame when the parent refocused itself on blur. Chrome and WebKit
-still reported the parent input as active. Ladybird designates
-the iframe in the parent, as Firefox does, so the focus chain still
+still reported the parent input as active. Ladybird designates the
+iframe in the parent, as Firefox does, so the focus chain still
 leads to the keyboard target. All three let the parent input’s
 focus handler send focus back into the frame.
