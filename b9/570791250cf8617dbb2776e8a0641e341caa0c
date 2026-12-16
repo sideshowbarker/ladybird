@@ -1,0 +1,21 @@
+Ladybird gives a toolbar popup one correction after it takes the
+size of its content. The document can still grow and shrink after
+load. A body at 50vh in a 400px viewport asks for 200px, and then
+100px. The layout at 100px no longer starts another resize.
+
+Blink also limits the measurements in FrameViewAutoSizeInfo::
+AutoSizeIfNeeded(). It uses the scroll size of the document element
+and resets the width for a fresh measurement. LocalFrameView::
+UpdateStyleAndLayout() reports the result after layout. Ladybird
+applies each size through the Hub, so the page can see both sizes.
+
+Gecko uses the preferred inline size and an unconstrained reflow
+in nsDocumentViewer::GetContentSize() and PresShell::ResizeReflow().
+The listener in ext-browser-content.js measures again on mutations
+and changes to the scroll area. WebKit starts from a small viewport
+and measures twice in LocalFrameView::performSizeToContentAutoSize().
+
+Ladybird keeps its max-content width and measures overflow at the
+width the popup actually gets. Its limit on repeated measurements
+follows Blink, since it also starts with the current height. These
+comparisons come only from reading the sources of the three engines.
