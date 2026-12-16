@@ -39,3 +39,21 @@ passes the script and the locale the element uses to FontDescription::
 platformResolveGenericFamily() in FontDescriptionCocoa.cpp. The
 genericFamily() lookup in SystemFontDatabaseCoreText.cpp queries
 Core Text for the family by locale. CSS Fonts allows this choice.
+
+Ladybird looks up @font-feature-values by the system family it picks
+for the language, just as it does for a named font. So, when those
+rules change, it invalidates the generic’s cascade and the styles
+that use it, even if they never name the system family.
+
+In Gecko, gfxHarfBuzzShaper passes the font entry’s FamilyName() to
+gfxFontShaper::MergeFontFeatures(), which looks up the alternates
+by that name. When the rules change, nsPresContext rebuilds the
+lookup in FlushFontFeatureValues().
+
+In Blink, CSSFontSelector::GetFontData() looks up alternates before
+it maps a generic through the settings. WebKit’s CSSFontSelector::
+fontRangesForFamily() calls lookupFontFeatureValues() before it
+resolves the generic, too. These comparisons are from source. In
+Chrome 159.0.8154.59, Firefox 151.0 and Playwright WebKit 26.5, the
+text had the same width with “ss01” on and off, so measuring it
+couldn’t tell if the mapping was in effect.
