@@ -1,6 +1,16 @@
-Ladybird uses the query from adblock-rust’s rewritten URL once per
+Ladybird uses the query from adblock-rust’s rewritten URL for each
 HTTP hop. A rule that removes gclid leaves the other parameters and
-the fragment in place. A blocked request keeps its original URL.
+the fragment in place. A block on the original URL takes precedence.
+
+When WebDriver BiDi changes the URL or method, Ladybird rewrites
+the query before reporting the change. It checks the resulting URL
+and method for a block before consulting the HTTP memory cache.
+A generated CORS preflight uses the target request’s URL and gets
+its own blocking decision for OPTIONS. In Gecko, StartCORSPreflight()
+opens an OPTIONS channel that HttpObserverManager.observe() sees.
+Chromium’s RestartInternal() exposes preflights when a matching
+listener requests extraHeaders. In uBlock Origin, the listener for
+onSendHeaders requests it, and onBeforeRequest filters the request.
 
 From source, Chromium’s GetModifiedQuery() skips the named keys in
 GetTransformedURL() for Blink requests. Gecko’s applyQueryTransform()
