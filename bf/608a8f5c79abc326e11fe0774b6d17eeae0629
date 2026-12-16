@@ -1,0 +1,15 @@
+Ladybird maps SVG content through each viewport before clipping it
+and including it in the bounds of a no-clip mask or an SVG filter.
+The transform includes the viewport’s position even without a viewBox.
+Absolutely positioned descendants use the containing block’s own
+coordinate space and skip its viewport transform.
+
+Blink’s LayoutSVGRoot::ComputeContentsVisualOverflow() maps the SVG
+bounds into the border box. Gecko’s SVGOuterSVGFrame::Reflow() adds
+the child’s ink overflow at its offset. In WebKit, RenderSVGRoot::
+layout() includes visual overflow when the viewport doesn’t clip it.
+
+Firefox 151.0 matches the reference for all six cases. Chrome 159.0
+and WebKit 26.5 clip all five rows with visible overflow. Ladybird
+follows CSS Masking here. With “mask-clip: no-clip”, the mask must
+cover the painted content outside the inline box, too.
