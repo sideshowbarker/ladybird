@@ -36,3 +36,15 @@ Gecko sets the redirect limit to zero for the main script, but
 Gecko allows some extension redirects for imported scripts. Ladybird
 also blocks those replacements when checking for an update, so
 an update can’t install a built-in script under the site’s URL.
+
+Ladybird sets “Cross-Origin-Resource-Policy: cross-origin” on local
+replacements so pages with require-corp can load the empty script. From
+source, uBlock Origin’s RedirectEntry.toURL() picks the web-accessible
+noop.js for a classic script matching a redirect=noopjs rule. Chromium
+sets the same header in BuildHttpHeaders() for resources marked as
+web-accessible by GetSecurityPolicyForURL(). In Firefox, the redirect
+goes to a moz-extension URL. ExtensionProtocolHandler loads the file
+from disk or a JAR, so the HTTP channel’s CORP check for responses in
+HttpBaseChannel::ProcessCrossOriginResourcePolicyHeader() doesn’t run.
+WebKit’s shouldCrossOriginResourcePolicyCancelLoad() allows a response
+with this header under require-corp.
