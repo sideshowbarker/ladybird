@@ -2,11 +2,23 @@ Ladybird gives webRequest listeners the peer IP when available and
 the HTTP version, status code and reason phrase. A disk cache hit
 has no peer, and uses HTTP/1.1 when the version is unknown.
 
+On an error, Ladybird gives onErrorOccurred the connected peer’s
+address even if the server hasn’t sent headers yet. It omits the
+address if there’s no peer, and never includes the HTTP status.
+
 Gecko gets both fields from ChannelWrapper::GetRemoteAddress() and
 GetStatusLine(). Ladybird follows Gecko in giving the address even
-to onHeadersReceived. Chromium invokes WebRequestEventDetails::
-SetResponseHeaders() there, but adds SetResponseSource() for the
-later events. WebKit’s headersReceivedDetails() gives the status
-text and the cache flag without the address.
+to onHeadersReceived. In WebRequest.sys.mjs, getRequestData() reads
+the address for errors too. STATUS_TYPES excludes onErrorOccurred.
+
+Chromium invokes WebRequestEventDetails::SetResponseHeaders() for
+onHeadersReceived. WebRequestEventRouter::OnErrorOccurred() calls
+SetResponseSource() for a started request, so the event includes
+the IP only if WebRequestInfo already has it. A listener can cancel
+the request before Chromium records the address.
+
+WebKit’s headersReceivedDetails() gives the status text and the
+cache flag without the address. On error, WebExtensionContextProxy::
+resourceLoadDidCompleteWithError() omits both the IP and the status.
 
 The comparison comes from reading the engine sources only.
