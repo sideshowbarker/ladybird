@@ -1,0 +1,13 @@
+Ladybird keeps the instance of a <use> when a later element with
+the same ID is removed. Removing the referenced element clears the
+instance and schedules a rebuild if the ID still resolves. In both
+the document and an author’s shadow tree, Chrome 159.0.8154.59,
+Firefox 151.0 and WebKit 26.5 kept the width at 10 when the second
+rect or an unrelated element was removed. Removing the first rect
+changed the width to 30 in all three.
+
+Blink observes the ID in SVGUseElement::ResolveTargetElement() and
+invalidates the shadow tree in InvalidateTargetReference(). Gecko’s
+ElementTracker::ElementChanged() calls TriggerReclone(). WebKit’s
+SVGUseElement::updateUserAgentShadowTree() calls findTarget() to
+resolve the reference in the original element’s tree scope.
