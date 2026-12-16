@@ -235,4 +235,22 @@ the selected tab can’t redirect the request. Chromium passes the
 chosen window to OpenGlobalExtensionSidePanel(), and Gecko calls
 SidebarController.show() on the window chosen by sidebarAction.open().
 
+Ladybird lets close and toggle cancel a sidebar while the UI is placing
+it. A late reply can’t reopen it or send either event. In Gecko,
+SidebarController._show() unhides the sidebar and sets its command
+before the page loads. So sidebarAction.close() and toggle() can hide it
+right away. Chromium’s SidePanelCoordinator::Toggle() can cancel an
+entry loading in a visible panel.
+
+When the selected tab has no registered panel after permission removal,
+Ladybird hides the other tab’s panel and keeps its document. Chromium’s
+MaybeShowEntryOnTabStripModelChanged() caches the view and closes the
+panel if GetNewActiveKeyOnTabChanged() finds no matching entry in either
+the tab or the window registry.
+
+Ladybird enables a tab’s panel if its first sidePanel.setOptions() call
+omits enabled, even with the global panel disabled. Chromium’s
+SidePanelService::SetOptions() applies the default on insertion.
+GetOptions() returns the tab record as a unit.
+
 These comparisons come from reading the engines’ sources only.
