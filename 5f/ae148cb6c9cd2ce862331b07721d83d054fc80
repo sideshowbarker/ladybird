@@ -28,13 +28,11 @@ registration. A silent call uses the browser’s own request, like
 the system XHR in checkRedirected(). It has no tab or controlling
 worker, and ChannelWrapper::CanModify() excludes its principal.
 
-Ladybird suppresses webRequest events for the response redirecting
-a sign-in tab to a callback, even if the tab has already closed.
-Otherwise a second extension with access to the provider can see
-the result in Location or redirectUrl before the browser stops the
-navigation. Gecko’s WebRequest.sys.mjs exposes response headers and
-onChannelReplaced() reports the destination of a redirect. The API
-here reserves that result for the caller.
+A listener with access to the provider can read both Location and
+redirectUrl on the response that ends an interactive flow. Ladybird
+stops the callback navigation before fetching it. Only the caller
+gets the API result. Gecko’s WebRequest.sys.mjs exposes the headers
+and reports the redirect target in onChannelReplaced().
 
 Extensions can compare the errors. So, Ladybird uses the wording
 from Schemas.sys.mjs for argument errors and from ext-identity.js
