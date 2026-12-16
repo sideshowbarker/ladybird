@@ -1,7 +1,5 @@
-Ladybird runs the two models as unpacked Manifest V2 extensions.
-The first answers requests with a Promise while its filters load.
-The second calls tabs.executeScript() with a callback through the
-chrome namespace and reads runtime.lastError in that callback.
+Ladybird runs the model as an unpacked Manifest V2 extension, which
+answers requests with a Promise while its filters load.
 
 Gecko waits for each Promise in HttpObserverManager.applyChanges().
 Chromium handles the answers in WebRequestEventImpl.addListener().
