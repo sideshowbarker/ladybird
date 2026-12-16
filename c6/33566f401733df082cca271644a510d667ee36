@@ -1,0 +1,34 @@
+Ladybird gives an extension’s “no-cors” fetch() a basic response at a
+permitted host. A redirect outside the grants makes the response opaque.
+Only fetch() gets the grant here, including for cookies. Subresource
+loads keep their usual behavior.
+
+Ladybird checks Cross-Origin-Resource-Policy on each cross-origin
+“no-cors” network response, including redirects, even when the host
+grant makes the response basic.
+
+Chromium’s CalculateResponseTainting() checks the origin access list and
+the redirect taint. Gecko’s CheckChannel() raises the tainting to opaque
+when NS_HasBeenCrossOrigin() finds a URL outside the principal’s grants.
+
+In Chromium, CrossOriginResourcePolicy::IsBlocked() checks the mode
+of the request. In Gecko, the same check runs in HttpBaseChannel::
+ProcessCrossOriginResourcePolicyHeader(). Both apply the policy to
+redirects before following them, regardless of response tainting.
+
+Chrome for Testing 156.0.8078.4 and Firefox 162.0.1 both returned a
+readable response directly and an opaque one after a redirect to an
+unpermitted host. Both gave MV3 content scripts opaque responses.
+
+With Cross-Origin-Resource-Policy set to “same-origin”, both browsers
+rejected the background’s “no-cors” fetch() with a TypeError. Both let
+it read the body in “same-origin” and “cors” modes.
+
+In WebKit, a match in Page::shouldDisableCorsForRequestTo() makes
+DocumentThreadableLoader clear its m_responsesCanBeOpaque flag. So
+responseReceived() may make even the redirected response basic. That’s
+from reading the source only.
+
+WebKit’s NetworkLoadChecker::validateResponse() skips the policy check
+when SecurityOrigin::canRequest() treats the URL as same-origin. That
+comparison is from source only.
