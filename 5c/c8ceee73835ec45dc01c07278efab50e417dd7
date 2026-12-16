@@ -1,0 +1,12 @@
+Ladybird adds SVG lengths with different units as a calculation.
+The target’s computed style resolves any relative lengths. With a
+20px font, animating width from 1em by 10px gives 25px halfway
+through and 30px at the end, as in Chrome 159, Firefox 151 and
+WebKit 26.5. All three also agree on the widths with the units
+reversed, with rem or percentages, and with two absolute lengths.
+
+Blink’s SVGLength::Add() and WebKit’s SVGAnimationLengthFunction::
+addFromAndToValues() resolve both lengths against the target before
+adding them. Gecko’s SVGLengthAndInfo::Add() converts the lengths
+to pixels using the target’s SVGElementMetrics, and expresses the
+sum in the units of the offset.
