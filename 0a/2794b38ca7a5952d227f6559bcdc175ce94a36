@@ -1,0 +1,13 @@
+Ladybird positions the SVG mask on the inline box that paints the
+background. With the 12px mask aligned to the right of a 16px box,
+the first 4px of padding and the center of the icon stay clear.
+
+Blink passes the inline fragment to InlineBoxFragmentPainter::
+PaintMask(), which paints the mask layers with PaintFillLayers().
+In Gecko, nsCSSRendering::PaintStyleImageLayerWithSC() runs from
+PaintMaskSurface() and gets the positioning area from its call to
+BoxDecorationRectForBackground(). In WebKit, InlineBoxPainter::
+paintMask() passes the mask layers to paintFillLayers().
+
+Chrome 159.0.8154.59 and Firefox 151.0 match the reference pixel
+for pixel. WebKit 26.5 paints a different shape for the inline icon.
