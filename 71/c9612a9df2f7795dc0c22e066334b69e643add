@@ -181,4 +181,26 @@ in ext-sidebarAction.js. WebKit uses the active tab of frontmostWindow()
 in WebExtensionContext::getTabFromIdentifiers() for sidebarToggle().
 Chromium needs a tab or window in SidePanelOpenFunction::RunFunction().
 
+Ladybird lets a Manifest V3 extension request sidePanel at runtime.
+Giving it up hides the sidePanel menu entry but leaves any open panel
+and its options in place. A new grant restores access to the same
+options, including a path set in place of the manifest default.
+
+Chromium allows the grant in APIPermissionInfo::supports_optional().
+SidePanelService::GetOptions() uses the manifest as a fallback, and
+RemoveExtensionOptions() runs on unload or uninstall. Neither the
+service nor ExtensionSidePanelManager removes an entry on permission
+changes. ExtensionContextMenuModel::AddSidePanelEntryIfPresent()
+checks the permission each time. Ladybird lets a grant take effect
+in an open window too. Chromium’s manager checks the permission in
+MaybeCreateExtensionSidePanelCoordinator() at setup or extension load.
+
+Ladybird keeps chrome.sidePanel in a page that had it. A call after
+removal throws Chromium’s error because scripts can read it. Chromium’s
+NativeExtensionBindingsSystem::UpdateBindingsForContext() adds APIs
+and BindingAccessChecker::HasAccessOrThrowError() checks each call.
+Gecko’s sidebarAction.onManifestEntry() sets up the sidebar without
+observing permission changes. WebKit’s WebExtension::hasSidePanel()
+checks the permission requested in the manifest.
+
 These comparisons come from reading the engines’ sources only.
