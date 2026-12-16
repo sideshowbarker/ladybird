@@ -1,11 +1,14 @@
-Ladybird treats an empty extension ID as the sender’s own ID. It checks
-message options after choosing the overload.
+Ladybird treats an empty extension ID as the sender’s own ID. In
+both forms of sendMessage that take options, includeTlsChannelId
+can be a boolean, null or undefined. The last two omit the option.
 
-Firefox’s sendRuntimeMessage and Chromium’s GetTargetExtensionId both
-default an empty ID to the sender. Ladybird follows Firefox and its
-parseBonkersArgs preference for an empty options object and accepts a
-boolean includeTlsChannelId as Chromium’s runtime schema does. Firefox
-no longer accepts that option. WebKit also takes an optional ID in
+Firefox’s sendRuntimeMessage and Chromium’s GetTargetExtensionId
+both default an empty ID to the sender. Firefox’s parseBonkersArgs
+allows only empty options objects. Ladybird keeps its preference
+for options in ambiguous calls, and accepts the field Chromium
+defines. Chromium’s MassageSendMessageArguments prefers an ID when
+the first of two arguments is a string. Its ArgumentSpec skips null
+and undefined for optional fields. WebKit ignores the options in
 WebExtensionAPIRuntime::sendMessage.
 
 The comparison is based on reading the engine sources only.
