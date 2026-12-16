@@ -203,4 +203,36 @@ Gecko’s sidebarAction.onManifestEntry() sets up the sidebar without
 observing permission changes. WebKit’s WebExtension::hasSidePanel()
 checks the permission requested in the manifest.
 
+Ladybird requires user input for sidePanel.open(), but an extension
+can close its panel without input. Chromium checks user_gesture()
+only in SidePanelOpenFunction::RunFunction(). Gecko requires input
+for all three sidebarAction calls in the sidebar_action.json schema.
+
+Ladybird doesn’t grant activeTab on a toolbar click that toggles a
+panel. Chromium’s ExtensionActionRunner::RunAction() returns before
+GrantTabPermissions() for that action.
+
+Ladybird keeps an open global panel visible on a disabled tab, even
+when that tab’s ID opened it. Chromium’s OnPanelOptionsChanged()
+updates only the matching registry. GetNewActiveKeyOnTabChanged()
+can still select the global entry when the user switches tabs.
+
+After permission removal, Ladybird can open a panel only where it
+was registered or a sidebar action authorizes it. Chromium creates
+a coordinator for each window and tab with permission at setup or
+extension load. ExtensionSidePanelManager keeps those coordinators
+across permission changes. SidePanelCoordinator::Toggle() needs an
+entry in the window or tab. An inactive tab keeps its active entry
+until selection, when MaybeShowEntryOnTabStripModelChanged() shows it.
+
+Ladybird reports a panel open once the UI accepts it. Rejecting the
+view sends neither event. Chromium’s ExtensionSidePanelCoordinator
+also waits for the first load in OnOpened(). Its OnClosed() checks
+that it sent the opening event.
+
+Ladybird sends the Hub’s window key with a sidebar request, so moving
+the selected tab can’t redirect the request. Chromium passes the
+chosen window to OpenGlobalExtensionSidePanel(), and Gecko calls
+SidebarController.show() on the window chosen by sidebarAction.open().
+
 These comparisons come from reading the engines’ sources only.
