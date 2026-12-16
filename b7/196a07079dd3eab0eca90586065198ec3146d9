@@ -1,0 +1,19 @@
+Ladybird asks for consent to data collection at install and update,
+and at run time for optional categories. The user has to opt in to
+technicalAndInteraction at run time. Gecko offers a separate opt-out
+at install in ExtensionsUI. Ladybird has no such checkbox and never
+treats a declaration of prior consent as the user agreeing.
+
+Gecko reads categories in ExtensionData.getDataCollectionPermissions()
+and keeps grants with ExtensionPermissions.add(). Ladybird matches
+the script-visible errors for an invalid category in Schemas.sys.mjs,
+a missing gesture in ExtensionChild, and undeclared categories and
+incompatible requests in ext-permissions.js. Extensions can compare
+the messages. Ladybird uses its own wording in the prompts.
+
+Chromium rejects the data_collection key as an unexpected property
+in ArgumentSpec::ParseArgumentToObject(). WebKit ignores the key
+in WebExtensionAPIPermissions::parseDetailsDictionary(). Ladybird
+follows Gecko because only Gecko provides this consent API.
+
+The engine comparison comes from reading their sources only.
