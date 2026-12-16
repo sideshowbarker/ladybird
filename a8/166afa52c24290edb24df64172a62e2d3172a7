@@ -1,0 +1,20 @@
+Ladybird uses the query from adblock-rust’s rewritten URL once per
+HTTP hop. A rule that removes gclid leaves the other parameters and
+the fragment in place. A blocked request keeps its original URL.
+
+From source, Chromium’s GetModifiedQuery() skips the named keys in
+GetTransformedURL() for Blink requests. Gecko’s applyQueryTransform()
+in ExtensionDNR.sys.mjs filters the query before a channel redirect.
+WebKit’s QueryTransform::applyToURL() updates the URL that its
+RedirectAction::applyToRequest() assigns to the request.
+
+Unlike uBlock Origin’s filterQuery(), adblock-rust only removes
+literal keys with nonempty values and rejects exception filters
+for this modifier. Its default types are documents, subdocuments
+and XMLHttpRequest, including fetch().
+
+Ladybird checks the resulting URL before consulting the HTTP memory
+cache. A block on the stripped URL wins even when a previous request
+cached a fresh response. In uBlock Origin, redirectNonBlockedRequest()
+calls filterQuery() and the browser follows the resulting redirect.
+Ladybird checks the target directly so it needs no second fetch.
