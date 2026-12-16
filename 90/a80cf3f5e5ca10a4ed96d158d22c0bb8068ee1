@@ -11,6 +11,16 @@ Gecko’s sidebarAction.getContextData() inherits individual values.
 WebKit’s getSidebarWithIdentifiers() looks up the sidebar by tab,
 window, or default, and sidebarPath() can use a parent’s path.
 
+Ladybird keeps a tab’s sidebar title, icon, and panel across navigation
+and reloads. Only the toolbar action resets on a change of document.
+Gecko’s sidebarAction.build() listens for tab selection, and leaves
+the values in TabContext. PanelActionBase.handleLocationChange()
+clears the toolbar action’s values. WebKit keeps the title and path
+in WebExtensionContext::m_sidebarTabMap. The sidebarAction API in
+WebKit leaves WebExtensionAPISidebarAction::setIcon() unimplemented.
+Chromium stores a tab’s options in SidePanelService::SetOptions()
+and looks them up by extension and tab ID in GetOptions().
+
 Ladybird keeps a tab’s path across changes to its enabled state. A tab
 with only an enabled flag has no path: Chromium’s SidePanelService
 rejects OpenSidePanelForTab() and CloseSidePanelForTab() for that tab,
