@@ -7,14 +7,10 @@ protocol version nor the original server address.
 
 Ladybird follows Chromium in reporting the merged response once.
 Gecko also gives onHeadersReceived the 304 before the merge. For
-the merged response, Ladybird gives onHeadersReceived the address
+the merged response, Ladybird gives all three events the address
 of the peer that answered the conditional request, as Gecko does.
-Chromium defines neither ip nor fromCache on that event.
-
-For onResponseStarted and onCompleted, Ladybird follows Chromium
-in using the original response as the source of the address. Gecko
-reports the peer that answered the conditional request. Ladybird
-omits ip because the original address is unknown.
+Chromium defines no ip on onHeadersReceived, and gives the other
+two events the stored address of the server that sent the response.
 
 On an error, Ladybird gives onErrorOccurred the connected peer’s
 address even if the server hasn’t sent headers yet. It omits the
