@@ -1,0 +1,33 @@
+Ladybird uses the world that created the mouse event to decide if
+a Ctrl-click (Command-click on macOS) selects the new tab. With
+transient activation in the link’s document, a click created in an
+isolated world opens a background tab unless Shift is down. A click
+created in the page’s world selects the tab. MouseEventData keeps
+one flag for the life of the event, even across initMouseEvent().
+
+On macOS, Chrome for Testing 156.0.8078.4 and Firefox 162.0.1 both
+opened a background tab for a content script’s Command-click and a
+foreground tab with Shift. Chrome selected the tab for page script
+with or without Shift. Firefox selected it only with Shift. When
+the page dispatched a MouseEvent the content script created, both
+opened a background tab. When the content script dispatched one
+the page created, Chrome selected the tab and Firefox didn’t.
+
+With popup blocking enabled, Ladybird blocks both scripts without
+activation. Firefox opened nothing in those runs. Chrome opened a
+background tab for the content script and a foreground tab for the
+page script after activation expired.
+
+Blink’s NavigationPolicyFromEvent() keeps a background request when
+UIEventWithKeyState::NewTabModifierSetFromIsolatedWorld() is set.
+MouseEvent::Create() and initMouseEvent() both report modifiers
+from isolated worlds. In Firefox, ClickHandlerChild.handleClickEvent()
+checks activation. BrowserUtils chooses the tab in whereToOpenLink()
+and applies the background-tab preference in willLoadInBackground().
+WebKit’s modifiersForNavigationAction() keeps untrusted modifiers
+only if they match the click returned by consumeLastUserClickEvent().
+
+The function traces and the WebKit comparison are from source only.
+The browser runs covered the MouseEvent constructor. They didn’t
+cover PointerEvent, WheelEvent, DragEvent or initMouseEvent() on
+an event created with document.createEvent().
