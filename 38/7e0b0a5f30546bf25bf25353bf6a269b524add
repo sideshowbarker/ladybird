@@ -27,4 +27,10 @@ leaves the presentation to the delegate, in WebExtensionContext::
 openSidebar(). Chromium shows an icon and a title above the page too,
 from SidePanelHeaderController::GetIconImage() and GetTitleText().
 
+Ladybird retries a panel navigation after the user chooses Stay. It
+reuses the document once the requested URL loads. Chromium checks
+the host’s last committed URL in ExtensionSidePanelCoordinator::
+NavigateIfNecessary(). The Hub denies a sidebar’s fullscreen request,
+as the UI does for an extension window.
+
 These comparisons come from reading the engines’ sources only.
