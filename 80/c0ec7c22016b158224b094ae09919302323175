@@ -1,0 +1,21 @@
+Ladybird sizes an extension popup to its content and allows one
+correction after the viewport changes. A box at 50vh in a 400px
+viewport gets 200px and then 100px. Both resizes reach the page.
+
+In Chromium, ExtensionViewViews::Init() sets the popup bounds.
+Blink restricts FrameViewAutoSizeInfo::AutoSizeIfNeeded() to two
+measurements of the root scroll size. After load it resets the
+width to the minimum for a fresh measurement. LocalFrameView::
+UpdateStyleAndLayout() reports the result after the sizing loop.
+
+For a popup of variable width, the listener in ext-browser-content.js
+asks Gecko for the preferred size on DOM and scroll area changes.
+nsDocumentViewer::GetContentSize() takes the preferred inline size
+and calls PresShell::ResizeReflow() with a block size limit. It
+flushes style before trying an unconstrained block size.
+
+WebKit starts at 1px by 1px and measures twice in LocalFrameView::
+performSizeToContentAutoSize(). Ladybird follows the limit on the
+number of measurements, keeping its own preferred width and the
+current viewport as the basis for viewport units. The comparisons
+come only from reading the three engines’ sources.
