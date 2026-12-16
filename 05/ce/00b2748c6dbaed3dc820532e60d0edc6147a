@@ -1,0 +1,14 @@
+Ladybird ignores a “by” animation with a non-color keyword or a
+display value. An ordinary “to” animation can still hide the rect.
+
+With “by” set to “hidden”, visibility stayed visible at 1s and 3s
+in Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5. All three
+also kept the default line cap and display. With “to” instead,
+Chrome and WebKit showed the rect at 1s but hid it by 1.5s. Ladybird
+still showed it at 1.5s and hid it by 3s. Firefox hid it by 1s.
+
+Blink calls AnimatedPropertyTypeSupportsAddition() to check the
+type in SVGAnimateElement::CalculateAnimationMode(). WebKit rejects
+discrete animators in SVGAnimateElementBase::setFromAndByValues().
+Gecko drops the animation in SMILAnimationFunction::GetValues()
+when it can’t add the offset to the starting value.
