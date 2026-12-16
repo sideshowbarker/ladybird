@@ -1,0 +1,10 @@
+Ladybird lets an extension page change its path and query within
+its own origin. HTML would allow only a fragment change under step
+5 of the URL rewrite check. Gecko explicitly allows moz-extension
+in Document::CanRewriteURL(). Blink allows standard schemes in
+CanChangeToUrlForHistoryApi(), and ChromeContentClient registers
+chrome-extension as one in AddAdditionalSchemes(). WebKit checks
+the URL components and SecurityOrigin::canRequest() in History::
+stateObjectAdded(), allowing same-origin extension URLs.
+
+The engine comparison comes from reading their sources only.
