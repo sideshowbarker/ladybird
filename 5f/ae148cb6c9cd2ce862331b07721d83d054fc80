@@ -9,6 +9,33 @@ a visible tab right away for those, so the user can see the address.
 Both allow concurrent flows. Silent requests follow HTTP redirects
 without running any script from the response.
 
+Ladybird and Gecko accept the default port even when the caller
+spells it out. A different port fails the serialized prefix check
+for redirect_uri. A redirect to that port during sign-in counts as
+another navigation, so it can still lead to the expected URL.
+
+Background pages, popups and options pages can all start sign-in.
+Closing the caller leaves the sign-in tab open and drops the reply.
+Gecko’s parent/ext-identity.js opens its own window and extends the
+background lifetime. ExtensionParent.sys.mjs skips the reply in
+recvAPICall() when the calling page has gone away.
+
+Interactive tabs use ordinary webRequest and webNavigation events
+and let the site’s service worker handle navigations. Gecko checks
+the tab in ext-webNavigation.js and permissions in ChannelWrapper::
+Matches(). ServiceWorkerInterceptController checks for a matching
+registration. A silent call uses the browser’s own request, like
+the system XHR in checkRedirected(). It has no tab or controlling
+worker, and ChannelWrapper::CanModify() excludes its principal.
+
+Ladybird suppresses webRequest events for the response redirecting
+a sign-in tab to a callback, even if the tab has already closed.
+Otherwise a second extension with access to the provider can see
+the result in Location or redirectUrl before the browser stops the
+navigation. Gecko’s WebRequest.sys.mjs exposes response headers and
+onChannelReplaced() reports the destination of a redirect. The API
+here reserves that result for the caller.
+
 Extensions can compare the errors. So, Ladybird uses the wording
 from Schemas.sys.mjs for argument errors and from ext-identity.js
 for “details.url is invalid”, “redirect_uri is invalid”, “redirect_uri
@@ -22,6 +49,13 @@ WebAuthFlow::AfterUrlLoaded() can show a popup, and IdentityAPI::
 StartTrackingWebAuthFlow() limits interactive calls to one per
 extension. Ladybird follows the extension format that uses a hash
 of the ID, even for calls through chrome.identity.
+
+Chromium keeps the call alive in IdentityLaunchWebAuthFlowFunction
+and keeps a background worker alive for it. WebAuthFlow::Start()
+loads a WebContents even for a silent call. WebRequestPermissions::
+HideRequest() allows ordinary navigations, and the service worker
+interceptor can handle them. WebNavigationTabObserver belongs to
+a tab, which only the interactive popup gets.
 
 WebKit’s WebExtensionAPINamespace exposes neither function. These
 comparisons come only from reading the engines’ sources.
