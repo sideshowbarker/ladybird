@@ -14,6 +14,20 @@ spells it out. A different port fails the serialized prefix check
 for redirect_uri. A redirect to that port during sign-in counts as
 another navigation, so it can still lead to the expected URL.
 
+Ladybird refuses sign-in requests from private sessions. Both the
+silent request and the sign-in tab use the ordinary session. So,
+the Hub checks the calling process before it starts either flow.
+
+Chromium’s IdentityLaunchWebAuthFlowFunction::Run() rejects calls
+from an off-the-record profile. Extensions can compare the error
+message, so Ladybird returns the same text to the calling script.
+It reads “Identity API is disabled in incognito windows.”
+
+Gecko checks private access in WebExtensionPolicy::CanAccessWindow().
+The child and parent scripts for identity have no separate check.
+Neither checkRedirected() nor openOAuthWindow() takes the private
+state of the window that called launchWebAuthFlow().
+
 Background pages, popups and options pages can all start sign-in.
 Closing the caller leaves the sign-in tab open and drops the reply.
 Gecko’s parent/ext-identity.js opens its own window and extends the
