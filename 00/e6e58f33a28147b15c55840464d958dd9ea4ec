@@ -1,0 +1,11 @@
+Ladybird paints the caret beside the following Latin letter when
+Right leaves a Hebrew run in an LTR paragraph. From offset 2 in
+xאבגy, Right and Selection.modify() both reach offset 4, beside y.
+WebKit 26.5 puts the collapsed range there. Chrome 159 stops at 3
+and Firefox 151 stops at 1.
+
+WebKit passes the selection affinity to VisiblePosition::right()
+in FrameSelection::modifyMovingRight(). Blink can use the focus
+line in SelectionModifier::ModifyMovingRight(). Gecko passes the
+caret hint and bidi level to PeekOffsetForCaretMove() from its
+nsFrameSelection::MoveCaret() implementation.
