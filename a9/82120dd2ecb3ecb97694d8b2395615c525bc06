@@ -1,0 +1,10 @@
+Ladybird converts the CSS size of a headless popup to device pixels
+at the scale of its view. The Qt view also scales the size it gets
+from the Hub in WebContentView::update_viewport_size().
+
+Gecko uses AppUnitsPerDevPixel() to set the bounds in device pixels
+in nsDocumentViewer::GetContentSize(), and returns CSS dimensions.
+Blink scales the limits in WebFrameWidgetImpl::SetAutoResizeMode()
+before sizing the view. WebKit sets the constraints of its popup in
+points in WebExtensionActionCocoa.mm. The comparison comes only
+from reading the sources of the three engines.
