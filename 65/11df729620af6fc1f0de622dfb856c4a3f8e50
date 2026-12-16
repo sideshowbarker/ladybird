@@ -1,0 +1,8 @@
+Ladybird centers an inline table in block math in either direction.
+Blink’s MathRowLayoutAlgorithm::Layout() uses the offset given by
+InlineOffsetForDisplayMathCentering(). WebKit’s RenderMathMLMath
+calls centerChildren() in layoutBlock(). Gecko’s mathml.css sets
+text-align to -moz-center for display math.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all left 150px
+on each side of a 100px table in a 400px formula in both directions.
