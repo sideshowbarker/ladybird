@@ -1,0 +1,17 @@
+Ladybird adds each dash in a “by” animation to the corresponding
+base dash. Missing dashes count as zero, including the ones in the
+implicit starting value. With unequal explicit “from” and “by”
+lists, Ladybird switches between them halfway through.
+
+With two 2px dashes and four 8px offsets, Chrome 159.0.8154.59 and
+WebKit 26.5 gave “6px, 6px, 4px, 4px” at 1s and “10px, 10px, 8px,
+8px” at 3s. Both kept any extra base dashes, including the last two
+of three when given a single offset. Firefox 151.0 kept the base
+throughout, even for equal lengths.
+
+Blink pads the animated list in AdjustFromToListValues() and adds
+each length in SVGLengthList::CalculateAnimatedValue(). WebKit’s
+SVGAnimationLengthListFunction::animate() uses adjustAnimatedList()
+before applying each offset. Both switch unequal explicit lists
+discretely. Gecko rejects stroke-dasharray in AddOrAccumulate()
+in the SMILCSSValueType.cpp implementation.
