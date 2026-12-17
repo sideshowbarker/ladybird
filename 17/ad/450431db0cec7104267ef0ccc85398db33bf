@@ -1,0 +1,18 @@
+Ladybird sends the provider’s cookies on a silent sign-in request
+and same-site redirects. Once a redirect crosses sites, the rest
+of the chain gets neither Strict nor Lax cookies.
+
+Gecko’s checkRedirected() uses a system XMLHttpRequest. The system
+principal passes the initial check in IsSameSiteForeign(), but a
+redirect from another site makes the request foreign. The check
+in IsSafeTopLevelNav() excludes XMLHttpRequest, so Lax cookies
+don’t go with those requests either.
+
+Chromium’s WebAuthFlow::Start() loads a top-level document even
+for a silent request. StartAuthFlow() supplies the extension’s
+origin by default. Without host access, ComputeSameSiteContext()
+allows Lax for the GET but excludes Strict from the start. Ladybird
+follows Gecko’s silent check for the extension format it loads.
+
+WebKit’s WebExtensionAPINamespace exposes no identity API. These
+comparisons come only from reading the engines’ sources.
