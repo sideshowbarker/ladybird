@@ -1,0 +1,28 @@
+Ladybird grants activeTab before sending the command name and tab to
+the extension. An action shortcut invokes the button instead. The
+page can cancel a keydown, and repeated keydowns do nothing.
+
+No engine run checked the grant or the action routing. From source,
+Firefox grants access in PERSISTENT_EVENTS.onCommand and routes actions
+in ExtensionShortcuts.buildKey. Chromium grants access before calling
+DispatchCommandEvent, in ExtensionKeybindingRegistry::CommandExecuted.
+WebKit’s WebExtensionContext::performCommand calls performAction, or
+records a user gesture and fires the command. Ladybird follows that
+split, including the sidebar action that only Firefox handles.
+
+Ladybird lets the page cancel the keydown, as Firefox does. In a run of
+Firefox 162.0.1, the page saw the keydown of every shortcut, and a
+command fired only when the page left its keydown alone. In a run of
+Chrome 159.0.8154.110 with real key presses, each command fired even
+where the page would have canceled the key, and the page saw no keydown
+for either shortcut. From source, Firefox’s ExtensionShortcuts.buildKey
+creates an unreserved key, and GlobalKeyListener::WalkHandlers skips a
+default-prevented event. Chromium’s ExtensionKeybindingRegistryViews
+registers each accelerator at high priority, and its BrowserView::
+PreHandleKeyboardEvent then calls FocusManager::ProcessAccelerator
+before the page gets the key.
+
+On macOS, WebKit leaves the order to the host. From source, the app
+calls WKWebExtensionContext’s “performCommandForEvent:” at a point it
+chooses. WebExtensionContext::performCommand(NSEvent *) rejects
+repeats and runs a matching command immediately.
