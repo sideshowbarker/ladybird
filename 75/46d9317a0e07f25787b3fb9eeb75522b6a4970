@@ -1,0 +1,34 @@
+Ladybird lets registered scripts match inherited blank and srcdoc
+documents with either option. Only origin fallback also admits a
+creator origin. Firefox uses MozDocumentMatcher::Matches and
+DocInfo::RequiresMatchOriginAsFallback for that distinction.
+Chromium’s ContentScriptInjectionUrlGetter::Get walks ancestors for
+blank matching and uses the origin tuple for fallback. WebKit’s
+LocalFrame::injectUserScriptImmediately uses the parent URL and
+limits its blank-only mode to about:blank. Ladybird follows the
+Firefox extension APIs.
+
+In Firefox 162.0.1 and Chromium 149.0.7827.55, a script with only
+blank matching ran in blank and srcdoc frames, and not in data or
+blob frames. A script with origin fallback ran in all of them. The
+WebKit comparison is from reading its source only.
+
+Ladybird accepts either blank matching or origin fallback for blank and
+srcdoc frames that inherit a tuple origin. In a manifest, an explicit
+match_origin_as_fallback takes precedence even when false. Only origin
+fallback lets a script use an opaque frame’s creator.
+
+Firefox’s parseManifest and Chromium’s CreateUserScript give the
+fallback key precedence. Firefox’s MozDocumentMatcher::Matches and
+DocInfo::RequiresMatchOriginAsFallback distinguish the two modes.
+Chromium’s ContentScriptInjectionUrlGetter::Get uses ancestors for blank
+matching and the origin tuple for fallback. Ladybird follows Firefox.
+WebKit’s WebExtension::populateContentScriptPropertiesIfNeeded honors
+blank matching when fallback is false.
+
+In Firefox 162.0.1 and Chromium 149.0.7827.55, a script with only blank
+matching ran in blank and srcdoc frames, and not in data or blob frames.
+A script with origin fallback ran in all of them. The WebKit comparison
+is from reading its source only.
+
+The option precedence comparison is from source inspection only.
