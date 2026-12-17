@@ -1,8 +1,8 @@
 Ladybird shares the sidebar between the sidebarAction and sidePanel
-APIs. A toolbar click does what Chromium’s SidePanelService does
-in OpenSidePanelOnIconClick(), and the two events match what its
-DispatchOnOpenedEvent() and DispatchOnClosedEvent() send. The errors
-match Chromium’s, since scripts can read them.
+APIs. Its toolbar preference matches SidePanelService’s setting in
+Chromium. The two events match what DispatchOnOpenedEvent() and
+DispatchOnClosedEvent() send. The errors match Chromium’s, since
+extension scripts can read them.
 
 Ladybird uses a tab’s own sidePanel options as a unit. Chromium’s
 SidePanelService::GetOptions() returns the tab’s own record, even when
@@ -160,9 +160,10 @@ sidebar in WebExtensionContext::performAction() before the popup or
 click event. Gecko keeps sidebarAction separate from the action in
 ext-browserAction.js, where triggerAction() calls triggerClickOrPopup().
 
-Ladybird accepts a request to open an inactive tab’s own panel and
-waits for tab activation to create the view and send onOpened. If
-the extension closes the panel first, neither event fires.
+Ladybird accepts a request to open an inactive tab’s own panel and waits
+for tab activation to create the view and send onOpened. Closing the
+queued panel or losing the last sidebar grant cancels the request
+without either event.
 
 Chromium’s OpenContextualExtensionSidePanel() selects the entry in the
 inactive tab’s registry. ExtensionSidePanelCoordinator sends the opening
@@ -227,13 +228,26 @@ when that tab’s ID opened it. Chromium’s OnPanelOptionsChanged()
 updates only the matching registry. GetNewActiveKeyOnTabChanged()
 can still select the global entry when the user switches tabs.
 
-After permission removal, Ladybird can open a panel only where it
-was registered or a sidebar action authorizes it. Chromium creates
-a coordinator for each window and tab with permission at setup or
-extension load. ExtensionSidePanelManager keeps those coordinators
-across permission changes. SidePanelCoordinator::Toggle() needs an
-entry in the window or tab. An inactive tab keeps its active entry
-until selection, when MaybeShowEntryOnTabStripModelChanged() shows it.
+Ladybird cancels queued opens when an extension loses its last
+sidebar grant. Selecting a tab can still restore its own document
+or the window’s. An explicit click can toggle a registered panel.
+
+Chromium’s ExtensionSidePanelManager checks the permission when
+creating a coordinator. It keeps that coordinator across permission
+changes. OpenContextualExtensionSidePanel() selects the inactive
+tab’s entry, which MaybeShowEntryOnTabStripModelChanged() can show
+on activation. Ladybird applies the permission change to work the
+extension queued before the Hub created a view.
+
+If there’s no panel to toggle, Ladybird runs the ordinary action.
+Chromium’s ExtensionActionRunner::RunAction() can select a panel
+from its options even when SidePanelCoordinator::Toggle() finds no
+entry. Ladybird keeps the popup or click available in that case.
+
+Gecko’s sidebarAction.open() acts on a window. The browser action
+calls triggerClickOrPopup() independently. WebKit’s sidebarOpen()
+asks the browser to show the panel directly. Its performAction()
+falls back to the popup or click if it can’t toggle the sidebar.
 
 Ladybird reports a panel open once the UI accepts it. Rejecting the
 view sends neither event. Chromium’s ExtensionSidePanelCoordinator
