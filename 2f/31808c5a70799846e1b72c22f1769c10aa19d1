@@ -8,3 +8,7 @@ fits and applies forced breaks.
 Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all moved the
 third block to the second column. They agreed for nested spans, RTL,
 a zero-height first child and one block per column.
+
+The six linked blocks balance at two per column in all three browsers.
+Ladybird, Chrome and WebKit use a column height of 180px. Firefox
+uses 175px with the same block positions.
