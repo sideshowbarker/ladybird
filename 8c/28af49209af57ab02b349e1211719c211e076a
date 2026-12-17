@@ -1,0 +1,13 @@
+Ladybird resolves the inherited image cursor on the anonymous item
+that wraps bare text in a flex or grid container. Blink checks the
+cursor images on the hit layout object in EventHandler::SelectCursor().
+WebKit calls selectImageCursor() from EventHandler::selectCursor().
+Gecko checks the cursor images on the frame or its override style
+in ComputeCustomCursor() in EventStateManager.cpp.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all computed the
+same absolute URL and help fallback on the flex and grid containers.
+Changing the ancestor’s class after layout changed the flex container’s
+computed cursor from auto to the same URL and fallback. The page
+could check the computed values and the text under the pointer, but
+couldn’t read the cursor those browsers displayed.
