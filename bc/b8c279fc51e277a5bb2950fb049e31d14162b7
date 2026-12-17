@@ -1,0 +1,12 @@
+Ladybird scrolls the anonymous content box of a fieldset, keeping
+the legend in place. Blink uses LayoutFieldset::ScrollWidth() and
+LayoutFieldset::ScrollHeight() for the content box’s dimensions,
+and ContainerNode::GetLayoutBoxForScrolling() for scrolling. Gecko
+returns its inner frame from nsFieldSetFrame::GetScrollTargetFrame().
+WebKit reads the renderer’s dimensions in Element::scrollWidth() and
+Element::scrollHeight(), and scrolls the legend with the content.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all reported
+400px of scrollable height and scrolled at least 200px. Scrolling
+a padded flex fieldset 50px moved only its contents in Chrome and
+Firefox. Ladybird follows those two and the HTML rendering rules.
