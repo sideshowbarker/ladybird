@@ -1,0 +1,18 @@
+Ladybird opens a window for a bare second launch and appends URL
+arguments as tabs in a regular window unless --new-window forces a
+separate one. On macOS, reopening the app creates a window only if
+none is open, and restores one if all are minimized.
+
+From reading the local sources, Chrome routes a second command line
+through StartupBrowserCreator::ProcessCommandLineAlreadyRunning().
+StartupBrowserCreatorImpl::DetermineBrowserOpenBehavior() reuses a
+window only for URLs without --new-window. On macOS, AppController
+uses FocusWindowSetOnCurrentSpace() on reopen and passes native URLs
+to OpenStartupTabsInBrowserWithProfile().
+
+Firefox’s nsDefaultCommandLineHandler opens a window for no URLs or
+several URLs. For one URL, handURIToExistingBrowser() uses a tab by
+default. Its nsBrowserContentHandler takes one URL per --new-window
+or --new-tab. Ladybird keeps multiple URLs together in the running
+window as Chrome does. On macOS, nsNativeAppSupportCocoa::ReOpen()
+restores the most recent browser window if all are minimized.
