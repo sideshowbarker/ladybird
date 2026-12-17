@@ -1,0 +1,8 @@
+Ladybird runs idle scripts at an idle opportunity after the DOM
+loads, or at completion if that comes first. Firefox’s Script::
+injectInto races promiseDocumentIdle against promiseDocumentLoaded.
+Chromium’s ScriptInjectionManager::RFOHelper::RunIdle runs at load
+or after a 200ms delay from DOMContentLoaded. WebKit’s toImpl in
+WebExtensionContext.cpp maps idle to document end. Both manifest
+versions use the Firefox extension APIs in Ladybird.
+This comparison is from reading the engine sources only.

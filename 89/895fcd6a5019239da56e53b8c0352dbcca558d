@@ -1,0 +1,7 @@
+Ladybird selects the scripts during document population. Firefox
+registers them in ext-contentScripts.js and runs them in Script::
+injectInto. Chromium’s WebNavigationTabObserver::DidStartNavigation
+and WebKit’s WebExtensionContext::didStartProvisionalLoadForFrame
+dispatch navigation events separately from script registration.
+The test waits for registration in a blocking request listener.
+This comparison is from reading the engine sources only.
