@@ -11,4 +11,4 @@ view’s selectBy() with the direction reversed for Ctrl+P.
 WebKit’s WebViewImpl::collectKeyboardLayoutCommandsForEvent() gets
 editing commands from AppKit for web content. MiniBrowser uses an
 NSTextField for its urlText field. Safari’s address bar isn’t in the
-WebKit sources, so I couldn’t verify how it selects suggestions.
+WebKit sources, so how it selects suggestions is unverified.
