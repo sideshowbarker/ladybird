@@ -11,3 +11,15 @@ Chrome and WebKit honored the forced break after a zero-height child
 and its sibling. Firefox kept that case in the first column. Only
 Chrome propagated a forced break on the first child to the flow root,
 as CSS Fragmentation requires.
+
+Ladybird moves a flow root to the next column if no break between
+its lines satisfies both orphans and widows and the column already
+has content. Blink rates breaks between lines in BlockLayoutAlgorithm::
+UpdateEarlyBreakBetweenLines. WebKit checks orphans in RenderBlockFlow::
+computeLineAdjustmentForPagination. Gecko moves overflowing lines
+with nsBlockFrame::PushLines.
+
+With two lines and both limits set to two, Chrome and WebKit moved
+the flow root intact. Firefox split it. With only widows set to two,
+all three split it. Ladybird follows CSS Fragmentation rule 3 here
+and keeps both lines together when a break before the box is allowed.
