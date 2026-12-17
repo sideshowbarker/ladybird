@@ -11,8 +11,6 @@ the first of two arguments is a string. Its ArgumentSpec skips null
 and undefined for optional fields. WebKit ignores the options in
 WebExtensionAPIRuntime::sendMessage.
 
-The comparison is based on reading the engine sources only.
-
 Ladybird checks connectInfo before opening a port. Both namespaces
 follow Firefox’s CallEntry.checkParameters and ObjectType.normalize
 for argument types, port names and unknown keys. Ladybird loads
@@ -25,4 +23,6 @@ with the method signature. Both engines accept null for omitted
 options. WebKit’s WebExtensionAPIRuntime and WebExtensionAPITabs
 each check the name in parseConnectOptions.
 
-The comparison is based on reading the engine sources only.
+The connect cases were run in Firefox 162.0.1 and in Chromium
+149.0.7827.55, which threw the errors described here. The rest of
+the comparison is based on reading the engine sources only.
