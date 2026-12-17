@@ -12,3 +12,9 @@ blocks, breaks and preserved newlines. WebKit’s EventHandler uses
 handleMousePressEventTripleClick() and the paragraph boundaries from
 findStartOfParagraph(). Gecko’s nsIFrame::HandleMultiplePress()
 chooses between a line and a paragraph for SelectByTypeAtPoint().
+
+Ladybird treats only a preserved LF as a paragraph break within a
+text node. Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all
+selected the entire node on a triple-click between two occurrences
+of U+2028, U+2029, U+000B, U+000C or U+0085, with white-space set
+to either normal or pre. With LF, only pre split the paragraph.
