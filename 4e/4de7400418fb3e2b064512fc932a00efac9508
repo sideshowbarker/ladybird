@@ -1,0 +1,73 @@
+Ladybird gives both namespaces the redirect URL for the extension
+ID and accepts its loopback alternative. The Hub checks the prefix
+before sending the result to the document that started the flow.
+
+Gecko’s child/ext-identity.js sets the pathname in getRedirectURL()
+and checks redirect_uri in launchWebAuthFlow(). Its parent script
+tries checkRedirected() even for interactive calls. Ladybird opens
+a visible tab right away for those, so the user can see the address.
+Both allow concurrent flows. Silent requests follow HTTP redirects
+without running any script from the response.
+
+Ladybird and Gecko accept the default port even when the caller
+spells it out. A different port fails the serialized prefix check
+for redirect_uri. A redirect to that port during sign-in counts as
+another navigation, so it can still lead to the expected URL.
+
+Ladybird refuses sign-in requests from private sessions. Both the
+silent request and the sign-in tab use the ordinary session. So,
+the Hub checks the calling process before it starts either flow.
+
+Chromium’s IdentityLaunchWebAuthFlowFunction::Run() rejects calls
+from an off-the-record profile. Extensions can compare the error
+message, so Ladybird returns the same text to the calling script.
+It reads “Identity API is disabled in incognito windows.”
+
+Gecko checks private access in WebExtensionPolicy::CanAccessWindow().
+The child and parent scripts for identity have no separate check.
+Neither checkRedirected() nor openOAuthWindow() takes the private
+state of the window that called launchWebAuthFlow().
+
+Background pages, popups and options pages can all start sign-in.
+Closing the caller leaves the sign-in tab open and drops the reply.
+Gecko’s parent/ext-identity.js opens its own window and extends the
+background lifetime. ExtensionParent.sys.mjs skips the reply in
+recvAPICall() when the calling page has gone away.
+
+Interactive tabs use ordinary webRequest and webNavigation events
+and let the site’s service worker handle navigations. Gecko checks
+the tab in ext-webNavigation.js and permissions in ChannelWrapper::
+Matches(). ServiceWorkerInterceptController checks for a matching
+registration. A silent call uses the browser’s own request, like
+the system XHR in checkRedirected(). It has no tab or controlling
+worker, and ChannelWrapper::CanModify() excludes its principal.
+
+A listener with access to the provider can read both Location and
+redirectUrl on the response that ends an interactive flow. Ladybird
+stops the callback navigation before fetching it. Only the caller
+gets the API result. Gecko’s WebRequest.sys.mjs exposes the headers
+and reports the redirect target in onChannelReplaced().
+
+Extensions can compare the errors. So, Ladybird uses the wording
+from Schemas.sys.mjs for argument errors and from ext-identity.js
+for “details.url is invalid”, “redirect_uri is invalid”, “redirect_uri
+not allowed”, “Invalid request”, “Requires user interaction” and
+“User cancelled or denied access.”
+
+Chromium’s identity_custom_bindings.js uses the extension ID as a
+subdomain of chromiumapp.org. IdentityLaunchWebAuthFlowFunction::
+ShouldInterceptRedirect() checks the origin or a configured path.
+WebAuthFlow::AfterUrlLoaded() can show a popup, and IdentityAPI::
+StartTrackingWebAuthFlow() limits interactive calls to one per
+extension. Ladybird follows the extension format that uses a hash
+of the ID, even for calls through chrome.identity.
+
+Chromium keeps the call alive in IdentityLaunchWebAuthFlowFunction
+and keeps a background worker alive for it. WebAuthFlow::Start()
+loads a WebContents even for a silent call. WebRequestPermissions::
+HideRequest() allows ordinary navigations, and the service worker
+interceptor can handle them. WebNavigationTabObserver belongs to
+a tab, which only the interactive popup gets.
+
+WebKit’s WebExtensionAPINamespace exposes neither function. These
+comparisons come only from reading the engines’ sources.
