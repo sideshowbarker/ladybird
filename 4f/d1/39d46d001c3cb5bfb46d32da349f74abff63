@@ -1,7 +1,9 @@
-Ladybird exposes the native control’s selection in UTF-16 code units
-on macOS. A caret has a zero-length range, and the visible range
-covers the whole value. A multiline textbox is an AXTextArea. These
-comparisons are from source inspection.
+On macOS, Ladybird exposes the selection in UTF-16 code units for
+native text controls, including email inputs. The selectionStart and
+selectionEnd attributes don’t apply to email inputs, so Ladybird
+uses the internal selection. A caret has a zero-length range, and the
+visible range covers the whole value. A multiline textbox is an
+AXTextArea. These comparisons are from source inspection.
 
 WebKit’s AccessibilityRenderObject::selectedTextRange() reads the
 control’s selectionStart and selectionEnd. Its setSelectedTextRange()
