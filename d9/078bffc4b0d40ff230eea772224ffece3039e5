@@ -30,3 +30,17 @@ and WebKit’s isLayoutBoundary rejects visible overflow on ordinary
 blocks. Gecko’s nsIFrame::CanBeDynamicReflowRoot rules out percentage
 widths on its dynamic sizing path. Ladybird uses the item’s committed
 placement to allow more cases with the same geometry.
+
+Ladybird keeps the used width of an in-flow block across a partial
+layout, but drops the intrinsic sizes of its ancestors. Appending text
+can change the max-content width that a percentage-sized block adds to
+an ancestor. An extension popup measures the document once at the end
+of the batch, before it reports its preferred size.
+
+From source, Blink and WebKit stop invalidating ancestor widths at
+out-of-flow boxes. See the two walks in the respective layout trees,
+LayoutObject::InvalidateContainerIntrinsicLogicalWidths in Blink and
+RenderObject::invalidateContainerContentLogicalWidths in WebKit. In
+Gecko, PresShell::FrameNeedsReflow calls MarkIntrinsicISizesDirty on
+ancestors until it reaches an absolutely positioned frame or a frame
+where CanStopClearingAncestorIntrinsics returns true.
