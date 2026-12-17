@@ -39,3 +39,11 @@ sandboxed frame had created it. And both ran a script declared in the
 manifest of an extension with no host permissions in all of those
 frames. Neither ran it in any frame of a page that didn’t match. The
 WebKit comparison is from reading its source only.
+
+A blank or srcdoc document that inherits its origin falls back on that
+origin in Ladybird, so an origin-fallback script also runs in such a
+child of a blob document, whose URL no match pattern names. In Firefox
+162.0.1 and Chromium 149.0.7827.55, an origin-fallback script ran in a
+blank child and in a srcdoc child of a blob frame and of a data frame. A
+script with only match_about_blank ran in the blob frame’s children in
+Firefox, and didn’t in Chromium or Ladybird.
