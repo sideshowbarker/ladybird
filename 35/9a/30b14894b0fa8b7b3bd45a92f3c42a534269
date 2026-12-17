@@ -1,0 +1,16 @@
+Ladybird matches data and blob documents against the origin the
+Hub records for the creator. An opaque creator can pass on its
+own precursor through the navigation source or the blob store.
+
+In Firefox, NullPrincipal::CreateURI preserves the precursor of
+a null principal, and DocInfo::PrincipalURL uses it for matching.
+In Chromium, Origin::DeriveNewOpaqueOrigin preserves the tuple,
+and ContentScriptInjectionUrlGetter::Get uses it for matching.
+WebKit checks the immediate parent URL instead, in LocalFrame::
+injectUserScriptImmediately. A data parent has no host to match.
+
+Firefox 162.0.1 and Chromium 149.0.7827.55 both ran a script with
+origin fallback in data, blob, and sandboxed srcdoc frames of a
+matching page, and in data and blob frames nested inside those.
+Neither ran it in any frame of a page that didn’t match. The
+WebKit comparison is from reading its source only.
