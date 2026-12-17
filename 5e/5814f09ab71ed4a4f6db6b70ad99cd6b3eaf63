@@ -1,17 +1,29 @@
-Ladybird can lay out a percentage-width block on its own when its
-width follows from the available space. A grid item stretched across
-fixed columns supplies that space. A content-sized column can grow
-with the text, so the grid has to lay out again. A flex line that
-shrinks its items may need their content-based minimum sizes again.
+Ladybird can lay out a counter on its own when changing its text
+leaves its size and position alone. In a column flex container, a
+fixed height caps the automatic minimum. If the line has room for
+the items and the flex basis is auto, the minimum can’t shrink or
+enlarge the counter. Centering affects its offset, but its width
+still resolves against the width of the column.
 
-Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 kept each of the
-four counters at 246px by 32px in its 280px column on all four frames.
-Text metrics varied with the monospace font. In all three engines and
-Ladybird, the auto column grew from 100px to 200px, as did the 1fr
-and minmax(auto, 1fr) columns. All 23 sizing cases matched a fresh
-layout. As the overflow shrank, the scroll offset dropped from 100px
-to 40px and then to zero. Each engine painted the same pixels as it
-did with the final text in place from the start.
+With a fixed track minimum and definite available space, the grid
+distributes the space among flexible tracks without measuring the
+text in that track. The grid itself can still be content-sized, so
+Ladybird follows its width through stretched and percentage-width
+items in single-line flex columns. On zed.dev the row item has a
+definite flex basis, a 1120px minimum and a 1080px maximum. So, the
+grid gets 1120px even if its intrinsic width changes.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 kept all four
+counters at 248px by 32px in 280px columns on all four frames of
+the flexible-track reduction. With an auto width the centered item
+sized to its text. A 1fr track or one with an auto or min-content
+minimum grew from 100px to 200px. In all three engines and Ladybird,
+all 10 samples and the 27 sizing cases matched a fresh layout.
+
+The fixed-track reduction kept each counter at 246px by 32px in a
+280px column. As the overflow shrank, the scroll offset dropped
+from 100px to 40px and then to zero. Each engine painted the same
+pixels as it did with the final text in place from the start.
 
 From source, Blink’s ObjectIsRelayoutBoundary excludes flex items
 and WebKit’s isLayoutBoundary rejects visible overflow on ordinary
