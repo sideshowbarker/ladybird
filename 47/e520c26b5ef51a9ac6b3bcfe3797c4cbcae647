@@ -9,9 +9,15 @@ function rewrites direct visits and startup tabs as well.
 Firefox uses the override for tabs only. BrowserCommands.openTab and
 ext-tabs.js read the window getter BROWSER_NEW_TAB_URL, and a new window
 gets its page from HomePage.get, a separate setting that Ladybird
-doesn’t have. The getter checks private access, which Ladybird grants to
-no extension. AboutNewTabRedirectorParent uses defaultURL for an
+doesn’t have. AboutNewTabRedirectorParent uses defaultURL for an
 explicit visit to about:newtab.
+
+Private tabs and windows keep the built-in page in Ladybird, also when
+the user lets the extension run in private windows. Chromium does the
+same: ExtensionUrlOverrides::HandleChromeURLOverride never rewrites the
+new tab page of an incognito profile. Firefox’s getter does use the
+override in a private window, once the extension is allowed there (the
+pref browser.newtab.privateAllowed, which ext-url-overrides.js sets).
 
 Firefox uses urlOverrides.onManifestEntry to set AboutNewTab.newTabURL
 through ExtensionSettingsStore.addSetting. Its precedenceComparator
@@ -29,3 +35,12 @@ the extension’s page in Chromium, and didn’t in Firefox. The tab
 reported the page’s own URL in Firefox, as it does in Ladybird, and
 chrome://newtab/ in Chromium. The rest of the comparison is from
 reading the engine sources only.
+
+A value of the key that names no page in the package, such as an empty
+string or a path with a parent segment, leaves the extension loaded and
+the new tab page as it is. Firefox 162.0.1 and Chromium 149.0.7827.55
+both loaded an extension whose value had a parent segment, plain or
+percent-encoded. Firefox also loaded one with an empty value, an encoded
+slash, or a missing file, and Chromium refused those. Neither loaded an
+extension whose value was an absolute URL, about:newtab, or a number;
+Ladybird refuses only the number.
