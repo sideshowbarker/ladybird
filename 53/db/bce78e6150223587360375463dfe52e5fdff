@@ -18,3 +18,17 @@ text node. Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all
 selected the entire node on a triple-click between two occurrences
 of U+2028, U+2029, U+000B, U+000C or U+0085, with white-space set
 to either normal or pre. With LF, only pre split the paragraph.
+
+Ladybird includes images and inputs at both ends of a paragraph on
+a triple-click. Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5
+all selected offsets 0 through 3 in the parent of the three nodes,
+both in an editing host and in plain content. Blink checks for such
+elements in StartOfParagraphAlgorithm() and EndOfParagraphAlgorithm().
+WebKit does so in findStartOfParagraph() and findEndOfParagraph().
+Gecko selects between the limits found by SelectByTypeAtPoint().
+
+For inline-block spans, Firefox selected the same parent offsets.
+Chrome and WebKit started in the central text and ended inside the
+last span if both spans were empty. With text in the spans, both
+started and ended in the spans’ text nodes. Ladybird leaves these
+inline-block boundaries unchanged.
