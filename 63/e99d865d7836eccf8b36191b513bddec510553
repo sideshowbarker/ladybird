@@ -1,0 +1,27 @@
+On macOS, Ladybird exposes the selection in UTF-16 code units for
+native text controls, including email inputs. The selectionStart and
+selectionEnd attributes don’t apply to email inputs, so Ladybird
+uses the internal selection. A caret has a zero-length range, and the
+visible range covers the whole value. A multiline textbox is an
+AXTextArea. These comparisons are from source inspection.
+
+WebKit’s AccessibilityRenderObject::selectedTextRange() reads the
+control’s selectionStart and selectionEnd. Its setSelectedTextRange()
+focuses the control before calling setSelectionRange(). The Mac
+wrapper’s handleVisibleCharacterRangeAttribute() uses textLength().
+
+Chromium’s AXPlatformNodeCocoa orders the two selection offsets in
+accessibilitySelectedTextRange(). Its “setAccessibilityValue:” sends
+a value action. BrowserAccessibilityCocoa checks the range against
+the UTF-16 text in “accessibilityStringForRange:” and reports the
+whole field in accessibilityVisibleCharacterRange.
+
+Gecko’s mozTextAccessible uses text markers in moxSelectedTextRange
+and sets DOM focus in “moxSetSelectedTextRange:”. Its “moxSetValue:”
+calls ReplaceText(), and moxVisibleCharacterRange uses the length
+of the string that moxValue returns.
+
+Ladybird requires an editable control for all setters. WebKit’s
+AXCoreObject::canSetTextRangeAttributes() only checks that it’s a
+text control. A password field keeps its masked value, and gets no
+range attributes that could expose the length of the original text.
