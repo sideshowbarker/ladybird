@@ -1,0 +1,13 @@
+Ladybird keeps a view’s zoom when another host’s zoom changes.
+Gecko’s FullZoom.setZoom() zooms the target tab’s browser, and its
+_onContentPrefChanged() checks the domain and private browsing
+mode before applying a site preference to the selected browser.
+
+Chromium’s HostZoomMapImpl::SendZoomLevelChange() skips temporary
+zoom levels. WebContentsImpl::UpdateZoomIfNecessary() checks the
+host and, where specified, the scheme before updating the zoom.
+
+In WebKit, WebExtensionContext::tabsSetZoom() selects the tab.
+WebExtensionTab::setZoomFactor() calls its delegate or sets the
+page zoom directly on that tab’s web view. The comparison comes from
+reading the three engines’ sources only.
