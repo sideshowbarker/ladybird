@@ -1,0 +1,9 @@
+Ladybird lets registered scripts match inherited blank and srcdoc
+documents with either option. Only origin fallback also admits a
+creator origin. Firefox uses MozDocumentMatcher::Matches and
+DocInfo::RequiresMatchOriginAsFallback for that distinction.
+Chromium’s ContentScriptInjectionUrlGetter::Get walks ancestors for
+blank matching and uses the origin tuple for fallback. WebKit’s
+LocalFrame::injectUserScriptImmediately uses the parent URL and
+limits its blank-only mode to about:blank. Ladybird follows the
+Firefox extension APIs. This comparison is from source only.
