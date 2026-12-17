@@ -1,12 +1,8 @@
-Ladybird converts each luminance mask layer to alpha before combining
-the layers. For SVG masks, an explicit mode overrides mask-type on
-the mask element. Blink does both in BoxPainterBase::PaintFillLayer
-and SVGMaskPainter::PaintSVGMaskLayer. Gecko uses nsImageRenderer::
-Draw and SVGMaskFrame::GetMaskForMaskedFrame. WebKit passes the
-image mode from BackgroundPainter to Style::Image and applies SVG
-masks in RenderSVGResourceMasker::applyMask.
+Ladybird uses the mask element’s mask-type only when the target’s
+mask-mode is match-source. Blink does the same in SVGMaskPainter::
+PaintSVGMaskLayer, as does Gecko in SVGMaskFrame::GetMaskForMaskedFrame.
+WebKit’s RenderSVGResourceMasker::applyMask uses the mask element’s
+own type for all three modes.
 
-Chrome 159.0.8154.59 and Firefox 151.0 showed the left half of each
-40px box with a gradient, mixed or repeated modes, a black SVG image
-and both SVG mask-type overrides. WebKit 26.5 showed 18px for the
-gradient and ignored both overrides.
+Chrome 159.0.8154.59 and Firefox 151.0 showed only the left half of
+each 40px box with either override. WebKit 26.5 ignored both.
