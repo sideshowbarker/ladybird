@@ -1,0 +1,24 @@
+Ladybird uses the same creator origin for manifest and registered
+scripts. A data document gets it from the navigation source and a blob
+document from the blob store. A sandboxed HTTP or HTTPS document passes
+on the origin of its own creation URL even when its document origin is
+opaque. The Hub keeps the precursor with the navigation, so removing the
+source frame doesn’t lose it.
+
+Firefox’s nsScriptSecurityManager::GetChannelResultPrincipal uses
+the unsandboxed principal as the precursor. NullPrincipal::CreateURI
+preserves it, and DocInfo::PrincipalURL uses it for matching. In
+Chromium, NavigationRequest::GetOriginForURLLoaderFactoryBeforeResponse
+derives an opaque origin from the URL’s origin for a sandboxed frame.
+ContentScriptInjectionUrlGetter::Get uses the precursor tuple. WebKit’s
+LocalFrame::injectUserScriptImmediately checks the immediate parent URL.
+A data parent has no host to match.
+
+Firefox 162.0.1 and Chromium 149.0.7827.55 both ran a script with
+origin fallback in data, blob, and sandboxed srcdoc frames of a matching
+page, and in data and blob frames nested inside those. Neither ran
+it in any frame of a page that didn’t match. The WebKit comparison is
+from reading its source only.
+
+The comparison for sandboxed HTTP and HTTPS frames comes from reading
+the engines’ sources only.
