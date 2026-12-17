@@ -23,16 +23,3 @@ On macOS, WebKit leaves the order to the host. From source, the app
 calls WKWebExtensionContext’s “performCommandForEvent:” at a point it
 chooses. WebExtensionContext::performCommand(NSEvent *) rejects
 repeats and runs a matching command immediately.
-
-Ladybird grants activeTab before sending the command name and tab to
-the extension. An action shortcut invokes the button instead. The
-page can cancel a keydown, and repeated keydowns do nothing.
-
-The Firefox 162.0.1 and Chromium 149.0.7827.55 runs covered API calls
-only. From source, Firefox grants access in PERSISTENT_EVENTS.onCommand
-and routes actions in ExtensionShortcuts.buildKey. Chromium grants
-access in ExtensionKeybindingRegistry::CommandExecuted before calling
-DispatchCommandEvent. WebKit’s WebExtensionContext::performCommand
-calls performAction or records a user gesture and fires the command.
-Ladybird follows that split, including the sidebar action that only
-Firefox handles among the three.
