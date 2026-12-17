@@ -8,9 +8,15 @@ Chromium 149.0.7827.55 left them unassigned, accepted a bare string
 and required descriptions and a limit of four suggestions. Ladybird
 uses its conflict rule and accepts any number without descriptions.
 
+In the Firefox 162.0.1 run, commands.update() accepted F13 through
+F19 and both orders of Ctrl and MacCtrl. Ladybird keeps the order
+in getAll() and treats both as one Ctrl outside macOS. A media key
+passed to update() leaves the command unassigned here, so getAll()
+reports “”. Firefox stored and reported the media key’s name.
+
 From source, Firefox’s ShortcutUtils.validate and ExtensionShortcuts
-load platform keys and allow F13 through F19 only on update. Chromium’s
-CommandService::CanAutoAssign and AddKeybindingPref check conflicts.
-WebKit’s parseCommandShortcut and WebExtension::populateCommandsIfNeeded
-require modifiers and limit assignments. Ladybird follows the first
-grammar, leaving media and global suggestions unassigned.
+distinguish suggested keys from updates. Ladybird also limits the
+manifest to F1 through F12 and leaves global commands unassigned.
+Chromium checks conflicts in CommandService::CanAutoAssign and in
+AddKeybindingPref. WebKit’s parseCommandShortcut requires modifiers
+and WebExtension::populateCommandsIfNeeded limits assignments.
