@@ -12,10 +12,11 @@ InvalidateClick() when the scroll starts and ends, in the methods
 StartMiddleClickAutoscroll() and HandleMousePressEvent().
 
 In Chrome, a press across a same-origin frame boundary also gave
-only the release events. Across sites with site isolation enabled,
-Chrome dispatched a full click in both directions. Ladybird keeps
-the same rule throughout the tab so a press to stop a scroll can’t
-activate a link in another process.
+only the release events. But across sites, with site isolation on,
+Chrome dispatched a full click in both directions. Ladybird differs
+from Chrome there, deliberately: It consumes the press in every
+process of the tab, as Firefox does, so a press that stops a scroll
+can’t activate a link in a cross-site frame.
 
 Firefox 151.0 didn’t autoscroll headless. From source, Firefox’s
 AutoScrollChild calls preventClickEvent() on the initiating middle
