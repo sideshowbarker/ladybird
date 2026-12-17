@@ -1,0 +1,20 @@
+Ladybird can lay out a percentage-width block on its own when its
+width follows from the available space. A grid item stretched across
+fixed columns supplies that space. A content-sized column can grow
+with the text, so the grid has to lay out again. A flex line that
+shrinks its items may need their content-based minimum sizes again.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 kept each of the
+four counters at 246px by 32px in its 280px column on all four frames.
+Text metrics varied with the monospace font. In all three engines and
+Ladybird, the auto column grew from 100px to 200px, as did the 1fr
+and minmax(auto, 1fr) columns. All 23 sizing cases matched a fresh
+layout. As the overflow shrank, the scroll offset dropped from 100px
+to 40px and then to zero. Each engine painted the same pixels as it
+did with the final text in place from the start.
+
+From source, Blink’s ObjectIsRelayoutBoundary excludes flex items
+and WebKit’s isLayoutBoundary rejects visible overflow on ordinary
+blocks. Gecko’s nsIFrame::CanBeDynamicReflowRoot rules out percentage
+widths on its dynamic sizing path. Ladybird uses the item’s committed
+placement to allow more cases with the same geometry.
