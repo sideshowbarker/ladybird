@@ -27,8 +27,9 @@ elements in StartOfParagraphAlgorithm() and EndOfParagraphAlgorithm().
 WebKit does so in findStartOfParagraph() and findEndOfParagraph().
 Gecko selects between the limits found by SelectByTypeAtPoint().
 
-For inline-block spans, Firefox selected the same parent offsets.
-Chrome and WebKit started in the central text and ended inside the
-last span if both spans were empty. With text in the spans, both
-started and ended in the spans’ text nodes. Ladybird leaves these
-inline-block boundaries unchanged.
+With text in the inline-block spans, Ladybird, Chrome and WebKit
+selected from the start of the first span’s text to the end of the
+last span’s text. With empty spans, Ladybird selected just the text
+between them. Chrome and WebKit started at the same offset but ended
+inside the last span. Firefox used parent offsets 0 and 3 for both
+cases. The inline-block behavior is unchanged.
