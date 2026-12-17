@@ -1,0 +1,31 @@
+Ladybird continues an auto-height flow root in its own block formatting
+context within each column. Blink’s BlockLayoutAlgorithm passes a break
+token to LayoutNewFormattingContext. Gecko’s nsBlockFrame uses
+ReflowBlockFrame to reflow the child in the available space. WebKit’s
+RenderBlockFlow::adjustBlockChildForPagination accounts for column
+breaks when positioning block children.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 agreed on the
+break between children, including nested flow roots and vertical-rl.
+Chrome and WebKit honored the forced break after a zero-height child
+and its sibling. Firefox kept that case in the first column. Only
+Chrome propagated a forced break on the first child to the flow root,
+as CSS Fragmentation requires.
+
+Ladybird moves a flow root to the next column if no break between
+its lines satisfies both orphans and widows and the column already
+has content. Blink rates breaks between lines in BlockLayoutAlgorithm::
+UpdateEarlyBreakBetweenLines. WebKit checks orphans in RenderBlockFlow::
+computeLineAdjustmentForPagination. Gecko moves overflowing lines
+with nsBlockFrame::PushLines.
+
+With two lines and both limits set to two, Chrome and WebKit moved
+the flow root intact. Firefox split it. With only widows set to two,
+all three split it. Ladybird follows CSS Fragmentation rule 3 here
+and keeps both lines together when a break before the box is allowed.
+
+When only two lines of a three-line paragraph fit, moving the whole
+paragraph also lets Ladybird balance the columns at 90px instead of
+100px in the positioned-box case. Chrome and WebKit also chose 90px
+but left one line in the second column. Firefox split the paragraph
+after the first line and chose 83px.
