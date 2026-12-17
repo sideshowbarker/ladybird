@@ -160,10 +160,10 @@ sidebar in WebExtensionContext::performAction() before the popup or
 click event. Gecko keeps sidebarAction separate from the action in
 ext-browserAction.js, where triggerAction() calls triggerClickOrPopup().
 
-Ladybird accepts a request to open an inactive tab’s own panel and waits
-for tab activation to create the view and send onOpened. Closing the
-queued panel or losing the last sidebar grant cancels the request
-without either event.
+Ladybird accepts a request to open an inactive tab’s own panel and
+waits for tab activation to create the view and send onOpened. Closing
+the queued panel, or losing the last sidebar grant, cancels the request
+without sending either event.
 
 Chromium’s OpenContextualExtensionSidePanel() selects the entry in the
 inactive tab’s registry. ExtensionSidePanelCoordinator sends the opening
