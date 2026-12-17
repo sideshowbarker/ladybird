@@ -34,8 +34,8 @@ placement to allow more cases with the same geometry.
 Ladybird keeps the used width of an in-flow block across a partial
 layout, but drops the intrinsic sizes of its ancestors. Appending text
 can change the max-content width that a percentage-sized block adds to
-an ancestor. An extension popup measures the document once at the end
-of the batch, before it reports its preferred size.
+an ancestor. An extension popup measures the document in a full layout
+before it reports its preferred size.
 
 From source, Blink and WebKit stop invalidating ancestor widths at
 out-of-flow boxes. See the two walks in the respective layout trees,
