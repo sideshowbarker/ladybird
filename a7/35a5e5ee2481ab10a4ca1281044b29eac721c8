@@ -12,3 +12,17 @@ and undefined for optional fields. WebKit ignores the options in
 WebExtensionAPIRuntime::sendMessage.
 
 The comparison is based on reading the engine sources only.
+
+Ladybird checks connectInfo before opening a port. Both namespaces
+follow Firefox’s CallEntry.checkParameters and ObjectType.normalize
+for argument types, port names and unknown keys. Ladybird loads
+Firefox extensions, so it throws the Error that Context.makeError
+creates, with the same messages, which scripts can compare.
+
+Chromium’s ArgumentSpec::IsCorrectType and ParseArgumentToObject
+reject the same inputs, but APIBinding::HandleCall throws a TypeError
+with the method signature. Both engines accept null for omitted
+options. WebKit’s WebExtensionAPIRuntime and WebExtensionAPITabs
+each check the name in parseConnectOptions.
+
+The comparison is based on reading the engine sources only.
