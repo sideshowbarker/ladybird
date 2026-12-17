@@ -1,0 +1,12 @@
+Ladybird keeps the range a focus handler selects in a text control.
+Chrome 159.0.8154.59 and Firefox 151.0 both replaced 100 with 703
+after a click on a text or number input. WebKit 26.5 appended 703.
+All three placed a caret on a second click. A partial selection in
+a fresh input survived the first click in Chrome and Firefox too.
+
+Blink tracks range selections in SelectionController and checks the
+selection state in HandleMouseRelease(). Gecko routes the press
+through nsIFrame::HandlePress() and the selection through the input
+element’s Select(). WebKit’s EventHandler handles a single click in
+handleMousePressEventSingleClick(). Ladybird follows Chrome for a
+collapsed range, letting the click set the caret.
