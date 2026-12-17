@@ -1,0 +1,13 @@
+Ladybird cancels a BiDi navigation to a sign-in callback even in a
+child frame. The frame stays open, so waiting for the tab to close
+would leave the command unanswered.
+
+Gecko’s BrowsingContextModule waits for a ProgressListener, which
+reports a failed navigation. Chromium’s BrowsingContextImpl.navigate()
+rejects the command on navigation failure. WebKit’s automation
+session reports the frame in navigationFailedForFrame(). WebKit’s
+extension API has no identity namespace.
+
+These comparisons of navigation handling come only from reading
+the sources. They don’t rely on the engines intercepting the same
+sign-in callbacks in child frames.
