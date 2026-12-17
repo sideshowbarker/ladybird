@@ -16,3 +16,13 @@ default. Its nsBrowserContentHandler takes one URL per --new-window
 or --new-tab. Ladybird keeps multiple URLs together in the running
 window as Chrome does. On macOS, nsNativeAppSupportCocoa::ReOpen()
 restores the most recent browser window if all are minimized.
+
+Running the browsers agrees. On Linux (Debian 13 under Xvfb),
+Chromium 156 and Firefox 153 ESR each opened a window for a second
+launch with no URL, a tab in the running window for one URL, and a
+window for --new-window. For two URLs, Chromium opened both as tabs
+in the running window, and Firefox opened one window holding both.
+On macOS 26.6 (in a VM), Chrome 159 and Firefox 162 opened no window
+when reopened with one visible, restored a window when all were
+minimized, and handled the binary launched again as on Linux. The
+case with no window open at all comes from reading source only.
