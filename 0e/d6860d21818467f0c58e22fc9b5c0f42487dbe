@@ -1,21 +1,31 @@
-Ladybird loads the extension page directly for New Tab and for
-tabs.create() without a URL. It keeps explicit URLs, private tabs,
-startup and the first tab of a new window separate. Firefox does
-that in BrowserCommands.openTab and ext-tabs.js with the window
-getter BROWSER_NEW_TAB_URL. The getter checks private access, which
-Ladybird grants to no extension. HomePage.get supplies the default
-for windows.create() in ext-windows.js. AboutNewTabRedirectorParent
-uses defaultURL for an explicit visit to about:newtab.
+Ladybird loads the extension page directly for New Tab, for the first
+tab of a new window, and for tabs.create() and windows.create() without
+a URL. It keeps explicit URLs, private tabs and windows, and startup
+separate. Chromium does the same for tabs and windows: chrome::NewTab
+and WindowsCreateFunction::OnBrowserWindowCreated open its new tab URL,
+which ExtensionUrlOverrides::HandleChromeURLOverride rewrites. That
+function rewrites direct visits and startup tabs as well.
+
+Firefox uses the override for tabs only. BrowserCommands.openTab and
+ext-tabs.js read the window getter BROWSER_NEW_TAB_URL, and a new window
+gets its page from HomePage.get, a separate setting that Ladybird
+doesn’t have. The getter checks private access, which Ladybird grants to
+no extension. AboutNewTabRedirectorParent uses defaultURL for an
+explicit visit to about:newtab.
 
 Firefox uses urlOverrides.onManifestEntry to set AboutNewTab.newTabURL
 through ExtensionSettingsStore.addSetting. Its precedenceComparator
 ranks extensions by install date. Ladybird uses install time for
-installed packages and first load order for temporary extensions.
-It keeps an explicit user setting and skips missing files, so an
-incomplete extension can’t replace a working new tab page.
+installed packages and first load order for temporary extensions. It
+keeps an explicit user setting and skips missing files, so an incomplete
+extension can’t replace a working new tab page. Chromium also checks for
+the file, in URLOverridesHandler::Validate. WebKit reads the path in its
+WebExtension::populatePagePropertiesIfNeeded.
 
-Chromium rewrites chrome://newtab/ in its ExtensionUrlOverrides::
-HandleChromeURLOverride, including direct visits and startup tabs.
-Its URLOverridesHandler::Validate also checks for the file. WebKit
-reads the path in WebExtension::populatePagePropertiesIfNeeded.
-These comparisons come from reading the engine sources only.
+In Firefox 162.0.1 and Chromium 149.0.7827.55, tabs.create() without a
+URL loaded the extension’s page as the tab’s first history entry, and
+window.open() gave a blank page. windows.create() without a URL loaded
+the extension’s page in Chromium, and didn’t in Firefox. The tab
+reported the page’s own URL in Firefox, as it does in Ladybird, and
+chrome://newtab/ in Chromium. The rest of the comparison is from
+reading the engine sources only.
