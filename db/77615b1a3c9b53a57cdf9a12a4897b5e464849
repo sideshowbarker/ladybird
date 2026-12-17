@@ -1,0 +1,28 @@
+Ladybird selects the requested tab but asks for attention if a
+page or extension wants a window brought forward while another
+application is active. User actions can still activate the window.
+
+These comparisons come from reading the sources. Ladybird takes a
+stricter approach to explicit extension requests than either Chrome
+or Firefox. They distinguish requesting focus from drawing attention,
+and both can request activation from the background.
+
+In Chrome, WindowsUpdateFunction::UpdateWindowState() calls Activate()
+for focus and FlashFrame() for attention. BrowserView forwards both
+to its widget. On macOS, NativeWidgetMac::Activate() requests a window
+state that lets NativeWidgetNSWindowBridge::SetVisibilityState()
+activate the application. NativeWidgetMac::FlashFrame() is a stub.
+
+In Firefox, ext-windows.js calls focus() or getAttention(). The
+focus check in nsGlobalWindowOuter::FocusOuter() lets system callers
+through. For a top-level window, nsFocusManager::RaiseWindow() can
+ask the widget to raise it. On macOS, nsCocoaWindow::SetFocus() can
+activate the application, while nsCocoaWindow::GetAttention() asks
+for Dock attention. On GTK, nsWindow::GetAttention() sets the urgency
+hint on an unfocused window.
+
+Ladybird’s window.focus() runs the document’s focusing steps without
+asking Qt to activate a window. Blink’s Frame::FocusPage() requires
+transient activation or permission to focus without it. WebKit’s
+LocalDOMWindow::focus() also checks permission before asking the
+browser to focus the page.
