@@ -1,0 +1,10 @@
+Ladybird can start painting while the probe is still running and
+revise the Compositor’s features when it reports. Chromium also
+accepts GPU information asynchronously. Its GPU data manager calls
+NotifyGpuInfoUpdate from GpuDataManagerImplPrivate::UpdateGpuInfo.
+
+Gecko’s GfxInfo::GetData falls back to software rendering when
+ManageChildProcess fails to collect the GLX test results. WebKit’s
+GPUProcessProxy::didBecomeUnresponsive terminates the GPU process.
+Ladybird only ends its separate probe at the longer deadline, since
+a slow probe needn’t keep the Compositor from painting.
