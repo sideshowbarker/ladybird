@@ -5,4 +5,9 @@ Chromium’s ScriptInjectionManager::RFOHelper::RunIdle runs at load
 or after a 200ms delay from DOMContentLoaded. WebKit’s toImpl in
 WebExtensionContext.cpp maps idle to document end. Both manifest
 versions use the Firefox extension APIs in Ladybird.
-This comparison is from reading the engine sources only.
+
+With an image held for three seconds, Firefox 162.0.1 and Chromium
+149.0.7827.55 both ran a declared idle script while the document
+was still interactive, and once only. Firefox ran a pending
+tabs.executeScript at that point as well. The WebKit comparison
+is from reading its source only.
