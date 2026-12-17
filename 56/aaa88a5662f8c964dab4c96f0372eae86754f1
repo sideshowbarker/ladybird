@@ -1,0 +1,7 @@
+Ladybird uses the Hub’s navigation and blob records for origin
+fallback. Firefox’s DocInfo::PrincipalURL uses the principal or
+its precursor, and Chromium’s ContentScriptInjectionUrlGetter::Get
+uses the frame’s origin or precursor tuple. WebKit’s LocalFrame::
+injectUserScriptImmediately uses the immediate parent’s URL. That
+can name another site than the one that started the navigation.
+This comparison is from reading the engine sources only.
