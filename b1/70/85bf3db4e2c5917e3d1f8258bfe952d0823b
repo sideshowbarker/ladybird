@@ -1,0 +1,9 @@
+Ladybird checks the probe’s pipe before it treats a timeout as a
+failure. In Gecko, GfxInfo::GetData calls ManageChildProcess, which
+polls the pipe and reads the result in nonblocking mode. Ladybird
+keeps the wait off the browser’s main thread.
+
+The other two engines use different signals. Chromium’s GPU process
+sends updates to GpuDataManagerImplPrivate::UpdateGpuInfo. WebKit’s
+GPUProcessProxy::didFinishLaunching checks the IPC connection and
+didBecomeUnresponsive terminates an unresponsive GPU process.
