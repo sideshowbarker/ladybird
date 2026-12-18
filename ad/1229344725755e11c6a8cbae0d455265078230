@@ -16,3 +16,7 @@ Parse() recognizes a trailing slash and counts non-host components.
 A plain path leaves the input ambiguous. In source, WebKit’s Mac
 MiniBrowser adds HTTP in “addProtocolIfNecessary:” without making
 a choice between search and navigation.
+
+In the same versions, both browsers searched for zabbix?x=1,
+zabbix#graphs, why? and what#. Both navigated to zabbix/?x=1
+and zabbix/#graphs over HTTP.
