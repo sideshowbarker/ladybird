@@ -1,0 +1,12 @@
+Ladybird takes a slash after a single host label as a request to
+navigate over HTTP. In source, Firefox’s getFixupURIInfo() treats
+a trailing slash as a forced visit, and Chromium’s AutocompleteInput::
+Parse() also recognizes a trailing slash. Both recognize a path
+followed by a query. Ladybird accepts a plain path too, while leaving
+text such as c/c++ to search. WebKit’s Mac MiniBrowser adds HTTP
+in “addProtocolIfNecessary:” without making a search decision.
+
+Chrome 159.0.8154.108, Firefox 151.0, and WebKit 26.5 all parsed
+http://zabbix/graphs?x=1 with the path and query intact. The headless
+test exercised URL parsing only. Address-bar decisions are outside
+the scope of the URL Standard.
