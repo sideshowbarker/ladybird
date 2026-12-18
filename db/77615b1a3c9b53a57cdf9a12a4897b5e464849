@@ -1,28 +1,30 @@
-Ladybird selects the requested tab but asks for attention if a
-page or extension wants a window brought forward while another
-application is active. User actions can still activate the window.
+When another app is active, Ladybird shows a page’s popup without
+activating it, leaves automatic update and restart offers on the
+toolbar, and calls QApplication::alert(). A page in an extension
+window can open a tab or prompt before navigating away without
+raising either window. Extensions can still activate windows.
 
-These comparisons come from reading the sources. Ladybird takes a
-stricter approach to explicit extension requests than either Chrome
-or Firefox. They distinguish requesting focus from drawing attention,
-and both can request activation from the background.
+These comparisons come from reading the browser sources. Ladybird
+runs the focusing steps for window.focus() without asking Qt to
+activate a window. WebKit checks permission in LocalDOMWindow::focus()
+before asking the browser to focus the page.
 
-In Chrome, WindowsUpdateFunction::UpdateWindowState() calls Activate()
-for focus and FlashFrame() for attention. BrowserView forwards both
-to its widget. On macOS, NativeWidgetMac::Activate() requests a window
-state that lets NativeWidgetNSWindowBridge::SetVisibilityState()
-activate the application. NativeWidgetMac::FlashFrame() is a stub.
+In Chrome, Frame::FocusPage() requires transient user activation or
+permission to focus without it. For a popup, NavigateImpl() checks
+for a user gesture. Without one, ScopedBrowserShower calls the
+window’s ShowInactive(). Ladybird checks which app is active when
+the popup appears, even if a gesture opened it.
 
-In Firefox, ext-windows.js calls focus() or getAttention(). The
-focus check in nsGlobalWindowOuter::FocusOuter() lets system callers
-through. For a top-level window, nsFocusManager::RaiseWindow() can
-ask the widget to raise it. On macOS, nsCocoaWindow::SetFocus() can
-activate the application, while nsCocoaWindow::GetAttention() asks
-for Dock attention. On GTK, nsWindow::GetAttention() sets the urgency
-hint on an unfocused window.
+In Firefox, nsGlobalWindowOuter::FocusOuter() uses the result of
+BrowsingContext::CanFocusCheck(). By default a page can raise a
+window it opened when it’s allowed to open popups. For window.open(),
+OpenInternal() checks RevisePopupAbuseLevel() before opening a popup.
+For an allowed popup, SizeOpenedWindow() requests visibility. On
+macOS, nsCocoaWindow::Show() calls makeKeyAndOrderFront on ordinary
+browser windows without explicitly activating the app.
 
-Ladybird’s window.focus() runs the document’s focusing steps without
-asking Qt to activate a window. Blink’s Frame::FocusPage() requires
-transient activation or permission to focus without it. WebKit’s
-LocalDOMWindow::focus() also checks permission before asking the
-browser to focus the page.
+Both browsers let an extension request activation from the background.
+Chrome’s WindowsUpdateFunction::UpdateWindowState() calls Activate().
+In Firefox, ext-windows.js calls focus() as a system caller, which
+passes CanFocusCheck(). On macOS, nsFocusManager::RaiseWindow() can
+then ask nsCocoaWindow::SetFocus() to activate the app.
