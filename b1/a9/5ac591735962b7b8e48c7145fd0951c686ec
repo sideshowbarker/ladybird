@@ -31,3 +31,11 @@ Chrome and WebKit moved a single tall line below padding to the
 next column. Firefox kept it in the first. All three left an exact
 fit in the first column, and none moved an oversized image starting
 at the top of the column intact to the next one.
+
+Ladybird and Chrome move a padded flow root past an earlier sibling
+before breaking inside it. The image or line starts in column 3.
+Firefox keeps both in column 2. WebKit splits the image across
+columns 2 and 3, and puts the line in column 2. With 8px of cloned
+padding around a padded flow root, Ladybird and Chrome put a 152px
+image 8px down in column 2. Firefox keeps it in the first column,
+and WebKit splits it across both columns.
