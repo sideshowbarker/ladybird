@@ -1,0 +1,14 @@
+Ladybird queues one Compositor connection per waiting worker. The
+Browser drops closed or expired workers when another request comes
+in. This limit applies to Ladybird’s IPC. Page scripts can’t send a
+second request on a waiting worker’s connection.
+
+Blink’s SharedGpuContext::CreateContextProviderIfNeeded() waits for
+the main thread to create a context. WebKit’s GPUProcessWebWorkerClient
+reuses the remote rendering backend in ensureRenderingBackend().
+Gecko’s CanvasManagerChild::Get() binds an endpoint and dispatches
+CreateParent() to the main thread for a worker.
+
+In Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5, a worker
+read back 32, 112, 208, 255 on its first OffscreenCanvas draw, as
+in Ladybird with a delayed system probe.
