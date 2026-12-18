@@ -1,0 +1,10 @@
+Ladybird shares an inherited origin with its creator and checks
+domain changes again in the UI process. Independent loads keep
+separate origins even when the scheme, host, and port match.
+
+From reading source, Blink’s DocumentLoader::CalculateOrigin()
+takes the owner’s SecurityOrigin for inherited documents. WebKit’s
+Document::initSecurityContext() calls SecurityPolicy::determineOrigin()
+to reuse the source origin. Gecko’s Document::SetDomain() updates
+the principal and sends the change to the parent process, where
+WindowGlobalParent::RecvSetDocumentDomain() checks it again.
