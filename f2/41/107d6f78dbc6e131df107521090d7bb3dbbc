@@ -1,0 +1,27 @@
+Ladybird places the page and the hover label in the parent Wayland
+surface’s coordinates. The screen’s device pixel ratio divided by
+the output scale gives Qt’s application scale. Dividing the window’s
+device pixel ratio by that gives its platform scale, which can be
+fractional. Ladybird multiplies the widget position by the first,
+divides device offsets by the second, and rounds the resulting edges.
+
+We found the cause in the source and checked it with the geometry
+test. We didn’t reproduce it on a running Wayland desktop. The
+comparisons below are from source too.
+
+Chromium’s WaylandSubsurface::ConfigureAndShowSurface() divides
+the child and parent pixel bounds by the full root surface scale, then
+rounds the relative origin up. For the viewport, WaylandFrameManager::
+ApplySurfaceConfigure() factors out the UI scale. WaylandSurface::
+GetWaylandScale() uses the fractional buffer scale with viewporter
+scaling and the rounded-up integer scale otherwise. Ladybird uses
+the same scale for both edges so adjacent rectangles share an edge.
+
+Firefox’s WaylandSurface::ConfigureFractionalScaleLocked() reads the
+preferred scale in 120ths. NativeLayerRootWayland::CommitToScreen()
+passes the root surface’s GetScale() to the layers. Without protocol
+coordinate scaling, NativeLayerWayland::UpdateLayerPlacementLocked()
+divides the clipped pixel bounds by that scale and rounds the result
+for MoveLocked() and SetViewPortDestLocked(). An application scale
+override in nsIWidget::GetDefaultScale() changes the CSS pixel size
+without changing the surface scale used to place the layer.
