@@ -25,3 +25,9 @@ scrollStateFor() reads the renderer’s layer.
 After a block-to-grid change, Ladybird and Firefox kept the 50px
 offset and the legend stayed put. Chrome reset the offset to zero.
 WebKit kept the offset and scrolled the legend with the content.
+
+Ladybird keeps the 50px offset when a block fieldset loses its
+rendered legend and gets it back. Firefox 151.0 did too. Chrome
+159.0.8154.108 reset the offset, and WebKit 26.5 adjusted it by
+the height of the legend. All three accepted a subsequent write
+of 70px to scrollTop with the legend hidden or visible.
