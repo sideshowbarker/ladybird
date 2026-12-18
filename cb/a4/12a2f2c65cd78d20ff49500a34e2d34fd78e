@@ -1,11 +1,16 @@
-Ladybird offers the HTTP address if the browser resolves the name
-after a single-word search. In source, Firefox’s UrlbarInputBase
-gates checkKeywordURIFixup() on dnsResolveSingleWordsAfterSearch,
-which defaults to zero. Ladybird enables the check by default.
+Ladybird looks up a random hostname once per browsing session. If
+the name resolves, it suppresses every single-word offer for that
+session, even if the network returns different addresses each time.
 
-Chromium’s AlternativeNavigationURLLoader makes a HEAD request and
-ChromeOmniboxNavigationObserver::ShowAlternativeNavInfoBar() offers
-the alternative. Ladybird asks only for addresses, so no HTTP request
-goes to the host until the user follows the link. WebKit’s Mac
-MiniBrowser adds HTTP in “addProtocolIfNecessary:” without offering
-a search alternative. These UI comparisons are from source only.
+In Chromium, IntranetRedirectDetector::FinishSleep() starts three
+requests to random hosts. OnSimpleLoaderComplete() checks if two
+lead to the same domain or host. AlternativeNavigationURLLoader
+also sends a HEAD request for the alternative address. Ladybird
+checks DNS alone, so the host gets no HTTP request until the user
+follows the link above the search results.
+
+In Firefox, UrlbarInputBase gates checkKeywordURIFixup() on the
+dnsResolveSingleWordsAfterSearch preference, which defaults to zero.
+WebKit’s Mac MiniBrowser adds HTTP in “addProtocolIfNecessary:”
+without offering a search alternative. These DNS and notification
+comparisons are from source only.
