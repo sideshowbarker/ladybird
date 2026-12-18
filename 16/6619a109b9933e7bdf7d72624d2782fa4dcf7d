@@ -1,0 +1,23 @@
+Ladybird’s TrackMedia sends the same samples to each live clone of a
+received or generated audio track. Each track has its own sinks and
+can be disabled or stopped independently. The source’s mute changes
+reach all the live clones.
+
+Blink’s DidCloneMediaStreamTrack() connects an audio clone through
+MediaStreamAudioSource::ConnectToInitializedTrack(). In Gecko,
+MediaStreamTrack::CloneInternal() reuses the input track when the
+source has no separate clone. Each track gets its own input port.
+WebKit’s MediaStreamTrackPrivate::clone() gets the source through
+toDataHolder(). By default, RealtimeMediaSource::clone() returns
+the source itself to the clone.
+
+In a local WebRTC loopback at 44.1 and 48 kHz, Chrome 159.0.8154.108,
+Firefox 151.0 and WebKit 26.5 all passed the received tone through a
+clone and an AudioWorkletNode. In Chrome, both the original and the
+clone first produced samples once an audio element played the stream.
+
+At 48 kHz, all three engines played a Web Audio clone and a clone
+of a received track. Disabling that clone left its own clone playing.
+The nested clone got mute and unmute events on renegotiation, and
+played a new tone after both parent tracks stopped. In Chrome this
+required playing the surviving track through the audio element.
