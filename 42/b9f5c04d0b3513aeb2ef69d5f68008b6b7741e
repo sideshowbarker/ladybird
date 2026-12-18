@@ -1,0 +1,10 @@
+Ladybird keeps file-install dialogs open independently of the active
+window. A request from the Hub needn’t belong to that window.
+
+Firefox’s ExtensionsUI.showPermissionsPrompt resolves to false when
+its notification goes away. Chromium’s ExtensionInstallDialogView
+calls OnDialogCanceled on destruction for an unanswered request.
+Ladybird also declines on destruction, but lets the user answer a
+file-install prompt after closing an unrelated browser window.
+
+The comparisons come from reading source only.
