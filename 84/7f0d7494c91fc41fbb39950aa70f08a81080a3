@@ -27,3 +27,25 @@ selection state is kExtendedSelection. Gecko’s nsFrameSelection::
 HandleDrag() extends the selection within the anchor’s subtree.
 WebKit’s EventHandler::updateSelectionForMouseDrag() starts at the
 press when the click placed a caret.
+
+Ladybird fires selectstart inside the text control on press, before
+tracking a drag from the range a focus handler selected. Canceling
+it there keeps the range for the whole gesture. The event stays
+inside the shadow tree, as it does for other text-control presses.
+
+In Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5, a document
+listener saw no selectstart on press or drag in either an input or
+a textarea. With the focus handler selecting 1..3, a drag from 5 to
+10 selected 1..10 in Chrome and Firefox, and 5..10 in WebKit.
+
+A listener inside the shadow tree in Chrome saw one non-composed
+selectstart on the press outside 1..3. Canceling it still let the
+drag extend the range. Blink dispatches it in HandleSingleClick()
+through UpdateSelectionForMouseDownDispatchingSelectStart(), but
+UpdateSelectionForMouseDrag() can still extend a range.
+
+Ladybird honors cancellation as it does for other presses. From
+source, WebKit clears m_mouseDownMayStartSelect on cancellation in
+updateSelectionForMouseDownDispatchingSelectStart(). In Gecko,
+DetermineSelectstartEventTarget() suppresses the event for text
+controls with the default preference.
