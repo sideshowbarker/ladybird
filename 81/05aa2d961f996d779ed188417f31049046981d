@@ -16,9 +16,19 @@ and Firefox. WebKit differed on 99 pixels. Blink resolves the center
 in CSSConicGradientValue::CreateGradient. Gecko resolves it in
 ComputeConicGradientProperties and WebKit in createPlatformGradient.
 
-Ladybird repeats the interval between stops and sizes a full-box
-gradient against the snapped positioning area. Blink uses that
-area in BackgroundImageGeometry::CalculateFillTileSize and adjusts
-the radii in AdjustGradientRadiiForOffsetRange. Across all eight
-backgrounds and eight border images, every pixel mismatch count
-against Chrome was within the spread from Firefox and WebKit.
+Ladybird repeats the interval between stops. Blink adjusts the radii
+in AdjustGradientRadiiForOffsetRange. Across all eight backgrounds
+and eight border images, every pixel mismatch count against Chrome
+was within the spread from Firefox and WebKit.
+
+Ladybird resolves each gradient against the snapped tile it paints
+or the raster it repeats. A 100.5px tile offset by .5px snapped to
+100px. With the width set explicitly, the default conic center
+matched 50px in Ladybird, Chrome, Firefox and WebKit.
+
+WebKit snaps the tile at the destination origin when painting in
+pixelSnapBackgroundImageGeometryForPainting. Gecko scales the center
+in nsCSSGradientRenderer::BuildWebRenderDisplayItems. With an auto
+width, Blink uses the snapped area in BackgroundImageGeometry::
+CalculateFillTileSize. In that case, Chrome and WebKit differed
+from the 50px reference by 50 pixels. Firefox matched it.
