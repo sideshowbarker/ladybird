@@ -1,6 +1,8 @@
-Ladybird looks up a random hostname once per browsing session. If
-the name resolves, it suppresses every single-word offer for that
-session, even if the network returns different addresses each time.
+Ladybird shares a random-host probe across searches in a browsing
+session. If the name resolves, Ladybird suppresses offers even if
+the addresses differ. Replacing the client or changing DNS settings
+invalidates the result. A failed probe allows no offer, and the
+next search tries another random name.
 
 In Chromium, IntranetRedirectDetector::FinishSleep() starts three
 requests to random hosts. OnSimpleLoaderComplete() checks if two
