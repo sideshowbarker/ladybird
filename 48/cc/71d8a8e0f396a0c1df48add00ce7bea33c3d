@@ -39,10 +39,16 @@ at a .5px offset, a 5.375px linear stop matched one at 51.190476%
 in Ladybird, Chrome, Firefox and WebKit. At an integer origin, the
 two stops differed in WebKit, which snapped the width to 11px.
 
-Conic stops are angles. Ladybird keeps the center relative to the
-raster, so the default center of a 100.5px tile matches 50.5px in
-its 101px raster. Scaling the raster back to the destination also
-scales any absolute center offset.
+Ladybird also resolves conic centers in the destination tile. On
+a repeated 10.5px square tile, a center at 10.5px on both axes
+matched the bottom right corner in Ladybird, Chrome, Firefox and
+WebKit. The test paints a 32px square at a .5px offset on both
+axes. With a 105px square, WebKit drew the two cases differently.
+
+On a 100.5px tile, the default center stays at 50.25px. Keeping an
+explicit 50.5px center at 50.5px reduced the pixel count above a
+25% RGB error threshold from 150 to 0 against Chrome, 300 to 250
+against Firefox and 1000 to 850 against WebKit.
 
 Blink divides lengths by the gradient length in CSSGradientValue::
 AddStops. WebKit does the same in resolveColorStopPosition. Gecko
