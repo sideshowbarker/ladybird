@@ -1,0 +1,18 @@
+Ladybird shares a random-host probe across searches in a browsing
+session. If the name resolves, Ladybird suppresses offers even if
+the addresses differ. Replacing the client or changing DNS settings
+invalidates the result. A failed probe allows no offer, and the
+next search tries another random name.
+
+In Chromium, IntranetRedirectDetector::FinishSleep() starts three
+requests to random hosts. OnSimpleLoaderComplete() checks if two
+lead to the same domain or host. AlternativeNavigationURLLoader
+also sends a HEAD request for the alternative address. Ladybird
+checks DNS alone, so the host gets no HTTP request until the user
+follows the link above the search results.
+
+In Firefox, UrlbarInputBase gates checkKeywordURIFixup() on the
+dnsResolveSingleWordsAfterSearch preference, which defaults to zero.
+WebKit’s Mac MiniBrowser adds HTTP in “addProtocolIfNecessary:”
+without offering a search alternative. These DNS and notification
+comparisons are from source only.
