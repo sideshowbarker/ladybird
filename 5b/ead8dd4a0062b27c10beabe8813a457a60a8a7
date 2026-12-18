@@ -32,3 +32,8 @@ the default manifest settings. WebKit checks the serialization mode
 in usesStructuredCloneMessageSerialization before encoding replies.
 
 The comparison for WebKit comes from reading source only.
+
+Ladybird still sends JSON to a native host. Firefox does too, in
+NativeMessaging.sys.mjs, and Chromium’s GetSerializationFormat picks
+JSON for a native channel. WebKit’s WebExtensionAPIPort leaves native
+targets out of structured cloning. This comes from reading source only.
