@@ -14,7 +14,11 @@ unprefixed SpeechRecognitionEvent. Gecko declares a legacy factory
 function for recognition and the grammar list behind a preference.
 Firefox 151.0 exposed none of the three prefixed names.
 
-Ladybird stores the grammar text in a data URL and preserves the
-weight, as Blink does in SpeechGrammarList::addFromString(). Gecko
-stores the text directly in SpeechGrammarList::AddFromString() and
-ignores the weight. WebKit has no SpeechGrammarList.
+The spec deprecates grammars but still recommends a data URL for
+addFromString(). Ladybird encodes the text with the URL component
+percent-encode set, and keeps the weight. Blink also creates a data
+URL in SpeechGrammarList::addFromString(), but leaves slashes bare
+and escapes apostrophes. The spec requires neither substitution.
+
+Gecko stores the text directly in SpeechGrammarList::AddFromString()
+and ignores the weight. WebKit has no SpeechGrammarList.
