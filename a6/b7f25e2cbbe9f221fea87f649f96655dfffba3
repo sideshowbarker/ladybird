@@ -9,3 +9,16 @@ bindings in CommandService::CanAutoAssign, and WebKit leaves event
 routing to the host through WebExtensionContext::performCommand.
 Ladybird reserves browser keys and keeps all shortcuts local to the
 browser, even when a manifest asks for global handling.
+
+Ladybird checks digit shortcuts in the focused browser control with
+the same key and modifiers it uses after a page handles a key. On
+AZERTY, QXkbCommon::possibleKeyCombinations can use Shift to produce
+the digit and leave only Ctrl for a tab shortcut. The window accepts
+the exact extension binding before Qt can select that tab.
+
+Firefox uses KeymapWrapper::ComputeDOMKeyCode for both levels of
+the digit row. Chromium maps the ampersand key to the digit 1 in
+XkbKeyboardLayoutEngine::DifficultKeyboardCode. Ladybird follows
+both for the exact binding. WebKit’s WebExtensionCommand::matchesEvent
+has no digit fallback. This comparison of digit shortcuts comes
+from reading the engine sources only.
