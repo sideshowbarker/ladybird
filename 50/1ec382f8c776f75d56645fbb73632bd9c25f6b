@@ -1,0 +1,17 @@
+Ladybird validates document.domain before ignoring assignments in
+origin-keyed clusters. It defaults to site-keyed clusters and honors
+Origin-Agent-Cluster on secure responses.
+
+On UChicago’s class search, which sends Origin-Agent-Cluster: ?0,
+Chrome 159, Firefox 151, and WebKit 26.5 all end with document.domain
+set to ais.uchicago.edu, and settle after one reload.
+
+From reading source, Chrome’s Document::setDomain() checks the
+agent cluster key before calling SetDomainFromDOM(). Chrome defaults
+to origin-keyed clusters, as determined by SiteIsolationPolicy::
+AreOriginAgentClustersEnabledByDefault(). Firefox and Safari default
+to site-keyed clusters. Gecko’s Document::SetDomain() checks its
+DocGroup’s IsOriginKeyed(), set from the header (or a default) in
+DocumentLoadListener::TriggerRedirectToRealChannel(). And WebKit’s
+Document::setDomain() checks originAgentCluster(), set only for a true
+header value on a secure response, by obtainOriginAgentClusterPolicy().
