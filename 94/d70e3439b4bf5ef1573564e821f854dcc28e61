@@ -10,3 +10,18 @@ Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all reported
 400px of scrollable height and scrolled at least 200px. Scrolling
 a padded flex fieldset 50px moved only its contents in Chrome and
 Firefox. Ladybird follows those two and the HTML rendering rules.
+
+Ladybird uses the same scrolling box for scroll-state queries and
+scrollBy(). Switching a fieldset from block to grid adds a wrapper,
+and removing it mustn’t restore a stale scroll direction. In Chrome
+159.0.8154.108, both queries matched on a regular scroller but
+neither matched on a fieldset. Blink’s ScrollStateQuerySnapshot::
+UpdateSnapshot() asks the fieldset itself for its scrollable area.
+Neither Firefox 151.0 nor WebKit 26.5 matched either query on the
+fieldset or the regular scroller. In Gecko, ContainerType checks
+the scroll-state preference before accepting SCROLL_STATE. WebKit’s
+scrollStateFor() reads the renderer’s layer.
+
+After a block-to-grid change, Ladybird and Firefox kept the 50px
+offset and the legend stayed put. Chrome reset the offset to zero.
+WebKit kept the offset and scrolled the legend with the content.
