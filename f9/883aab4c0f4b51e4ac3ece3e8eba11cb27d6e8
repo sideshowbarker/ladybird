@@ -31,3 +31,23 @@ rendered legend and gets it back. Firefox 151.0 did too. Chrome
 159.0.8154.108 reset the offset, and WebKit 26.5 adjusted it by
 the height of the legend. All three accepted a subsequent write
 of 70px to scrollTop with the legend hidden or visible.
+
+Ladybird applies the same scroll settings to a fieldset as to a div.
+The anonymous box has the scroll range, so its derived style also
+gets the overscroll behavior, scrollbar width, snap type and scroll
+padding. WebKit reads the layer renderer in RenderLayerScrollableArea::
+verticalOverscrollBehavior() and scrollbarWidthStyle(). Blink’s
+LayoutFieldset::UpdateAnonymousChildStyle() transfers overflow and
+scrollbar-gutter but omits these. Gecko’s ScrollContainerFrame::
+GetOverscrollBehaviorInfo() and NeedsScrollSnap() read the inner
+frame’s style. The rule for the anonymous content box in forms.css
+inherits overflow but omits the scroll settings.
+
+WebKit 26.5 kept the parent still for contain and none, and let it
+scroll 50px for auto. Chrome 159.0.8154.108 chained all three on the
+fieldset, though it honored containment on the div. Firefox 151.0
+chained all three even on the control div. With mandatory snapping
+and 10px or 20px of scroll padding, WebKit snapped a 75px scroll to
+90px or 80px on both elements. Chrome and Firefox snapped only the
+div. Ladybird follows WebKit so adding a legend doesn’t change the
+scroll settings that apply to the fieldset.
