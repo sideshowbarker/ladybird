@@ -18,3 +18,18 @@ dispatches CreateParent() to the main thread. If there’s no image
 bridge, CanvasRenderingContext2D::TryAcceleratedTarget() can fail
 and leave the canvas to try a shared or basic target. Ladybird waits
 for its Compositor since it owns the worker’s canvas storage.
+
+Ladybird retries a failed worker connection once per Compositor
+generation. On restart it reconnects page processes before allocating
+connections for waiting workers. Both choices concern Ladybird’s IPC.
+
+In Blink, SharedGpuContext::CreateContextProviderIfNeeded() checks
+for a lost context before reusing its provider. In Gecko, a failed
+endpoint bind makes CanvasManagerChild::Get() return null without
+caching the manager. In WebKit, RemoteRenderingBackendProxy checks
+for a connection in ensureGPUProcessConnection() and creates one if
+needed. Those paths don’t establish a common retry limit or ordering.
+
+In Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5, three workers
+each wrote and read four OffscreenCanvas pixels. All read back the
+same RGBA values (32, 112, 208, 255), with or without a page draw.
