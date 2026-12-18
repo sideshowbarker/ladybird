@@ -20,3 +20,14 @@ From reading its source only: Chromium allows such a request in
 url_request_util::AllowCrossRendererResourceLoad(), when the initiator
 is an opaque origin with the extension’s origin as its precursor and the
 requesting process may host that extension.
+
+The process that hosts those sandboxed documents takes a srcdoc or data
+document only when the extension’s page, or a document that the process
+already hosts, started its navigation. A document that a page embedding
+the extension’s page navigated one of its frames to goes with that
+page’s documents instead. From reading their source only: Chromium’s
+RenderFrameHostManager::DetermineSiteInstanceForURL() places a
+subframe’s data document by the SiteInstance of the document that
+started the navigation, when CanUseSourceSiteInstance() allows it. And
+Firefox’s IsolationOptionsForNavigation() in ProcessIsolation.cpp places
+a document with a null principal by its precursor principal.
