@@ -16,7 +16,8 @@ reports “”. Firefox stored and reported the media key’s name.
 
 From source, Firefox’s ShortcutUtils.validate and ExtensionShortcuts
 distinguish suggested keys from updates. Ladybird also limits the
-manifest to F1 through F12 and leaves global commands unassigned.
-Chromium checks conflicts in CommandService::CanAutoAssign and in
+manifest to F1 through F12. A command marked global keeps its suggested
+key as an ordinary shortcut, as getAll() reported in the Firefox 162.0.1
+run. Chromium checks conflicts in CommandService::CanAutoAssign and in
 AddKeybindingPref. WebKit’s parseCommandShortcut requires modifiers
 and WebExtension::populateCommandsIfNeeded limits assignments.
