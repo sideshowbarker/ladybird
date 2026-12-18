@@ -1,0 +1,17 @@
+Ladybird clones extension messages into the receiving realm and
+copies buffers without transferring them. It uses the standalone
+storage record for the bytes and rejects shared buffers. Add-ons
+built for Firefox expect to receive typed arrays and cyclic objects.
+
+Firefox uses holdMessage in Messenger.sendRuntimeMessage and in
+Port.sendPortMessage. MessageEvent.emit and Port.recvPortMessage
+deserialize in the world of the recipient. MessageEvent.wrapResponse
+takes both kinds of reply. The parent ignores an uncloneable reply
+in raceResponses. Ladybird matches the observable error strings
+because extensions can compare them.
+
+Chromium selects MessageFromV8UsingJSON unless the manifest opts
+into structured cloning. WebKit also checks the serialization mode
+in usesStructuredCloneMessageSerialization before encoding replies.
+
+The engine comparison is from reading source only.
