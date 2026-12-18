@@ -1,0 +1,41 @@
+Ladybird moves an overflowing first block or line to a fresh column
+if it fits there after any cloned block-start borders and padding.
+CSS Break 3 section 4.1 measures a Class C gap from the content edge.
+Padding alone leaves no such gap, so section 4.4 allows the break as
+a last resort. Section 5.2 truncates the adjoining child margin.
+
+With no height limit, Ladybird lets balancing grow the columns to
+168px to fit the padding and image, as Chrome and Firefox do. WebKit
+keeps the columns at 160px and splits the image. With cloned borders,
+Ladybird, Chrome and Firefox keep the image in the first column when
+the border would leave too little room in the next one.
+
+Chrome 159.0.8154.108 moved the image for padding, a border, a child
+margin, two and three nested blocks, “break-inside: avoid”, balanced
+columns and vertical-rl. Blink’s CalculateBreakAppealBefore() rates
+a break without separation as a last resort. MovePastBreakpoint()
+can still reject an overflowing child. Chrome also moved a 180px
+image below padding in a 160px column. Ladybird leaves it there,
+since another column won’t prevent the overflow.
+
+Firefox 151.0 kept the image and its padding in the first column.
+In Gecko, nsBlockFrame::ReflowBlockFrame() passes a force-fit flag
+to nsBlockReflowContext::PlaceBlock() when IsAdjacentWithBStart()
+puts the block at its parent’s content edge without clearance or
+intruding floats. WebKit 26.5 split the image across the columns.
+RenderBlockFlow::adjustBlockChildForPagination() can propagate the
+pagination strut to the parent at the start of a block. Ladybird
+keeps the image whole, as section 4.5 recommends.
+
+Chrome and WebKit moved a single tall line below padding to the
+next column. Firefox kept it in the first. All three left an exact
+fit in the first column, and none moved an oversized image starting
+at the top of the column intact to the next one.
+
+Ladybird and Chrome move a padded flow root past an earlier sibling
+before breaking inside it. The image or line starts in column 3.
+Firefox keeps both in column 2. WebKit splits the image across
+columns 2 and 3, and puts the line in column 2. With 8px of cloned
+padding around a padded flow root, Ladybird and Chrome put a 152px
+image 8px down in column 2. Firefox keeps it in the first column,
+and WebKit splits it across both columns.
