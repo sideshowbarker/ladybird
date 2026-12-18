@@ -262,6 +262,7 @@ public:
     GC::Ref<WebIDL::Promise> flush_session_history_traversal_queue();
     void exhaust_navigation_rate_limit();
     bool html_parser_body_is_exhausted(DOM::Document&);
+    Utf16String document_source(DOM::Document& document) { return document.source(); }
     bool has_html_parser_end_state(DOM::Document& document) { return document.has_html_parser_end_state(); }
 
     bool has_shadow_root(GC::Ref<DOM::Element>);
