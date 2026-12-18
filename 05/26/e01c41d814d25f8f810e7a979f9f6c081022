@@ -1,0 +1,22 @@
+Ladybird keeps menus open when the user presses Alt, so both B and
+Alt+B open Bookmarks. QMenu::keyPressEvent() already matches both.
+The style hint that lets QMenuBar::eventFilter() track an Alt tap
+also makes QMenu close on Alt down. Disabling it only for QMenu
+preserves keyboard navigation on the bar. QMacStyle already returns
+false for the hint, and the native menu bar doesn’t use QMenu for
+its keyboard input on macOS.
+
+The Linux comparisons are from reading source. Chrome has no File
+menu on a menu bar. In its app menu, MenuController::OnKeyPressed()
+leaves the menu open on Alt. OnWillDispatchKeyEvent() passes bare
+letters to SelectByChar() and skips Alt-modified letters.
+
+In Firefox, nsXULPopupManager::KeyDown() closes a menu-bar popup
+on Alt down. A bare letter goes through HandleShortcutNavigation().
+Alt plus a letter can then pick a top-level menu instead, through
+MenuBarListener::KeyPress(). The app menu is a panel. Its buttons
+don’t have letter navigation in PanelView.keyNavigation(). Tapping
+Alt can close the panel and focus the bar in MenuBarListener::KeyUp().
+
+Ladybird lets Qt handle both forms of the mnemonic, regardless of
+whether the user pressed Alt before or after opening the menu.
