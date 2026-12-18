@@ -12,9 +12,10 @@ deserialize in the world of the recipient.
 Ladybird skips accessors and callable properties in replies. In
 Firefox, MessageEvent.wrapResponse takes either kind of reply. The
 actor clones the value through an Xray. JSXrayTraits::enumerateNames
-filters the keys, as seen with both sendResponse and promises from
-a content script. If cloning still fails, raceResponses ignores
-that reply so another document can answer.
+filters the keys, as seen with sendResponse and promises from a
+content script and from the background page, nested or in arrays.
+A function in a Map is still cloned and fails. If cloning fails,
+raceResponses ignores that reply so another document can answer.
 
 Ladybird matches the error types and text because extensions can
 inspect both. BaseContext.normalizeError preserves a local error
@@ -30,6 +31,4 @@ Headless Chromium 149.0.7827.55 used MessageFromV8UsingJSON with
 the default manifest settings. WebKit checks the serialization mode
 in usesStructuredCloneMessageSerialization before encoding replies.
 
-The comparison for WebKit and the predictions for nested objects,
-inherited accessors, functions in arrays and Maps, and replies
-from the background page come from reading source only.
+The comparison for WebKit comes from reading source only.
