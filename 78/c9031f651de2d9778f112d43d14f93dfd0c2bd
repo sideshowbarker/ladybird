@@ -1,0 +1,11 @@
+Ladybird rechecks the resting pointer after a frame moves content,
+even when a write to the layout rows invalidates the hit-test items.
+It waits for the next rendering update when the frame no longer
+describes the current layout.
+
+The same principle applies in the other engines. In the sources,
+Blink calls MouseEventManager::RecomputeMouseHoverStateIfNeeded()
+to dispatch a move at the last known position. WebKit does that in
+EventHandler::fakeMouseMoveEventTimerFired(). Gecko schedules the
+move in PresShell::SynthesizeMouseMove() and processes it at refresh
+time in ProcessSynthMouseMoveEvent().
