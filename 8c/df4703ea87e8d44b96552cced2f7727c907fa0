@@ -48,6 +48,16 @@ With 8px of cloned padding around a padded flow root, Ladybird and
 Chrome put a 152px image 8px down in column 2. Firefox kept it in
 the first column, and WebKit split it across both columns.
 
+Moving a flow root keeps its first child’s block-start margin inside
+the padding, so Ladybird counts that margin when it decides if the move
+lets the child fit. With 8px of padding and an 8px margin, it moves the
+whole flow root for a 144px image, as Chrome, Firefox and WebKit all
+do, and likewise when a negative margin cancels the padding. For a
+152px image, it leaves the padding in the first column and truncates
+the margin at the break. All three engines move the flow root to column
+2 there. Chrome then moves the image to column 3, Firefox lets it
+overflow by 8px, and WebKit splits it.
+
 Ladybird moves a block with its first child when their block-start
 margins collapse and the child fits a fresh column. CSS Break 3
 section 5.2 truncates the adjoining margins at an unforced break.
@@ -60,8 +70,3 @@ Gecko’s nsBlockFrame::ShouldApplyBStartMargin() leaves out a margin
 that collapses with the parent’s. In WebKit, RenderBlockFlow::
 adjustBlockChildForPagination() can pass the break up to the parent
 when the child starts at the top of the block.
-
-A flow root keeps the margin inside it. Ladybird leaves a fragment
-of the flow root in column 1 so the image fits whole in column 2.
-Chrome moves the image to column 3. Firefox lets it overflow column
-2, and WebKit splits it between columns 2 and 3.
