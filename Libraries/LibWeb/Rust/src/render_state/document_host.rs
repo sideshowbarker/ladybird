@@ -1090,7 +1090,10 @@ impl DocumentHost {
         if input_event_id < self.newest_pointer_input_event.get() {
             return true;
         }
-        self.newest_pointer_input_event.set(input_event_id);
+        if input_event_id > self.newest_pointer_input_event.get() {
+            self.hover_events_owed.set(None);
+            self.newest_pointer_input_event.set(input_event_id);
+        }
         // NB: Lanes may tick beside a task that handles a press, and no tick hovers a move older than this event.
         self.ticks.note_input_handled(input_event_id);
         false
@@ -1906,6 +1909,24 @@ mod tests {
     fn begin_drain(host: &DocumentHost) {
         *host.flown_style.borrow_mut() = Some(FlownStyle::Draining);
         host.changes.stop_holding_style();
+    }
+
+    #[test]
+    fn a_click_supersedes_a_lane_hover_before_boundary_dispatch() {
+        let host = TestHost::new();
+        let host = host.host();
+        let _ = host.ticks.pointer_moved(super::super::clock::PendingPointer {
+            position: Some(FloatPoint { x: 20.0, y: 20.0 }),
+            buttons: 0,
+            scrolled_since_frame: false,
+            input_event_id: 1,
+        });
+        host.take_clock_lanes_in(1, 1);
+        assert!(host.hover_events_owed.get().is_some());
+
+        assert!(!host.mouse_event_is_outdated(2));
+        assert!(!host.mouse_event_is_outdated(3));
+        assert!(host.take_hover_events_owed().is_none());
     }
 
     #[test]
