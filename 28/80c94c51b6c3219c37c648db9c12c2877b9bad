@@ -1,0 +1,10 @@
+Ladybird uses one U+FFFC per embedded child in the AT-SPI text of a
+heading or list item. Qt lacks native Hypertext and Hyperlink, so
+Orca resolves the markers by child index, as it does in paragraphs.
+
+In the sources, Gecko maps offsets to children and back through
+HyperTextAccessibleBase::LinkIndexAtOffset() and LinkAt(). Blink
+uses AXPlatformNodeBase::UpdateComputedHypertext() to map embedded
+objects to offsets. WebKit counts the replacement characters in
+AccessibilityObjectAtspi::hyperlinkIndex() and looks up the child
+with hyperlink(). The mapping agrees across all three engines.
