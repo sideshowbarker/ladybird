@@ -1,0 +1,7 @@
+Ladybird drops an older hover when newer mouse input takes over,
+so a click can hide a link without a stale move restoring its URL.
+In the sources, Blink builds the move from the last known position
+in MouseEventManager::RecomputeMouseHoverStateIfNeeded(). WebKit
+cancels a scheduled move with EventHandler::cancelFakeMouseMoveEvent().
+Gecko records the mouse location on press and release in PresShell
+and uses PresShell::ProcessSynthMouseMoveEvent() for a later move.
