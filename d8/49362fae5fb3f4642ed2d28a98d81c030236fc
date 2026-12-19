@@ -32,10 +32,18 @@ next column. Firefox kept it in the first. All three left an exact
 fit in the first column, and none moved an oversized image starting
 at the top of the column intact to the next one.
 
-Ladybird and Chrome move a padded flow root past an earlier sibling
-before breaking inside it. The image or line starts in column 3.
-Firefox keeps both in column 2. WebKit splits the image across
-columns 2 and 3, and puts the line in column 2. With 8px of cloned
-padding around a padded flow root, Ladybird and Chrome put a 152px
-image 8px down in column 2. Firefox keeps it in the first column,
-and WebKit splits it across both columns.
+After a 10px header, Ladybird leaves the flow root’s 8px of padding
+in the first column when the image or line needs all 160px of the
+next one. That saves a break, as CSS Break 3 section 4.5 recommends.
+A 152px image fits with the padding, so the whole flow root moves.
+
+WebKit leaves the padding in the first column for the line, too,
+but moves the flow root whole for the image, and splits the image
+across columns 2 and 3. Firefox moves the flow root whole to column
+2, where the image or line overflows it by 8px. Chrome moves the flow
+root to column 2, then the image or line to column 3, outside the
+container. So for the image, Ladybird matches no engine.
+
+With 8px of cloned padding around a padded flow root, Ladybird and
+Chrome put a 152px image 8px down in column 2. Firefox kept it in
+the first column, and WebKit split it across both columns.
