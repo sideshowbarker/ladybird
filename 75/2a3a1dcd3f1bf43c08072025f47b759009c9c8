@@ -1,0 +1,18 @@
+Ladybird warns in the page’s console when no application handles
+a URL the page asks to open. Only a request from the browser UI
+gets a dialog. The dialog comparisons below are from source.
+
+Gecko’s nsDocShell::FilterStatusForErrorPage() suppresses the error
+NS_ERROR_UNKNOWN_PROTOCOL for ordinary pages. System principals
+and extensions with an add-on policy are exceptions.
+
+On macOS and Windows, Chromium’s RunExternalProtocolDialogWithDelegate()
+in external_protocol_handler.cc reports a console error and returns
+without a dialog when the system has no program for the scheme.
+
+WebKit’s PolicyChecker passes cannotShowURLError to its client via
+handleUnimplementablePolicy(). Safari’s UI is closed-source.
+
+Runs in Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5 checked
+that the page sees the same beforeunload and navigate events and
+history.length as in Ladybird.
