@@ -1,8 +1,8 @@
 Ladybird gives content scripts handles for objects in the page’s
 realm. Only a clone can give the page a callable function. The page
 gets a function of its own realm that clones the arguments together
-and the result separately. A raw assignment gives the page an opaque
-object with no reference to the content script’s object.
+and the result separately. Through wrappedJSObject, the page gets
+an opaque object for a raw content-script object.
 
 Firefox 162.0.1 gave the page a mutable clone, kept raw objects
 opaque, and used the page’s Function prototype for a cloned function.
@@ -13,6 +13,19 @@ Sandbox.cpp’s SandboxCloneInto calls XPCComponents.cpp’s
 xpc::CloneInto, which calls StackScopedClone in ExportHelpers.cpp.
 The probe’s two clone errors and the property-access error keep
 their exact messages because scripts can observe them.
+
+On a filtered view, Ladybird writes own data properties. Firefox
+162.0.1 updated a writable property, replaced a configurable setter,
+and created a property over an inherited setter or a missing key.
+Neither setter ran. A page function could be stored but stayed hidden.
+A raw content-script function or object threw an Error. Ladybird keeps
+the observable error text from JSXrayTraits::defineProperty().
+
+When the extension unloads, Ladybird stops calls to cloned functions
+in that load’s content-script realms. Firefox 162.0.1 threw a TypeError
+with the message “can’t access dead object” for a saved clone. In
+ExtensionContent.sys.mjs, ContentScriptContextChild closes the sandbox
+with Cu.nukeSandbox(). The page can observe the exception message.
 
 Chromium has no such APIs. Its isolated content scripts share the
 DOM with the page. In extensions/renderer/script_injection.cc,
