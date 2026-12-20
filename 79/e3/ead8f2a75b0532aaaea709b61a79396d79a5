@@ -20,3 +20,13 @@ widget request vertical-text too. Chromium can also ask Wayland for
 the vertical-text shape. On Windows, all three load a resource.
 Ladybird draws the beam on Windows and when the Linux cursor theme
 has no cursor for vertical text.
+
+On X11, Ladybird uses the configured cursor size in native pixels,
+or gets the display’s default size from XcursorGetDefaultSize().
+Qt’s xcb backend takes the hotspot in native pixels too. On
+Wayland, Ladybird scales the theme size by the device pixel ratio
+and gives Qt the hotspot in logical pixels.
+
+On X11, Ladybird gets the cursor theme from XcursorGetTheme(), which
+checks XCURSOR_THEME and then the Xcursor.theme resource. On Wayland,
+where there’s no resource database, it reads just XCURSOR_THEME.
