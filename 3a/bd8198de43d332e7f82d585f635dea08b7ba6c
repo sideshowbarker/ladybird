@@ -39,3 +39,32 @@ would leave the scheme unchanged. Firefox selects the upgrade alone
 before NetworkIntegration.applyUpgradeScheme() runs. For HTTPS we
 follow Chromium, where RulesetMatcherBase::CreateUpgradeAction() in
 ruleset_matcher_base.cc returns no action for a secure URL.
+
+Ladybird groups HTTP methods as Chromium does. RequestParams in
+request_params.cc calls GetRequestMethod() in utils.cc, which maps
+unlisted HTTP methods to the “other” category. The RequestMethod
+enum in declarative_net_request.webidl limits rule conditions to
+those categories. In Firefox, RequestDetails.fromChannelWrapper() in
+ExtensionDNR.sys.mjs lowercases the method and RequestEvaluator compares
+it literally in #matchesRuleCondition(). RuleValidator accepts any
+lowercase method in #checkCondRequestMethods().
+
+Ladybird lets any extension append after an append. Only the one that
+sets a header may append after that set, and none may change a removed
+header. In web_request_api_helpers.cc, Chromium checks each operation
+against the first with DNRHeaderAction::ConflictsWithSubsequentAction().
+In Firefox, ModifyHeadersBase checks the rule manager even after
+an append in #isOperationAllowed() in ExtensionDNR.sys.mjs, so only
+the same extension may append.
+
+When a rule redirects an image to an extension file, Ladybird checks
+the origin of the page that requested the image. In Chromium, the
+check in web_request_proxying_url_loader_factory.cc starts with
+InProgressRequest::IsRedirectSafe() passing the original initiator
+to IsResourceWebAccessibleRedirect(). For ordinary Manifest V3 entries
+in web_accessible_resources_info.cc, IsResourceWebAccessibleImpl()
+checks that initiator against the matches of each entry. In Firefox,
+NetworkIntegration.applyRedirect() in ExtensionDNR.sys.mjs calls
+redirectTo(). In nsContentSecurityManager.cpp, AsyncOnChannelRedirect()
+checks the new channel and the principal of the redirecting channel,
+so the file must also be accessible to the host of the original image.
