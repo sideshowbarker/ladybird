@@ -27,14 +27,18 @@ ExtensionContent.sys.mjs, ContentScriptContextChild.close() calls
 Cu.nukeSandbox(). Ladybird keeps the error message because the page
 can observe it on every call to the saved function.
 
-Ladybird cancels the timers of an unloaded content script and drops
-its pending scripts by load serial. In Firefox 162.0.1, neither the
-timer callback nor the pending document_idle script ran after an
-uninstall or runtime.reload(). Only the replacement script ran after
-reload. Its timer read and wrote through both kinds of page handle,
-called the page function, and used it as a constructor. Once the
-wait ends, Script.inject() in ExtensionContent.sys.mjs checks that
-the context still has a contentWindow.
+In Ladybird, a content script keeps running after its extension unloads
+or reloads, and only its calls of the extension’s API fail. But every
+page handle it kept then throws “can’t access dead object”, and so do
+wrappedJSObject, XPCNativeWrapper(), and cloneInto(). Ladybird also
+drops the extension’s pending scripts by load serial. In Firefox
+162.0.1, none of the old script’s callbacks ran after an uninstall or
+runtime.reload(): not its event listener, MutationObserver, promise
+reaction, animation frame, or timer. Nor did the pending document_idle
+script. Only the replacement script ran after a reload, and its
+callbacks read and wrote through both kinds of page handle, called the
+page function, and constructed it. After its wait, Script.inject() in
+ExtensionContent.sys.mjs checks for the context’s contentWindow.
 
 Chromium removes pending injections in ScriptInjectionManager::
 OnExtensionUnloaded(). WebKit drops registered user scripts from
