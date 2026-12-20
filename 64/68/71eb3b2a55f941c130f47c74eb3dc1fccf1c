@@ -1,0 +1,20 @@
+Ladybird keeps an exposed child at each U+FFFC in a heading or list
+item. Orca reads inline sections with the surrounding text. A link
+at the end of either block ends the sentence, so Orca can announce
+the end of a list before it reads the following paragraph.
+
+Chromium 149.0.7827.0 and Firefox 151.0 both exposed the text of a
+plain span inline and a marker for each em, strong, paragraph, link
+and image in these examples. Both also exposed a marker for the div
+in a list item. Ladybird inlines that unnamed generic container.
+
+In Blink, BrowserAccessibilityAuraLinux::GetHypertext() uses the
+platform node. AXPlatformNodeBase::UpdateComputedHypertext() inlines
+text children and maps other children to markers. Gecko uses each
+child’s AppendTextTo() in HyperTextAccessibleBase::TextSubstring().
+WebKit’s AccessibilityObjectAtspi::hyperlinkIndex() counts markers
+to identify the exposed child at an offset.
+
+Orca 50.3 also skipped the list exit in Firefox when the last item
+was just a link. Ladybird preserves the announcement it gave when
+the list item exposed the link text as its own.
