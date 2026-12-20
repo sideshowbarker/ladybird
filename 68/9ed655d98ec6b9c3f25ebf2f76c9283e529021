@@ -1,0 +1,13 @@
+Ladybird keeps links inline for Orca, and ends a sentence after
+a link that ends a heading or list item. With Orca 50.3, reading
+from the first character of the link in “Before After” returned
+both words. In Firefox 151.0, Orca skipped “leaving list.” after
+a link-only list item. Ladybird keeps that announcement by giving
+the next paragraph its own sentence.
+
+Orca’s web.Utilities._get_sentence_contents_at_offset_internal()
+uses is_text_block_element() in both directions. And for a block,
+the web speech generator skips the accessible name. Reading the
+same link twice can then append another voice to the cached text
+in SpeechGenerator._generate_text_substring(). Say All drops the
+utterance when the voice and string counts differ.
