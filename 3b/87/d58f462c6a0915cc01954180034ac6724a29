@@ -28,11 +28,13 @@ call() and construct() wrap the result for the caller. The property
 check in js/xpconnect/wrappers/XrayWrapper.cpp hides accessors in
 JSXrayTraits::getOwnPropertyFromTargetIfSafe().
 
-Ladybird checks the content script’s realm before calling an exported
-function, just as for a cloned function. After uninstalling the
-extension, Firefox 162.0.1 threw a TypeError with the message “can’t
-access dead object” for both functions. In ExtensionContent.sys.mjs,
-ContentScriptContextChild calls Cu.nukeSandbox() on the issuing sandbox.
+Ladybird checks the issuing realm before calling an exported or
+cloned function. In Firefox 162.0.1, both saved functions threw a
+TypeError after uninstall and after runtime.reload(). The reload
+ran the content script again, and gave the page fresh functions.
+The original references still threw after another injection. In
+ExtensionContent.sys.mjs, ContentScriptContextChild.close() calls
+Cu.nukeSandbox(). Ladybird keeps the exact message the page sees.
 
 In Firefox 162.0.1, writing a primitive through an argument view
 succeeded. A subsequent write of a raw content-script object threw,
