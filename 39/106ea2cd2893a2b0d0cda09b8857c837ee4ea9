@@ -1,0 +1,17 @@
+Ladybird checks the tab, then its user context, then the session
+default for a User-Agent override. The source of Chromium’s BiDi
+mapper uses that order in ContextConfigStorage.getActiveConfig().
+EmulationHandler::ApplyOverrides() sets the request header, and
+Blink’s InspectorEmulationAgent::ApplyUserAgentOverride() supplies
+the value to the renderer.
+
+In Gecko’s source, setUserAgentOverrideForBrowsingContext() sets
+customUserAgent. Navigator::GetUserAgent() reads it, as does the
+HTTP channel in HttpBaseChannel::SetDocshellUserAgentOverride().
+WebKit’s InspectorPageAgent::applyUserAgentOverride() changes the
+value in FrameLoader. Its WebDriver code has no such BiDi command.
+
+Both BiDi implementations reject the empty string. Ladybird accepts
+it because the command takes text and only null clears an override.
+Fetch needs an isomorphically encodable header value, so Ladybird
+rejects invalid header values and code points above U+00FF.
