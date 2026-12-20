@@ -1,0 +1,12 @@
+Ladybird copies a partial file range into a structured message.
+Only a Blob that covers the whole file can send its handle, since
+the handle lets the receiver read every byte of the file.
+
+In the Blink source, Blob::slice() records the slice’s range with
+BlobData::AppendBlob(), and V8ScriptValueSerializer::WriteDOMObject()
+serializes the slice’s handle. WebKit’s Blob::slice() registers
+a URL for the range with registerInternalBlobURLForSlice(), and
+SerializedScriptValue writes that URL. Gecko’s IPCBlobUtils::Serialize()
+gets a SlicedInputStream from FileBlobImpl::CreateInputStream() for
+a partial range. Ladybird has no such intermediary for a file handle,
+so it reads the slice at serialization time.
