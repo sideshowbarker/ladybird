@@ -1,0 +1,7 @@
+Ladybird exposes a click listener on the element itself as Press,
+including a listener for an onclick attribute. This matches the
+click case in Gecko’s LocalAccessible::GetActionRule(), which asks
+nsCoreUtils::HasClickListener(). Blink’s AXNodeObject::IsClickable()
+and WebKit’s AccessibilityNodeObject::hasClickHandler() also count
+other mouse listeners. Ladybird limits this to click, the event its
+press action dispatches. The comparison is from source.
