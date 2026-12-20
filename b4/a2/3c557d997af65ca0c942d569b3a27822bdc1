@@ -1,0 +1,9 @@
+Ladybird transfers an RTCDataChannel with postMessage() to a dedicated
+worker, and the channel in the sending realm becomes detached. Blink
+does the same, in V8ScriptValueSerializerForModules, behind its
+TransferableRTCDataChannel feature, which ships enabled (status
+"stable"), and rejects a channel listed twice in the transfer list.
+WebKit’s SerializedScriptValue transfers it as RTCDataChannelTransferTag,
+and Gecko’s StructuredCloneHolder transfers it through
+RTCDataChannel::DataHolder; both expose the interface in workers. These
+engine claims come from reading their sources, not from running them.
