@@ -12,9 +12,11 @@ both auto on editable elements and text on boxes. Ladybird follows
 Blink for text, including on inputs and textareas whose default
 style specifies that cursor.
 
-On macOS, all three use NSCursor.IBeamCursorForVerticalLayout.
-On Linux, Chromium’s CursorNamesFromType(), WebKitGTK and Gecko’s
-GTK widget request vertical-text. Chromium can also ask Wayland
-for the vertical-text shape. On Windows all three load a cursor
-resource. Qt has no such standard shape, so Ladybird uses the same
-outlined pixmap on all four backends.
+On macOS, Ladybird takes the image and hotspot from the same system
+cursor as all three engines, NSCursor.IBeamCursorForVerticalLayout.
+On Linux, Ladybird asks libXcursor for the theme’s vertical-text
+cursor. Chromium’s CursorNamesFromType(), WebKitGTK and Gecko’s GTK
+widget request vertical-text too. Chromium can also ask Wayland for
+the vertical-text shape. On Windows, all three load a resource.
+Ladybird draws the beam on Windows and when the Linux cursor theme
+has no cursor for vertical text.
