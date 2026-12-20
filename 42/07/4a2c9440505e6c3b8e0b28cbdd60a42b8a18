@@ -27,6 +27,21 @@ names in #checkCondRequestMethods(). RequestDetails.fromChannelWrapper()
 lowercases the method, and RequestEvaluator compares it literally
 in #matchesRuleCondition().
 
+Ladybird gives WebSockets no HTTP method for rule matching. In
+Chrome for Testing 154.0.8037.57, a ws:// connection opened with a
+block rule for GET, and failed with one for the WebSocket resource
+type. For excludedRequestMethods we followed the documentation for
+RuleCondition.requestMethods in declarative_net_request.webidl.
+We didn’t measure that case. In Chromium, RequestParams passes the
+URL scheme check to GetRequestMethod() in utils.cc, which returns
+RequestMethod_NON_HTTP even for a GET handshake.
+
+In Firefox, RequestDetails.fromChannelWrapper() lowercases the
+channel method and RequestEvaluator checks it in #matchesRuleCondition()
+in ExtensionDNR.sys.mjs. In WebKit, ruleInWebKitFormat expands the
+method conditions into separate content-blocking rules in the file
+_WKWebExtensionDeclarativeNetRequestRule.mm.
+
 When A and B both appended to X-App, Chrome returned “b, a” and
 Firefox returned “b”. When A set X-Set and B appended to it, both
 returned “b”. In ruleset_manager.cc, Chromium’s RulesetManager
