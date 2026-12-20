@@ -1,0 +1,19 @@
+Ladybird checks a fallback face’s nominal glyph for each letter or
+number on Linux. A font can map a character to an empty glyph, so
+the character map alone can’t tell if the face draws the letter.
+
+In Gecko, gfxPlatformFontList::SystemFindFontForChar() tries common
+families before GlobalFontFallback(). On Linux, the fontconfig
+backend’s gfxFontconfigFontEntry::ReadCMAP() reads the face’s cmap
+when the face has that table.
+
+On Linux, Blink’s FontCache::PlatformFallbackFontForCharacter()
+calls GetFontForCharacter(). In Chromium, gfx::CachedFontSet::
+GetFallbackFontForChar() takes the first font in fontconfig order
+whose character set includes the character.
+
+WebKit’s FreeType backend uses FontSetCache::bestForCharacters()
+to find the first face covering a cluster, or the one missing the
+fewest characters. These are source comparisons. Neither of the
+per-character lookups guarantees coverage of a whole text run, and
+Ladybird’s check for empty bounds goes beyond character coverage.
