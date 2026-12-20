@@ -1,0 +1,6 @@
+Ladybird counts Blob bytes without reading them when a WebSocket is
+closing or closed. Blink uses the size in DOMWebSocket::send. WebKit
+does the same in WebSocket::send and also counts framing overhead.
+Gecko creates an input stream in WebSocket::Send, then the overload
+taking the stream counts the bytes and returns without sending the
+stream. The comparison is from source.
