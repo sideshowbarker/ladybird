@@ -1,0 +1,12 @@
+Ladybird queues a networking task to end the time in which a data
+channel can be transferred. A send attempt ends it immediately.
+Transfer closes the original object without firing a close event
+and forwards events and commands between the two event loops.
+
+From source inspection, Blink’s RTCDataChannel::RegisterObserver()
+clears is_transferable_, and TransferUnderlyingChannel() closes
+the original object. WebKit’s RTCDataChannel::create() queues the
+task that clears m_isDetachable, and detach() saves the handler
+and closes the original. Gecko’s RTCDataChannel::Transfer() saves
+the channel in a DataHolder. Its receiving constructor initializes
+mIsTransferable to false, as Ladybird does.
