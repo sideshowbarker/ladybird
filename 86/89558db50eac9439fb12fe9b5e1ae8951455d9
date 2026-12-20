@@ -1,0 +1,31 @@
+Ladybird stores dynamic rules by extension UUID and keeps session rules
+in memory. Firefox’s ExtensionDNRStore.sys.mjs writes dynamic rules in
+updateDynamicRules(). RuleManager in ExtensionDNR.sys.mjs owns session
+rules. Chromium’s RulesMonitorService in rules_monitor_service.cc has
+UpdateDynamicRules() and UpdateSessionRules(). WebKit keeps its session
+store in memory in declarativeNetRequestSessionRulesStore() in
+WebExtensionContextAPIDeclarativeNetRequest.cpp.
+
+Ladybird uses the limits in Firefox’s ExtensionDNRLimits.sys.mjs,
+including the separate 5000-rule limits. RuleValidator and the quota
+checks in ExtensionDNR.sys.mjs supply the rejection strings extensions
+can compare. Schema errors and unsupported features have local messages.
+
+Ladybird follows CompiledUrlFilter, compareRule(), and RequestEvaluator
+in ExtensionDNR.sys.mjs. Session rules win otherwise equal ties with
+dynamic rules. Across extensions, blocks win over redirects and scheme
+upgrades, then allows. Chromium’s CompositeMatcher::GetAction() in
+composite_matcher.cc and RulesetManager::GetAction() resolve conflicts
+in two stages too. The latter lives in ruleset_manager.cc.
+
+Ladybird checks host access as RequestDetails.canExtensionModify()
+does in ExtensionDNR.sys.mjs. Navigations need no initiator grant.
+The declarativeNetRequest permission alone allows blocking, allowing
+and upgrading. The private-session check follows startDNREvaluation().
+
+As in Firefox’s beforeWebRequestEvent() and NetworkIntegration in
+ExtensionDNR.sys.mjs, listeners see changed headers and can’t override
+a block or redirect. Ladybird checks the current rules at each stage.
+Firefox keeps the matches from the start of the request. Ladybird uses
+reverse load order for ties across extensions. Firefox gives priority
+to the last manager created in getRuleManager().
