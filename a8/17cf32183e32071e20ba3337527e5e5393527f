@@ -21,11 +21,11 @@ Neither setter ran. A page function could be stored but stayed hidden.
 A raw content-script function or object threw an Error. Ladybird keeps
 the observable error text from JSXrayTraits::defineProperty().
 
-When the extension unloads, Ladybird stops calls to cloned functions
-in that load’s content-script realms. Firefox 162.0.1 threw a TypeError
-with the message “can’t access dead object” for a saved clone. In
-ExtensionContent.sys.mjs, ContentScriptContextChild closes the sandbox
-with Cu.nukeSandbox(). The page can observe the exception message.
+Ladybird stops calls to a cloned function when its extension unloads
+or reloads. Firefox 162.0.1 threw a TypeError on both paths. In
+ExtensionContent.sys.mjs, ContentScriptContextChild.close() calls
+Cu.nukeSandbox(). Ladybird keeps the error message because the page
+can observe it on every call to the saved function.
 
 Chromium has no such APIs. Its isolated content scripts share the
 DOM with the page. In extensions/renderer/script_injection.cc,
