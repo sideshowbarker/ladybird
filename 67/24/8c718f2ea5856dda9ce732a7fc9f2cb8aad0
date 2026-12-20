@@ -90,3 +90,31 @@ would leave the scheme unchanged. Firefox selects the upgrade alone
 before NetworkIntegration.applyUpgradeScheme() runs. For HTTPS we
 follow Chromium, where RulesetMatcherBase::CreateUpgradeAction() in
 ruleset_matcher_base.cc returns no action for a secure URL.
+
+Ladybird upgrades a WebSocket from ws to wss before looking up
+cookies or opening the connection. This deliberately differs from
+Chromium. In ruleset_matcher_base.cc, IsUpgradeableUrl() accepts
+only HTTP and FTP. And in web_request_proxying_websocket.cc, the
+WebRequestProxyingWebSocket::ContinueToStartRequest() call to the
+factory uses info_.url. Firefox calls channel.upgradeToSecure()
+in NetworkIntegration.applyUpgradeScheme() in ExtensionDNR.sys.mjs.
+
+Ladybird treats corrupt JSON as an empty ruleset, and replaces it
+only on a successful update. I/O errors fail both reads and updates.
+In Chromium, FileBackedRulesetSource::ReadJSONRules() distinguishes
+these cases in file_backed_ruleset_source.cc. GetNewDynamicRules()
+in file_sequence_helper.cc and the getter both treat malformed JSON
+as an empty set. Ladybird keeps the valid entries of a damaged list,
+as ParseRulesFromJSON() does in file_backed_ruleset_source.cc, too.
+In rules_monitor_service.cc, RulesMonitorService warns the user when
+OnInitialRulesetsLoadedFromDisk() finds a load failure. In Firefox,
+#readStoreData() in ExtensionDNRStore.sys.mjs backs up corrupt data.
+WebKit uses SQLite in declarativeNetRequestDynamicRulesStore() in
+WebExtensionContextAPIDeclarativeNetRequest.cpp.
+
+Ladybird rechecks pending header changes on extension unload and
+permission changes. In Chromium, WebRequestAPI::OnExtensionUnloaded()
+in web_request_api.cc tells the proxies to drop that extension’s
+actions. WebRequestInfo::EraseDNRActionsForExtension() removes them
+in web_request_info.cc. The permission check in Ladybird also covers
+host access lost while a blocking listener decides.
