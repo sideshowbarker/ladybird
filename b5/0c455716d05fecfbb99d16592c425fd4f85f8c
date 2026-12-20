@@ -119,6 +119,16 @@ OnInitialRulesetsLoadedFromDisk() finds a load failure. In Firefox,
 WebKit uses SQLite in declarativeNetRequestDynamicRulesStore() in
 WebExtensionContextAPIDeclarativeNetRequest.cpp.
 
+Ladybird applies the rules that getDynamicRules() reads, even if
+the file was unreadable at startup. The Hub refreshes interception
+before it answers the extension. In the Chromium source, the getter
+in declarative_net_request_api.cc calls ReadJSONRules() and filters
+the result in OnDynamicRulesFetched(). RulesetManager::GetAction()
+uses a separate matcher in ruleset_manager.cc. In the Firefox source,
+RuleManager.getDynamicRules() in ExtensionDNR.sys.mjs returns active
+rules. In WebKit, declarativeNetRequestGetDynamicRules() reads the
+store in WebExtensionContextAPIDeclarativeNetRequest.cpp.
+
 Ladybird rechecks pending header changes on extension unload and
 permission changes. In Chromium, WebRequestAPI::OnExtensionUnloaded()
 in web_request_api.cc tells the proxies to drop that extension’s
