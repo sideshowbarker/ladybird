@@ -24,3 +24,18 @@ Firefox 151.0 reported line 14 for the classic script and 13 for the
 module. Gecko’s nsHtml5Parser::Parse() saves the tokenizer’s line, and
 restores it after a nested write. Ladybird matches Chrome and WebKit, so
 the line points into the text the debugger shows.
+
+Ladybird records the decoded response in Document::source() for plain
+text and JSON. ConnectionFromClient::get_source() passes it to the
+source highlighter, as it does for HTML.
+
+Chrome 159.0.8154.108 and Firefox 151.0 both showed the text of the
+local files. Blink’s HTMLViewSourceParser switches its tokenizer to the
+plaintext state for non-HTML, non-XML input. PumpTokenizer() feeds
+HTMLViewSourceDocument::AddSource(). Gecko’s nsHtml5StreamParser starts
+plain text with StartPlainTextViewSource() and StartPlainText() when the
+parser is in VIEW_SOURCE_PLAIN mode.
+
+WebKit 26.5 canceled direct view-source navigation. Its inspector’s
+SourceCodeTextEditor calls requestContent() on the source object to
+retrieve the contents of the resource.
