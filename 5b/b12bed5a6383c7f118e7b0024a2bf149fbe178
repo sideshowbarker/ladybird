@@ -85,19 +85,26 @@ A redirect to the request URL suppresses header changes in Ladybird. In
 Firefox, RequestEvaluator.evaluateRequest() selects the redirect alone
 before NetworkIntegration.applyRedirect() compares the URLs.
 
-Ladybird still applies header rules on HTTPS and WSS when an upgrade
-would leave the scheme unchanged. Firefox selects the upgrade alone
-before NetworkIntegration.applyUpgradeScheme() runs. For HTTPS we
-follow Chromium, where RulesetMatcherBase::CreateUpgradeAction() in
-ruleset_matcher_base.cc returns no action for a secure URL.
+Ladybird follows Chrome for upgradeScheme on WebSockets. A ws:// URL
+stays on ws:// and header rules still apply, just as they do on HTTPS
+and WSS. In the Chromium source, IsUpgradeableUrl() accepts only HTTP
+and FTP. For any other scheme, RulesetMatcherBase::CreateUpgradeAction()
+in ruleset_matcher_base.cc returns no action. In ruleset_manager.cc,
+RulesetManager still calls GetModifyHeadersActions().
 
-Ladybird upgrades a WebSocket from ws to wss before looking up
-cookies or opening the connection. This deliberately differs from
-Chromium. In ruleset_matcher_base.cc, IsUpgradeableUrl() accepts
-only HTTP and FTP. And in web_request_proxying_websocket.cc, the
-WebRequestProxyingWebSocket::ContinueToStartRequest() call to the
-factory uses info_.url. Firefox calls channel.upgradeToSecure()
-in NetworkIntegration.applyUpgradeScheme() in ExtensionDNR.sys.mjs.
+In the Firefox source, RequestEvaluator.evaluateRequest() selects
+the upgrade alone. NetworkIntegration.applyUpgradeScheme() calls
+upgradeToSecure() in ExtensionDNR.sys.mjs. For a WebSocket, that
+reaches the HTTP handshake through ChannelWrapper::UpgradeToSecure().
+In nsHttpChannel.cpp, StartRedirectChannelToHttps() marks the redirect
+as REDIRECT_STS_UPGRADE. In WebSocketChannel.cpp, WebSocketChannel::
+AsyncOnChannelRedirect() accepts that flag and maps HTTPS to WSS.
+
+In WebKit, ruleInWebKitFormat maps upgradeScheme to make-https in
+_WKWebExtensionDeclarativeNetRequestRule.mm. For ws:// URLs with
+no port or the default port, processContentRuleListsForLoad() in
+ContentExtensionsBackend.cpp sets madeHTTPS. In the source for
+ThreadableWebSocketChannel, validateURL() then changes ws to wss.
 
 Ladybird treats corrupt JSON as an empty ruleset, and replaces it
 only on a successful update. I/O errors fail both reads and updates.
