@@ -1,0 +1,5 @@
+Ladybird lowercases a supplied File type and clears it if any character
+falls outside printable ASCII. This matches the type checks in Blink
+(Blob::NormalizeType), WebKit (Blob::normalizedContentType) and Gecko
+(Blob::MakeValidBlobType). Blink also caps the length at 65535. The
+comparison is from source, for the supplied type on a File.
