@@ -4,18 +4,19 @@ centered, RTL and custom caret-color cases. Blink inserts the hint
 before the editor or its container. Both TextFieldInputType and
 HTMLTextAreaElement do that in UpdatePlaceholderText().
 
+Firefox 151.0 drew the caret over the placeholder in the same cases, the
+centered textarea included. Its page screenshots leave the caret out, so
+those runs were read from a headed Firefox’s Xvfb framebuffer.
+TextControlElement::UpdatePlaceholder() inserts the placeholder after
+the editing root, but nsIFrame::DisplayCaret() puts the caret among the
+outlines, which the display list paints after all of the content.
+
 WebKit 26.5 matched for inputs but covered the caret in a textarea.
 TextFieldInputType::updatePlaceholderText() inserts the placeholder
-before the editor or its container. HTMLTextAreaElement instead
-inserts it after the editor in updatePlaceholderText(). We follow
-Chrome for textareas so the caret stays visible in both controls.
+before the editor or its container. HTMLTextAreaElement instead inserts
+it after the editor in updatePlaceholderText(). We follow Chrome and
+Firefox for textareas, which keeps the caret visible in both controls.
 
-With opacity set to 0.5 on the placeholder, Chrome and WebKit both
-blended its color over the caret. Ladybird keeps that behavior
+With opacity set to 0.5 on the placeholder, Chrome, Firefox and WebKit
+all blended its color over the caret. Ladybird keeps that behavior,
 since opacity gives the placeholder its own stacking context.
-
-Firefox 151.0 captured no caret even in the blank control, so the
-comparison with Gecko is from source only. TextControlElement::
-UpdatePlaceholder() inserts the placeholder after the editing root,
-and nsIFrame::DisplayCaret() adds the caret to the display list
-the frame builder passes it for outlines.
