@@ -1,0 +1,92 @@
+Ladybird follows Chrome where Chrome and Firefox differ because
+declarativeNetRequest is Chrome’s API and Ladybird runs extensions
+from the Chrome Web Store. We measured the results below by running
+Chrome for Testing 154.0.8037.57 and Firefox 162.0.1 headless, with two
+Manifest V3 extensions loaded in order, A then B.
+
+Chrome accepted an empty string for both header operations. The
+server got the empty request header A set, and the page read the
+empty response header A appended. In indexed_rule.cc, Chromium’s
+ValidateHeadersForModification() requires a string value, and in
+http_util.cc, HttpUtil::IsValidHeaderValue() accepts an empty string.
+Firefox rejected both updates. In ExtensionDNR.sys.mjs, RuleValidator
+treats an empty string as missing in #checkActionModifyHeaders(). WebKit
+checks for a string in “_validateHeaderInfoDictionary:isRequestHeader:”
+and accepts an empty string in isHeaderValueValid(). Both are in
+_WKWebExtensionDeclarativeNetRequestRule.mm.
+
+With only “other” in requestMethods, Chrome blocked PROPFIND and
+allowed GET. Firefox allowed both requests. Chrome rejected “propfind”
+in requestMethods. Firefox accepted the rule and blocked PROPFIND.
+Chromium declares requestMethods and excludedRequestMethods in
+declarative_net_request.webidl. Both take only RequestMethod values.
+In request_params.cc, Chromium’s RequestParams constructor calls
+GetRequestMethod() in utils.cc, which groups unlisted HTTP methods under
+“other”. In ExtensionDNR.sys.mjs, RuleValidator accepts lowercase method
+names in #checkCondRequestMethods(). RequestDetails.fromChannelWrapper()
+lowercases the method, and RequestEvaluator compares it literally
+in #matchesRuleCondition().
+
+When A and B both appended to X-App, Chrome returned “b, a” and
+Firefox returned “b”. When A set X-Set and B appended to it, both
+returned “b”. In ruleset_manager.cc, Chromium’s RulesetManager
+visits the newest extension first in GetModifyHeadersActions(). In
+web_request_api_helpers.cc, the first operation determines which
+ones can follow it. DNRHeaderAction::ConflictsWithSubsequentAction()
+allows another extension to append after an append. In Firefox’s
+ExtensionDNR.sys.mjs, ModifyHeadersBase checks in #isOperationAllowed()
+that both operations come from the same extension.
+
+The page on 127.0.0.1 requested images from localhost. Only Chrome
+loaded the redirect to page-host.png, exposed to the page alone.
+Both browsers failed to load target-host.png, exposed only to the
+image host, and private.png, absent from web_accessible_resources.
+In Chromium’s url_request_util.cc, AllowCrossRendererResourceLoad()
+passes the request initiator to IsResourceWebAccessibleRedirect().
+In web_accessible_resources_info.cc, IsResourceWebAccessibleImpl()
+checks the initiating origin against the entry’s matches. In Firefox’s
+ExtensionDNR.sys.mjs, NetworkIntegration.applyRedirect() calls
+redirectTo(). In nsContentSecurityManager.cpp, AsyncOnChannelRedirect()
+checks the new channel and the redirecting channel’s principal.
+
+Ladybird stores dynamic rules by extension UUID and keeps session rules
+in memory. Firefox’s ExtensionDNRStore.sys.mjs writes dynamic rules in
+updateDynamicRules(). RuleManager in ExtensionDNR.sys.mjs owns session
+rules. Chromium’s RulesMonitorService in rules_monitor_service.cc
+has UpdateDynamicRules() and UpdateSessionRules(). WebKit keeps its
+session store in memory in declarativeNetRequestSessionRulesStore() in
+WebExtensionContextAPIDeclarativeNetRequest.cpp.
+
+Ladybird uses the limits in Firefox’s ExtensionDNRLimits.sys.mjs,
+including the separate 5000-rule limits. RuleValidator and the quota
+checks in ExtensionDNR.sys.mjs supply the rejection strings extensions
+can compare. Schema errors and unsupported features have local messages.
+
+Ladybird follows CompiledUrlFilter, compareRule(), and RequestEvaluator
+in ExtensionDNR.sys.mjs. Session rules win otherwise equal ties with
+dynamic rules. Across extensions, blocks win over redirects and scheme
+upgrades, then allows. Chromium’s CompositeMatcher::GetAction() in
+composite_matcher.cc and RulesetManager::GetAction() resolve conflicts
+in two stages too. The latter lives in ruleset_manager.cc.
+
+Ladybird checks host access as RequestDetails.canExtensionModify()
+does in ExtensionDNR.sys.mjs. Navigations need no initiator grant. The
+declarativeNetRequest permission alone allows blocking, allowing and
+upgrading. The private-session check follows startDNREvaluation().
+
+As in Firefox’s beforeWebRequestEvent() and NetworkIntegration in
+ExtensionDNR.sys.mjs, listeners see changed headers and can’t override
+a block or redirect. Ladybird checks the current rules at each stage.
+Firefox keeps the matches from the start of the request. Ladybird uses
+reverse load order for ties across extensions. Firefox gives priority to
+the last manager created in getRuleManager().
+
+A redirect to the request URL suppresses header changes in Ladybird. In
+Firefox, RequestEvaluator.evaluateRequest() selects the redirect alone
+before NetworkIntegration.applyRedirect() compares the URLs.
+
+Ladybird still applies header rules on HTTPS and WSS when an upgrade
+would leave the scheme unchanged. Firefox selects the upgrade alone
+before NetworkIntegration.applyUpgradeScheme() runs. For HTTPS we
+follow Chromium, where RulesetMatcherBase::CreateUpgradeAction() in
+ruleset_matcher_base.cc returns no action for a secure URL.
