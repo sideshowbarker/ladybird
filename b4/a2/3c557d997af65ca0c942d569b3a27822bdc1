@@ -1,12 +1,11 @@
-Ladybird queues a networking task to end the time in which a data
-channel can be transferred. A send attempt ends it immediately.
-Transfer closes the original object without firing a close event
-and forwards events and commands between the two event loops.
+Ladybird reports RTP jitter and round-trip times in seconds, and
+packet timestamps in milliseconds. Gecko’s RTCRtpReceiver::
+GetStatsInternal converts audio jitter from milliseconds and reports
+the signed loss count. Blink’s ToV8Stat passes on the jitter from
+CreateInboundAudioStreamStats and sets lastPacketReceivedTimestamp.
+WebKit’s ReceivedRtpStreamStats::convert and IceCandidatePairStats::
+convert preserve optional measurements, and Stats::convert converts
+the collection time to milliseconds.
 
-From source inspection, Blink’s RTCDataChannel::RegisterObserver()
-clears is_transferable_, and TransferUnderlyingChannel() closes
-the original object. WebKit’s RTCDataChannel::create() queues the
-task that clears m_isDetachable, and detach() saves the handler
-and closes the original. Gecko’s RTCDataChannel::Transfer() saves
-the channel in a DataHolder. Its receiving constructor initializes
-mIsTransferable to false, as Ladybird does.
+This comparison is from local source inspection. The loopback ran
+in test-web only. No other browser was launched for this change.
