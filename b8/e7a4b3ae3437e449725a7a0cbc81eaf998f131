@@ -12,20 +12,11 @@ UpdateComputedHypertext(), and Gecko maps offsets to children with
 HyperTextAccessibleBase::LinkIndexAtOffset() and LinkAt(). WebKit
 counts markers in AccessibilityObjectAtspi::hyperlinkIndex().
 
-Orca 50.3 skipped “leaving list.” in Firefox when a list’s last item
-was just a link. Ladybird’s Orca script ends the block at a trailing
-link, so Orca still announces the end of the list.
-
-Ladybird keeps links inline for Orca, and ends a sentence after
-a link that ends a heading or list item. With Orca 50.3, reading
-from the first character of the link in “Before After” returned
-both words. In Firefox 151.0, Orca skipped “leaving list.” after
-a link-only list item. Ladybird keeps that announcement by giving
-the next paragraph its own sentence.
-
-Orca’s web.Utilities._get_sentence_contents_at_offset_internal()
-uses is_text_block_element() in both directions. And for a block,
-the web speech generator skips the accessible name. Reading the
-same link twice can then append another voice to the cached text
-in SpeechGenerator._generate_text_substring(). Say All drops the
-utterance when the voice and string counts differ.
+Orca 50.3 skipped “leaving list.” in Firefox 151.0 after a list
+item that was just a link. Ladybird’s Orca script keeps such links
+inline, and ends a sentence after a link that ends a heading or a
+list item. So reading from the link’s first character in “Before
+After” returns both words, and Orca still announces the end of the
+list. A link treated as a block would stop Orca from looking back
+past it, since Orca’s web script checks is_text_block_element() in
+both directions when it collects a sentence.
