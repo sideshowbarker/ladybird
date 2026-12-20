@@ -1,6 +1,7 @@
-Ladybird warns in the page’s console when no application handles
-a URL the page asks to open. Only a request from the browser UI
-gets a dialog. The dialog comparisons below are from source.
+Ladybird warns in the top-level document’s console only when that
+document and the initiator of the unhandled request have the same
+origin. Only a browser UI request gets a dialog. The dialog comparisons
+below are from source inspection.
 
 Gecko’s nsDocShell::FilterStatusForErrorPage() suppresses the error
 NS_ERROR_UNKNOWN_PROTOCOL for ordinary pages. System principals
