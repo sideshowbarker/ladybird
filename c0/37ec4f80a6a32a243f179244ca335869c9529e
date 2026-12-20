@@ -1,0 +1,29 @@
+Ladybird gives the surviving view the keys a closed page can no
+longer answer. That lets the browser run a shortcut without sending
+the key to a different document. The engine comparisons here are
+based on source inspection alone.
+
+In Chromium, InputRouterImpl::SendKeyboardEvent() binds the key to a
+weak callback. If the widget goes away while Blink can still reply,
+QueuedWebInputEvent::Dispatch() reports kNotConsumed when the main
+thread has no client. WidgetInputHandlerManager::DispatchEvent() does
+the same without an input handler proxy. KeyboardEventHandled() calls
+RenderWidgetHostImpl::OnKeyboardEventAck(), which offers an unconsumed
+key to the delegate if the widget is visible and the key allows it.
+
+A renderer exit is different. RendererExited() hides the widget and
+makes no such reply. ResetStateForCreatedRenderWidget() calls through
+to RenderInputRouter::SetupInputRouter(), which replaces the router
+and invalidates the outstanding callbacks.
+
+In Gecko, BrowserParent::SendRealKeyEvent() records keys that need a
+reply in mWaitingReplyKeyboardEvents. RecvReplyKeyEvent() removes a
+matching entry and can dispatch the key to the browser element.
+ActorDestroy() synthesizes no replies.
+
+In WebKit, WebPageProxy::sendKeyEvent() defers a canceled reply and
+calls keyEventHandlingCompleted(false) if the key is still first in
+the queue. That notifies the UI client via didNotHandleKeyEvent().
+But resetStateAfterProcessExited() clears the queue on a main-process
+exit or swap. Ladybird keeps the completion in that case too, since
+the view can outlive the process and still be waiting for the key.
