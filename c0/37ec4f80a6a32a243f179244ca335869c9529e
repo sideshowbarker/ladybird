@@ -25,5 +25,22 @@ In WebKit, WebPageProxy::sendKeyEvent() defers a canceled reply and
 calls keyEventHandlingCompleted(false) if the key is still first in
 the queue. That notifies the UI client via didNotHandleKeyEvent().
 But resetStateAfterProcessExited() clears the queue on a main-process
-exit or swap. Ladybird keeps the completion in that case too, since
-the view can outlive the process and still be waiting for the key.
+exit or swap. Ladybird also discards input on a process exit, before
+closing the pages can queue any shortcuts. That keeps Back and Forward
+from starting a traversal while the tab recovers. The view saves the
+navigation to retry before process teardown cancels it. An ordinary
+page swap still completes keys the view can be waiting for.
+
+Ladybird declines a drop whose target page closed. And it skips an
+extension command if the active tab no longer shows the document it
+showed at keydown. Chromium handles the accelerator in the browser.
+ExtensionKeybindingRegistryViews::AcceleratorPressed() leads to
+ExtensionKeybindingRegistry::CommandExecuted(), which asks the active
+tab for a grant before dispatch. ActiveTabPermissionGranter uses
+GetLastCommittedURL() in GrantIfRequested().
+
+Gecko uses the active tab for addActiveTabPermission() in the listener
+for onCommand in ext-commands.js. WebKit calls userGesturePerformed()
+for the active tab in WebExtensionContext::performCommand(). Ladybird
+waits for the page to answer the key before running the command,
+so it checks the document again before granting access.
