@@ -29,3 +29,13 @@ a block or redirect. Ladybird checks the current rules at each stage.
 Firefox keeps the matches from the start of the request. Ladybird uses
 reverse load order for ties across extensions. Firefox gives priority
 to the last manager created in getRuleManager().
+
+A redirect to the request URL suppresses header changes in Ladybird.
+In Firefox, RequestEvaluator.evaluateRequest() selects the redirect
+alone before NetworkIntegration.applyRedirect() compares the URLs.
+
+Ladybird still applies header rules on HTTPS and WSS when an upgrade
+would leave the scheme unchanged. Firefox selects the upgrade alone
+before NetworkIntegration.applyUpgradeScheme() runs. For HTTPS we
+follow Chromium, where RulesetMatcherBase::CreateUpgradeAction() in
+ruleset_matcher_base.cc returns no action for a secure URL.
