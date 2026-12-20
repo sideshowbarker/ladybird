@@ -1,0 +1,11 @@
+Ladybird grants user activation before dispatching a trusted click
+for an accessibility press. This agrees with the user gesture in
+the engine sources. Gecko’s LocalAccessible::DispatchClickEvent()
+calls NotifyUserGestureActivation() before simulating input. Blink’s
+AXObject::OnNativeClickAction() calls LocalFrame::NotifyUserActivation()
+before the simulated click. WebKit’s AccessibilityObject::press()
+uses a UserGestureIndicator. Ladybird reuses keyboard activation’s
+click and leaves keyboard focus where the user put it.
+
+In a run through AT-SPI, Chromium 149.0.7827.0 reported both a trusted
+click and active user activation for an accessibility press.
