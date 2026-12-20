@@ -1,0 +1,44 @@
+On Linux, Ladybird uses fontconfig to sort all scalable faces for
+the default locale. It takes the first loadable face that covers
+the character after applying the rendering rules for the requested
+style. A regular face ranks ahead of AlgolRevived Medium, and the
+higher version of Noto Sans Mongolian puts it ahead of Bravura Text
+for U+11660. Color emoji have a separate list.
+
+Chromium sorts scalable faces for the locale in CachedFontSet::
+CreateFcFontSetForLocale(). GetFallbackFontForChar() takes the first
+face that covers the character. On Linux, Blink uses FontCache::
+PlatformFallbackFontForCharacter() to load that file and face index,
+and synthesizes bold or italic if the face lacks the requested style.
+
+In the four-font runs, Chromium 161.0.8219.4 and Firefox 162.0.1
+both used Noto Sans Mongolian for U+1824. Only Firefox used Bravura
+Text for U+11660. With the Ubuntu fonts and GNU Unifont installed,
+Chromium 149.0.7827.0 and Firefox 151.0 made the same choices.
+Ladybird matched Chromium for both characters and all six sets of
+digits that AlgolRevived left blank. With Unifont installed, the
+parent used it for those digits and for Mongolian. Ladybird and
+Chromium chose Noto instead. Neither browser used Unifont for Thai,
+Devanagari, Arabic, Georgian or Ethiopic in the en-US runs.
+
+Ladybird and Chromium synthesized bold for DejaVu Sans in Arabic
+and for Loma in Thai, and slanted Loma for italic. Firefox used
+DejaVu Sans Bold, and Loma Bold and Oblique for sans-serif Thai.
+
+For Han characters missing from WenQuanYi, Ladybird and Chromium
+synthesized bold from Noto Sans CJK Regular. With the zh-CN locale,
+the generic families themselves matched Noto Serif CJK and Noto
+Sans CJK for the Simplified Chinese sample. Ladybird and Firefox
+used the bold faces there, while Chromium synthesized bold.
+
+For bold Mongolian, Ladybird and Chromium synthesized bold from
+Noto Sans Mongolian Regular. Firefox chose AlgolRevived Medium,
+which left the text blank. In gfxPlatformFontList::GlobalFontFallback()
+it searches for the closest weight, style and width among the faces
+that cover the requested character.
+
+In WebKit, FontSetCache::bestForCharacters() uses a list sorted
+for the requested style and weight. It prefers the first face that
+covers the whole cluster, ignoring default-ignorable characters,
+or the face missing the fewest characters. This comparison comes
+from source. WebKit wasn’t run.
