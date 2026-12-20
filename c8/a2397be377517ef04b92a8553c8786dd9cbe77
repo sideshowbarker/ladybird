@@ -17,3 +17,11 @@ handleUnimplementablePolicy(). Safari’s UI is closed-source.
 Runs in Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5 checked
 that the page sees the same beforeunload and navigate events and
 history.length as in Ladybird.
+
+Ladybird names only the scheme in the console warning, as Chrome
+does in ElideUrlForConsole(). That’s all the page needs to see why
+nothing opened. The rest of the URL can contain private values that
+the console would keep and replay to clients that connect later.
+
+Firefox logs the sanitized URL. Its nsDocShell::EndPageLoad() calls
+NS_GetSanitizedURIStringFromURI() to prepare the console message.
