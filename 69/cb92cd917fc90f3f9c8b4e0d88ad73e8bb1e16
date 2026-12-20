@@ -1,0 +1,27 @@
+Ladybird creates a native function in the target realm. The page
+gets its own Function prototype, and the content script gets views
+of the arguments and receiver. Both settings of the cross-origin
+option leave the window’s own access checks in force. A raw result
+stays opaque, and the page gets a fresh exception if a call throws.
+
+Ladybird uses the VM’s native source syntax for every export. It
+reads the function’s own “length” as Function.prototype.bind does,
+so a bound function keeps its remaining parameter count. Firefox
+162.0.1 gave both named and unnamed exports a constructor when the
+target had one, but reported 0 for a bound function with two free
+parameters. NewFunctionForwarder uses JS_GetFunctionArity only
+when JS_GetObjectFunction returns a JSFunction.
+
+Firefox 162.0.1 gave the page the same results for calls, construction,
+page callbacks, argument writes and both cross-origin window calls.
+In js/xpconnect/src/, Sandbox.cpp’s SandboxExportFunction calls
+ExportHelpers.cpp’s ExportFunction. NewFunctionForwarder creates
+the function, and FunctionForwarder wraps the receiver, arguments
+and result. Scripts can observe the first-argument, property-access
+and exception messages, so Ladybird keeps those strings exact.
+
+Chromium has no exportFunction(). Its isolated world shares the DOM
+with the page. In extensions/renderer/script_injection.cc, it calls
+IsolatedWorldManager::GetOrCreateIsolatedWorldForHost. WebKit also
+selects a separate world in WebExtensionContextProxy.cpp, in the
+WebExtensionContextProxy::toDOMWrapperWorld method.
