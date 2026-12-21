@@ -21,10 +21,9 @@ list. A link treated as a block would stop Orca from looking back
 past it, since Orca’s web script checks is_text_block_element() in
 both directions when it collects a sentence.
 
-Ladybird stops a sentence at a link that ends a heading or list
-item. In Orca 50.3, the web script collects a sentence by walking
-back with find_previous_caret_in_order() and then forward with
-find_next_caret_in_order(). The forward walk stops on the last
-character of the link. The backward walk stops before it would
-include that character, so a read starting inside the link can
-still include the text before it.
+Ladybird ends a sentence at the last character of a link or section
+that ends a heading or list item. In Orca 50.3, the web script uses
+find_next_caret_in_order() and find_previous_caret_in_order() to
+extend a sentence. The forward search stops on that character, and
+the backward search stops before including it. So, a read starting
+inside the child still includes the text before it in the parent.
