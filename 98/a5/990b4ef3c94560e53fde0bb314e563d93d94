@@ -1,22 +1,49 @@
-Ladybird lets Fontconfig supply the desktop name for both queries.
-The display-wide query gets no default font size or style. Both
-the pixel order for the display and the settings for the selected
-font have to allow LCD text for the compositor to use it.
+On Linux, Ladybird picks a family in fontconfig’s default-locale
+order. FcFontSetSort() ranks the faces even for normal text, using
+only the weight, width and slant after substitution. Ladybird checks
+coverage before and after applying rendering rules, and skips faces
+it can’t load. Color emoji have a separate list.
 
-In Chromium, gfx::GetFontRenderParams() calls QueryFontconfig(),
-which applies FcDefaultSubstitute() even for an empty query. It
-drops the size from the display pattern before applying font rules.
-Skia’s SkFontMgr_fontconfig::onMatchFamilyStyle() applies defaults
-before calling FcFontMatch(). In Gecko, gfxFontconfigFontEntry::
-CreateFontInstance() calls PreparePattern() before it passes the
-query to FcFontRenderPrepare(). PrepareFontOptions() reads the
-pixel order from the result.
+Ladybird tries non-scalable faces only if no scalable face works.
+With a 32px monochrome EBDT strike and no outlines, Ladybird and
+Firefox 151.0 both rendered U+1824 and U+10A60. Gecko’s shared
+font list keeps TrueType bitmap faces, and ChooseFontSize() picks
+a strike. Chromium 149.0.7827.0 skipped the face. Its fallback list
+excludes non-scalable faces in IsValidFontFromPattern().
 
-WebKit’s FontCache::createFontPlatformData() applies defaults before
-FcFontMatch() on FreeType. Its Cairo backend reads the pixel order
-in setCairoFontOptionsFromFontConfigPattern(). WebKit 26.5 rendered
-grayscale with either rule under Xvfb.
+For scalable fonts, Ladybird matches Chromium’s family choice. In
+Chromium, CachedFontSet::CreateFcFontSetForLocale() sorts the faces
+and GetFallbackFontForChar() takes the first covering face. Blink’s
+FontCache::PlatformFallbackFontForCharacter() loads that file and
+face index, and synthesizes bold or italic when the face lacks it.
 
-Under Xvfb with XDG_CURRENT_DESKTOP set to KDE, Chromium 149.0.7827.0
-and Firefox 151.0 rendered the same RGB edges with and without the
-desktop test. With GNOME, only the unconditional rule gave RGB edges.
+Ladybird differs from Chromium here to use real faces when the
+family has them, as Firefox does. For Arabic, Ladybird and Firefox
+used DejaVu Sans Bold. For sans-serif Thai, both used Loma Bold and
+Oblique. Chromium synthesized those styles. For the Han characters
+missing from WenQuanYi, Ladybird used Noto Sans CJK Bold. Firefox
+used that face for sans-serif and Noto Serif CJK Bold for serif.
+Chromium synthesized bold from Noto Sans CJK Regular.
+
+Firefox can change families for a closer style match. In Gecko,
+gfxPlatformFontList::GlobalFontFallback() compares faces across
+families with Family::SearchAllFontsForChar() on the shared list.
+For bold Mongolian, Firefox picked AlgolRevived Medium and left
+the text blank. Ladybird and Chromium synthesized bold and italic
+from Noto Sans Mongolian Regular.
+
+In the four-font runs, Chromium 161.0.8219.4 and Firefox 162.0.1
+both used Noto Sans Mongolian for U+1824. Only Firefox used Bravura
+Text for U+11660. With the Ubuntu fonts and GNU Unifont installed,
+Chromium 149.0.7827.0 and Firefox 151.0 made the same choices.
+Ladybird matched Chromium for both characters and all six sets of
+digits that AlgolRevived left blank. With Unifont installed, the
+parent used it for those digits and for Mongolian. Ladybird and
+Chromium chose Noto instead. Neither browser used Unifont for Thai,
+Devanagari, Arabic, Georgian or Ethiopic in the en-US runs.
+
+In WebKit, FontSetCache::bestForCharacters() uses a list sorted
+for the requested style and weight. It prefers the first face that
+covers the whole cluster, ignoring default-ignorable characters,
+or the face missing the fewest characters. This comparison comes
+from source. WebKit wasn’t run.
