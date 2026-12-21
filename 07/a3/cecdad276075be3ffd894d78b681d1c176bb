@@ -11,10 +11,12 @@ the same without an input handler proxy. KeyboardEventHandled() calls
 RenderWidgetHostImpl::OnKeyboardEventAck(), which offers an unconsumed
 key to the delegate if the widget is visible and the key allows it.
 
-Ladybird lets a pending Back or Forward traverse only if the input
-endpoint and display page are open, and the active document and
-effective history index still match. That also covers a document
-replacement in a page that stays open.
+Ladybird checks that the input endpoint and display page are open
+and the same document is active when a Back or Forward reply comes
+in. Each traversal started by a key or mouse button keeps the index
+the user pressed it at. So, a second press queued at that index can
+count from the first press’s target while the traversal is pending.
+Other traversals still change the index the reply is checked against.
 
 In Chrome, Alt+Left and Alt+Right map to IDC_BACK and IDC_FORWARD.
 Neither is reserved, so BrowserView::PreHandleKeyboardEvent() lets
@@ -22,9 +24,8 @@ the page handle the key first. BrowserView::HandleKeyboardEvent()
 can pass an unhandled key to the accelerator. The actions set up in
 BrowserActions::InitializeNavigationActions() call chrome::GoBack()
 or chrome::GoForward(). NavigationControllerImpl::GetCurrentEntryIndex()
-uses the pending index if present. Chrome can count a live reply
-from that destination. Ladybird drops the action if the destination
-changed while the key was pending.
+uses the pending index if present. So, both browsers count the
+second Back from the pending destination.
 
 A renderer exit is different. RendererExited() hides the widget and
 makes no such reply. ResetStateForCreatedRenderWidget() calls through
@@ -32,8 +33,8 @@ to RenderInputRouter::SetupInputRouter(), which replaces the router
 and invalidates the outstanding callbacks. A crash also removes the
 child frames in RenderFrameHostImpl::RenderProcessGone() through
 ResetChildren(). Each child frame host that owns a widget calls
-ShutdownAndDestroyWidget() on destruction. No history shortcut is
-synthesized for the missing reply from a child in a live process.
+ShutdownAndDestroyWidget() on destruction. No shortcut runs for a
+missing reply from a child in a process that survived the crash.
 
 In Gecko, BrowserParent::SendRealKeyEvent() records keys that need a
 reply in mWaitingReplyKeyboardEvents. RecvReplyKeyEvent() removes a
@@ -44,9 +45,11 @@ In WebKit, WebPageProxy::sendKeyEvent() defers a canceled reply and
 calls keyEventHandlingCompleted(false) if the key is still first in
 the queue. That notifies the UI client via didNotHandleKeyEvent().
 But resetStateAfterProcessExited() clears the queue on a main-process
-exit or swap. Ladybird discards input to the lost process, and saves
-the navigation to retry before process teardown cancels it. A page
-swap still completes keys the view can be waiting for.
+exit or swap. Ladybird discards pending input for the entire tab
+before closing the display page can close a child page in another
+process. It also saves the navigation to retry before teardown can
+cancel it. A page swap still completes keys the view can be waiting
+for, including the release of a shortcut key.
 
 Ladybird declines a drop whose target page closed. And it skips an
 extension command if the active tab no longer shows the document it
