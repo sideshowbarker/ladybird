@@ -9,6 +9,16 @@ Playwright used Chromium 149.0.7827.0, Firefox 151.0 and WebKit 26.5.
 The two platforms differed on .yaml, .yml and .sql, and the engines
 disagreed on .tgz on both platforms.
 
+Ladybird keeps .ini as text/plain so a local file opens inline.
+The same table supplies the Content-Type for file URLs and the
+type for uploads. Without that entry, Ladybird downloads a local
+.ini file as application/octet-stream, as it does for .log files.
+
+On macOS, all three engines returned an empty File.type for .ini
+and .log and displayed both samples inline. Chrome and Firefox
+reported text/plain for document.contentType, and WebKit reported
+application/octet-stream for both files.
+
 Blink calls GetContentTypeFromFileName() with kAllContentTypes.
 Chromium checks kPrimaryMappings, the OS, then kSecondaryMappings
 in MimeUtil::GetMimeTypeFromExtensionHelper(). Only the secondary
