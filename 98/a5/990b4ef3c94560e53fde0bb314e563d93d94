@@ -5,8 +5,9 @@ coverage before and after applying rendering rules, and skips faces
 it can’t load. For family selection, Ladybird gives Fontconfig the
 requested weight and slant during substitution, then removes both
 before sorting. A closer style match alone can’t change families.
-Ladybird caches each successful sort by Fontconfig weight, slant
-and preference for color emoji.
+Ladybird shares a sorted list across weights and slants whenever
+the substituted family names, their order and bindings, and the
+preference for color emoji match. Only successful sorts are cached.
 
 With two families covering U+1824, Ladybird and Chromium 149.0.7827.0
 picked the second family when a rule preferred it for italic text,
