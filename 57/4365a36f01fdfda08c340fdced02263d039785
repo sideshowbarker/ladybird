@@ -100,6 +100,36 @@ A redirect to the request URL suppresses header changes in Ladybird. In
 Firefox, RequestEvaluator.evaluateRequest() selects the redirect alone
 before NetworkIntegration.applyRedirect() compares the URLs.
 
+Ladybird lets a blocking webRequest listener cancel a WebSocket
+handshake even if a redirect rule wins. In Chrome for Testing, both
+154.0.8037.57 and 137.0.7151.119 opened the original WS and WSS
+connections for redirects to HTTP, WS and an extension resource.
+With a Manifest V2 listener in 137, the page got an error for each
+one and the server got no handshake. In 154, the unpacked listener
+couldn’t cancel even the control connection.
+
+In Chromium, ParseRedirect() in indexed_rule.cc accepts WebSocket
+URLs. In ruleset_matcher_base.cc, RulesetMatcherBase declines to
+redirect WebSocket handshakes in CreateRedirectAction(). In Firefox,
+NetworkIntegration.applyRedirect() in ExtensionDNR.sys.mjs calls
+redirectTo(). WebSocketChannel::AsyncOnChannelRedirect() accepts
+only internal redirects and strict transport security upgrades in
+WebSocketChannel.cpp. In WebKit, ThreadableWebSocketChannel.cpp
+checks for blocking and scheme upgrades in validateURL(), but ignores
+ordinary redirects for WebSockets.
+
+Ladybird accepts WS and WSS redirect targets. Chrome 154 accepted
+both, and HTTP and HTTPS fetches redirected to either scheme failed.
+Ladybird rejects those destinations when applying a fetch redirect.
+
+In Ladybird, an upgradeScheme rule at priority 2 wins over a block
+at priority 1 in the same ruleset even when the URL can’t change.
+Both Chrome versions loaded HTTPS, opened WSS and upgraded HTTP to
+HTTPS. A block alone stopped all three. In Chromium, the function
+ExtensionUrlPatternIndexMatcher::GetActionHelper() selects one rule
+in extension_url_pattern_index_matcher.cc before CreateUpgradeAction()
+checks the scheme in ruleset_matcher_base.cc.
+
 Ladybird follows Chrome for upgradeScheme on WebSockets. A ws:// URL
 stays on ws:// and header rules still apply, just as they do on HTTPS
 and WSS. In the Chromium source, IsUpgradeableUrl() accepts only HTTP
