@@ -1,0 +1,12 @@
+Ladybird lowercases a supplied File type and clears it if any character
+falls outside printable ASCII. This matches the type checks in Blink
+(Blob::NormalizeType), WebKit (Blob::normalizedContentType) and Gecko
+(Blob::MakeValidBlobType). Blink also caps the length at 65535. The
+comparison is from source, for the supplied type on a File.
+
+Ladybird counts Blob bytes without reading them when a WebSocket is
+closing or closed. Blink uses the size in DOMWebSocket::send. WebKit
+does the same in WebSocket::send and also counts framing overhead.
+Gecko creates an input stream in WebSocket::Send, then the overload
+taking the stream counts the bytes and returns without sending the
+stream. The comparison is from source.

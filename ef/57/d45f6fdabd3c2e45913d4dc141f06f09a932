@@ -1,0 +1,19 @@
+Ladybird keeps the open file and reads slices at their offsets. In
+Chromium, BlobDataBuilder::AppendFile records a range and the file’s
+expected modification time in BlobDataItem. WebKit tracks the size
+and modification time in BlobDataFileReference, and checks the time
+in BlobResourceHandleBase. Gecko’s FileBlobImpl::CreateSlice keeps
+the range, and its CreateInputStream wraps the input stream in a
+SlicedInputStream. The Gecko source shows no modification-time check
+there. Ladybird checks both size and time on each read. These are
+comparisons of source code only.
+
+On macOS, test-web picked a sparse 1 GiB file and read successive
+4 MiB slices with arrayBuffer(). Peak WebContent phys_footprint fell
+from 2,039 MiB to 66 MiB in the page, and from 2,063 MiB to 65 MiB
+with a dedicated worker. Selection alone went from 1,906 MiB to
+23 MiB. Each run used a fresh process.
+
+Uploading the File directly to a local HTTP server still read all
+1 GiB into memory. WebContent peaked at 3,641 MiB with fetch() and
+3,815 MiB with XMLHttpRequest. Both requests delivered all the bytes.
