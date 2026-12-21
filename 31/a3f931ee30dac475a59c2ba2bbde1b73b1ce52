@@ -51,3 +51,23 @@ the low bits that Chrome lost for grayscale, and rounds 0x0400 to
 Ladybird still strips 16-bit APNG samples to 8 bits before blending
 and applies gAMA to the output frame. So, with gAMA 100000, 0x00ff
 displays as 0 in an APNG and 13 in a still image.
+
+Ladybird blends APNG frames in the file’s encoded color space and
+applies gAMA to the result. Chrome 159.0.8154.108 and WebKit 26.5
+agree. Firefox 151.0 ignored gAMA in these images. Drawing the APNG
+onto a canvas gave the first frame in all three engines. So, these
+are canvas readings of screenshots of the displayed final frame,
+with a second pixel identifying the frame.
+
+Each column gives the gray level at gAMA 50000, 45455 and 100000.
+
+8-bit RGBA APNG         Chrome          WebKit          Firefox
+White over black        137 128 188     137 128 188     128 128 128
+Gray as Source          137 128 188     137 128 188     128 128 128
+Black over restored gray 71  64 137      70  63 136      64  64  64
+Gray over black          71  64 137      71  64 137      65  65  65
+
+Gray is 128. Each Over frame has alpha 128. In the third case,
+DisposeOp::Previous restores gray after an opaque white frame.
+Converting white and black to sRGB before blending would give 128
+at every gamma. Blending in linear light would give 188 at each.
