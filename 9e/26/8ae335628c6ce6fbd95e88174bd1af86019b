@@ -31,3 +31,19 @@ Encoded gAMA                       C     W     F
 100000000, 624999999, 625000000  255   255   128
 625000001, 2147483000            255   128   128
 2147483647, 4294967295           255   128   128
+
+Ladybird uses the full 16-bit sample for gAMA before reducing the
+result to 8 bits. For gAMA 100000, the same engines gave these gray
+levels in both screenshots and canvas readback. The two APNG frames
+had identical pixels. RGB, RGBA and APNG agreed in each engine.
+
+16-bit sample       RGB, RGBA, APNG        Gray with or without alpha
+                       C    W    F                  C    W    F
+0x00ff                13   13    1                  0   13    1
+0x0100                13   13    1                 13   13    1
+0x0400                34   34    4                 34   33    4
+0x1000                71   71   16                 71   71   16
+
+Ladybird uses the same curve for grayscale as for RGB. That keeps
+the low bits that Chrome lost for grayscale, and rounds 0x0400 to
+34 where WebKit produced 33.
