@@ -2,7 +2,17 @@ On Linux, Ladybird picks a family in fontconfig’s default-locale
 order. FcFontSetSort() ranks the faces even for normal text, using
 only the weight, width and slant after substitution. Ladybird checks
 coverage before and after applying rendering rules, and skips faces
-it can’t load. Color emoji have a separate list.
+it can’t load. For family selection, Ladybird gives Fontconfig the
+requested weight and slant during substitution, then removes both
+before sorting. A closer style match alone can’t change families.
+Ladybird caches each successful sort by Fontconfig weight, slant
+and preference for color emoji.
+
+With two families covering U+1824, Ladybird and Chromium 149.0.7827.0
+picked the second family when a rule preferred it for italic text,
+and when a separate rule preferred it for bold text. Firefox 151.0
+kept the first family in both cases. All three picked the second
+family when the rule applied to every style.
 
 Ladybird tries non-scalable faces only if no scalable face works.
 With a 32px monochrome EBDT strike and no outlines, Ladybird and
@@ -11,9 +21,9 @@ font list keeps TrueType bitmap faces, and ChooseFontSize() picks
 a strike. Chromium 149.0.7827.0 skipped the face. Its fallback list
 excludes non-scalable faces in IsValidFontFromPattern().
 
-For scalable fonts, Ladybird matches Chromium’s family choice. In
-Chromium, CachedFontSet::CreateFcFontSetForLocale() sorts the faces
-and GetFallbackFontForChar() takes the first covering face. Blink’s
+In Chromium, CachedFontSet::CreateFcFontSetForLocale() sorts the
+faces by locale without a requested weight or slant. The first face
+covering the character wins in GetFallbackFontForChar(). Blink’s
 FontCache::PlatformFallbackFontForCharacter() loads that file and
 face index, and synthesizes bold or italic when the face lacks it.
 
