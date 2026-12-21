@@ -1,0 +1,12 @@
+Ladybird reports the committed text around the preedit and keeps the
+cursor at its insertion point. On Sway, Firefox 162.0.1 reported an
+empty string while composing in an empty field. Gecko’s GTK backend
+restores text replaced by the composition in IMContextWrapper::
+GetCurrentParagraph(). Ladybird omits the replaced selection.
+
+Chromium 161.0.8219.4 sent some intermediate preedits before sending
+empty text again. Blink supplies the composition range and Chromium’s
+ZwpTextInputV3Impl::SetSurroundingText() removes it and adjusts the
+offsets. WebKit’s WebPage::getPlatformEditorState() on GLib takes
+text on either side of the composition and avoids splitting pairs at
+the window edges. I checked WebKit in source only.
