@@ -180,3 +180,23 @@ in web_request_api.cc tells the proxies to drop that extension’s
 actions. WebRequestInfo::EraseDNRActionsForExtension() removes them
 in web_request_info.cc. The permission check in Ladybird also covers
 host access lost while a blocking listener decides.
+
+Ladybird matches initiatorDomains and excludedInitiatorDomains on
+the host of the initiating origin. The Hub uses the document origin
+when it knows the document, and the URL otherwise. An opaque origin
+matches no domain and grants no host access.
+
+In Chrome for Testing 154.0.8037.57, a block rule for initiators on
+site.test stopped fetches from https://site.test/ and a blob document
+it created. The request from a sandboxed copy with an opaque origin
+succeeded. An exclusion reversed all three results. The same cases
+over HTTP gave the same results.
+
+In Chromium, RequestParams in request_params.cc takes the initiator
+origin from WebRequestInfo. DoesOriginMatchInitiatorDomainList() in
+url_pattern_index.cc checks its host and treats an opaque origin as
+matching no domain. In the Firefox source, RequestDetails takes the
+triggering principal URI from channel.originURI in fromChannelWrapper()
+and gets its domain in #domainFromURI() in ExtensionDNR.sys.mjs.
+In the WebKit source, ruleInWebKitFormat converts the two lists to
+frame URL conditions in _WKWebExtensionDeclarativeNetRequestRule.mm.
