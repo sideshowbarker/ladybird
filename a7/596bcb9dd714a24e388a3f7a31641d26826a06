@@ -13,13 +13,14 @@ OnScriptsLoaded(), which calls SendUpdate() for each renderer before
 running the callbacks, without waiting for the renderers to reply.
 
 For webRequest, Ladybird checks host permission for the destination
-of either kind of navigation. Chrome’s CanExtensionAccessURLInternal()
-uses IsWebRequestResourceTypeFrame() to do the same. In Firefox,
+of either kind of navigation. Chrome does the same: Chrome for Testing
+154.0.8037.57, run with an MV3 extension whose host permission covered
+only the frame’s host, reported the cross-site frame’s sub_frame
+request without an initiator, and didn’t report the embedding page’s
+script request to that host (CanExtensionAccessURLInternal() exempts
+frame types from the initiator check). Firefox 162.0.1, run with the
+same permissions in an MV2 extension, reported neither request: Its
 ChannelWrapper::Matches() also checks the loading principal that
-nsDocShell::DoURILoad() supplies for subframes. WebKit’s method
-WebExtensionContext::hasPermissionToSendWebRequestEvent() requires
-tab access for a subframe. Chrome for Testing 137.0.7151.119, run
-with an extension whose host permission covered only the frame’s
-host, reported the cross-site frame’s sub_frame request without an
-initiator, and didn’t report the embedding page’s script request to
-that host. The Firefox and WebKit comparisons are from source.
+nsDocShell::DoURILoad() supplies for subframes. WebKit’s
+WebExtensionContext::hasPermissionToSendWebRequestEvent() requires tab
+access for a subframe too, from source.
