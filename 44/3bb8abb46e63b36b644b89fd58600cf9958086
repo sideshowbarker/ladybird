@@ -31,14 +31,15 @@ In Ladybird, a content script keeps running after its extension unloads
 or reloads, and only its calls of the extension’s API fail. But every
 page handle it kept then throws “can’t access dead object”, and so do
 wrappedJSObject, XPCNativeWrapper(), and cloneInto(). Ladybird also
-drops the extension’s pending scripts by load serial. In Firefox
-162.0.1, none of the old script’s callbacks ran after an uninstall or
-runtime.reload(): not its event listener, MutationObserver, promise
-reaction, animation frame, or timer. Nor did the pending document_idle
-script. Only the replacement script ran after a reload, and its
-callbacks read and wrote through both kinds of page handle, called the
-page function, and constructed it. After its wait, Script.inject() in
-ExtensionContent.sys.mjs checks for the context’s contentWindow.
+drops the extension’s pending scripts by load serial, along with the
+rest of a batch already running. In Firefox 162.0.1, none of the old
+script’s callbacks ran after an uninstall or runtime.reload(): not its
+event listener, MutationObserver, promise reaction, animation frame, or
+timer. Nor did the pending document_idle script. Only the replacement
+script ran after a reload, and its callbacks read and wrote through both
+kinds of page handle, called the page function, and constructed it.
+After its wait, Script.inject() in ExtensionContent.sys.mjs checks for
+the context’s contentWindow.
 
 Chromium removes pending injections in ScriptInjectionManager::
 OnExtensionUnloaded(). WebKit drops registered user scripts from
