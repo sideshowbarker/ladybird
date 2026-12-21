@@ -24,9 +24,11 @@ DispatchClickEvent() returns if the object is defunct or has no frame.
 
 Ladybird gives a visible page transient activation for the press
 that WebContent confirms before dispatching the click. The view
-matches the reply to one input ID and the document it displayed
-when it sent that input. A rejected press gives no activation.
-The browser notifies the other windows as it does for Enter.
+matches the reply to one input ID and checks that the top-level
+document is still the one it displayed when it sent the press.
+The page must host the active document that received the press,
+which can be a child document. The browser then notifies the other
+windows as it does for Enter.
 
 With popup blocking on, AT-SPI Press opened the popup in Ladybird
 and Chromium 149.0.7827.0. Firefox 151.0 accepted the first action
