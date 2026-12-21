@@ -18,4 +18,8 @@ uses IsWebRequestResourceTypeFrame() to do the same. In Firefox,
 ChannelWrapper::Matches() also checks the loading principal that
 nsDocShell::DoURILoad() supplies for subframes. WebKit’s method
 WebExtensionContext::hasPermissionToSendWebRequestEvent() requires
-tab access for a subframe. These comparisons are from source.
+tab access for a subframe. Chrome for Testing 137.0.7151.119, run
+with an extension whose host permission covered only the frame’s
+host, reported the cross-site frame’s sub_frame request without an
+initiator, and didn’t report the embedding page’s script request to
+that host. The Firefox and WebKit comparisons are from source.
