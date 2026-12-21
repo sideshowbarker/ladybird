@@ -1,0 +1,23 @@
+Ladybird’s Qt UI checks for local files first. Otherwise, it reads
+plain text, HTML and PNG data eagerly for paste and the Clipboard
+API. It keeps the names of other formats without reading their data.
+
+From source, all three engines limit which formats they fetch.
+Blink’s DataObject::CreateFromClipboard checks for files up front.
+DataObjectItem::GetAsString and GetAsFile read on demand. On Linux,
+ClipboardOzone::ReadAvailableTypes filters the offer and checks for
+custom data. ClipboardPromise::OnReadAvailableFormatNames filters
+through ClipboardItem::supports. The lazy path reads text, HTML,
+PNG, SVG and web custom formats on demand in getType().
+
+Gecko’s DataTransfer::GetExternalClipboardFormats takes a snapshot
+of selected formats. DataTransferItem::FillInExternalData fetches
+individual entries. On GTK, nsClipboard::GetNativeClipboardData
+reads a requested flavor, including text/uri-list for files. For
+read(), ClipboardGetCallbackForRead::OnSuccess starts loading text,
+HTML, PNG and web custom formats from the snapshot.
+
+WebKit’s GLib Pasteboard::read tries supported formats in order.
+On GTK, pasteboardItemInfoFromFormats lists plain text, HTML, URLs,
+PNG and SVG for Clipboard::read. Clipboard::getType requests the
+data for the chosen type from the active pasteboard.
