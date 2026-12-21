@@ -1,0 +1,12 @@
+Ladybird stops a sentence at a link that ends a heading or list
+item. In Orca 50.3, the web script collects a sentence by walking
+back with find_previous_caret_in_order() and then forward with
+find_next_caret_in_order(). The forward walk stops on the last
+character of the link. The backward walk stops before it would
+include that character, so a read starting inside the link can
+still include the text before it.
+
+With 50 consecutive link-only headings between two paragraphs, Say
+All made 1,327 calls to _get_contents_for_obj() when the script
+trimmed the result. Stopping the search at each boundary reduced
+that to 102 calls, including the empty results at the boundaries.
