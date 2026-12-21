@@ -21,3 +21,21 @@ Chromium also clicked the display:contents control.
 In the sources, Blink’s AXObject::PerformAction() refreshes layout
 and the accessibility tree before dispatch. Gecko’s LocalAccessible::
 DispatchClickEvent() returns if the object is defunct or has no frame.
+
+Ladybird gives a visible page transient activation for the press
+that WebContent confirms before dispatching the click. The view
+matches the reply to one input ID and the document it displayed
+when it sent that input. A rejected press gives no activation.
+The browser notifies the other windows as it does for Enter.
+
+With popup blocking on, AT-SPI Press opened the popup in Ladybird
+and Chromium 149.0.7827.0. Firefox 151.0 accepted the first action
+without dispatching a click. Its action on a second button with
+the same handler fired a trusted click and opened the popup. Both
+browsers reported active user activation in the click handler.
+
+In the sources, Chromium checks HasTransientUserActivation() in
+RenderFrameHostImpl::CreateNewWindow(). Gecko checks for transient
+activation in BrowsingContext::RevisePopupAbuseLevel(). In WebKit,
+LocalDOMWindow::allowPopUp() checks the user gesture that a press
+establishes through UserGestureIndicator.
