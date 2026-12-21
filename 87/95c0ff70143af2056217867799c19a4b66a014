@@ -13,11 +13,11 @@ key to the delegate if the widget is visible and the key allows it.
 
 Ladybird checks that the input endpoint and display page are open
 and the same document is active when a Back or Forward reply comes
-in. The view tracks the target index for all pending presses. So,
-a second press counts from the first press’s target even if the
-first traversal finishes before the page answers the second press.
-An explicit browser traversal rules out every earlier input ID,
-even if it takes the view back to the same index.
+in. While a traversal is pending, the next press counts from its
+target. Once it finishes, the view uses the actual index. So, if
+the user cancels Back, a queued Back goes back one step from the
+entry the user stayed on. An explicit browser traversal rules out
+every earlier input ID, even if it takes the view to the same index.
 
 In Chrome, Alt+Left and Alt+Right map to IDC_BACK and IDC_FORWARD.
 Neither is reserved, so BrowserView::PreHandleKeyboardEvent() lets
