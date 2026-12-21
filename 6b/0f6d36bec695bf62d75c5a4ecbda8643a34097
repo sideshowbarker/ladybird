@@ -9,3 +9,15 @@ click and leaves keyboard focus where the user put it.
 
 In a run through AT-SPI, Chromium 149.0.7827.0 reported both a trusted
 click and active user activation for an accessibility press.
+
+Ladybird checks for a layout box before granting user activation,
+with the same exception for display:contents as the accessibility
+tree. On a button hidden with display:none after AT-SPI exposed it,
+neither Chromium 149.0.7827.0 nor Firefox 151.0 dispatched a click
+or granted user activation. Chromium rejected the stale object and
+Firefox accepted the action. Both clicked the visible button. Only
+Chromium also clicked the display:contents control.
+
+In the sources, Blink’s AXObject::PerformAction() refreshes layout
+and the accessibility tree before dispatch. Gecko’s LocalAccessible::
+DispatchClickEvent() returns if the object is defunct or has no frame.
