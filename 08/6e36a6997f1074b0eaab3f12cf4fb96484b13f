@@ -1,8 +1,14 @@
-Ladybird checks the first 1445 bytes of a local file when the name
-gives no MIME type. Text opens inline, even if it looks like HTML.
-Binary data still downloads. A .bin extension identifies a binary
-file even if the contents look like text. Chrome and Firefox both
-downloaded the text and binary .bin samples on macOS and Linux.
+Ladybird checks the first 1445 bytes of a local file only when the
+filename table gives no MIME type. Text opens inline, even if it
+looks like HTML. Binary data downloads. The table maps .bin to
+application/octet-stream, so Ladybird skips sniffing for .bin files.
+Chrome and Firefox downloaded the text, markup and binary .bin
+samples on both macOS and Linux.
+
+Ladybird leaves File.type empty for a picked .bin file. On macOS,
+all three engines returned application/macbinary. On Ubuntu 24.04,
+Chromium and Firefox returned application/octet-stream and WebKit
+returned an empty string. The macOS mapping is platform-specific.
 
 Fetch leaves file URLs unspecified. HTML uses the computed type
 to decide how to handle a navigation. MIME Sniffing takes the file
