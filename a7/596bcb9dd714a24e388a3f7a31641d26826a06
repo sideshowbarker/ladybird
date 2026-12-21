@@ -1,0 +1,21 @@
+Ladybird selects scripts in ExtensionContentScripts::add_to_population()
+and sends them with the document. The UI’s RegisteredContentScripts::
+handle_content_scripts() updates the registry before the extension
+gets its reply. A blocking listener that waits for registration
+therefore delays script selection until registration completes.
+
+Firefox’s contentScripts.register() in ext-contentScripts.js awaits
+Extension.broadcast(). In ExtensionProcessScript.sys.mjs, the child
+calls policy.registerContentScript() before it answers. The parent
+waits for each process to answer or disconnect. In Chrome, a call
+to scripting.registerContentScripts() leads to UserScriptLoader::
+OnScriptsLoaded(), which calls SendUpdate() for each renderer before
+running the callbacks, without waiting for the renderers to reply.
+
+For webRequest, Ladybird checks host permission for the destination
+of either kind of navigation. Chrome’s CanExtensionAccessURLInternal()
+uses IsWebRequestResourceTypeFrame() to do the same. In Firefox,
+ChannelWrapper::Matches() also checks the loading principal that
+nsDocShell::DoURILoad() supplies for subframes. WebKit’s method
+WebExtensionContext::hasPermissionToSendWebRequestEvent() requires
+tab access for a subframe. These comparisons are from source.
