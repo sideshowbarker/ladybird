@@ -21,9 +21,15 @@ list. A link treated as a block would stop Orca from looking back
 past it, since Orca’s web script checks is_text_block_element() in
 both directions when it collects a sentence.
 
-Ladybird ends a sentence at the last character of a link or section
-that ends a heading or list item. In Orca 50.3, the web script uses
-find_next_caret_in_order() and find_previous_caret_in_order() to
-extend a sentence. The forward search stops on that character, and
-the backward search stops before including it. So, a read starting
-inside the child still includes the text before it in the parent.
+Ladybird ends a sentence at the last character of a link, section
+or image that ends a heading or list item. In Orca 50.3, the web
+script uses find_next_caret_in_order() and its backward counterpart,
+find_previous_caret_in_order(), to extend a sentence. The forward
+search stops on that character, and the backward search stops before
+including it. So, a read starting inside the child still includes
+the text before it in the parent.
+
+With an image last, Orca 50.3 in Firefox 151.0 included the next
+paragraph in the same sentence, and Say All skipped the end of the
+list. Ladybird keeps the paragraph separate so Orca announces both
+the heading level and the end of the list.
