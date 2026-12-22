@@ -1,0 +1,16 @@
+Ladybird transfers an RTCDataChannel with postMessage() to a dedicated
+worker, and the channel in the sending realm becomes detached. Blink
+does the same, in V8ScriptValueSerializerForModules, behind its
+TransferableRTCDataChannel feature, which ships enabled (status
+"stable"), and rejects a channel listed twice in the transfer list.
+WebKit’s SerializedScriptValue transfers it as RTCDataChannelTransferTag,
+and Gecko’s StructuredCloneHolder transfers it through
+RTCDataChannel::DataHolder; both expose the interface in workers. These
+engine claims come from reading their sources, not from running them.
+
+Ladybird checks that the channel is open when the message task
+runs. In Gecko, RTCDataChannel::DoOnMessageAvailable() drops the
+message once the channel starts closing. From source inspection,
+neither RTCDataChannel::OnMessage() in Blink nor the dispatch in
+RTCDataChannel::scheduleDispatchEvent() in WebKit checks for that
+state there. Ladybird follows the WebRTC receive algorithm.
