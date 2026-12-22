@@ -1,0 +1,14 @@
+Ladybird slices an inline clip path at the same breaks as a background
+and gives each piece its own clip for box-decoration-break:clone.
+This follows the CSSWG resolution in w3c/csswg-drafts#6383.
+
+With a circle centered on an inline box split across two lines,
+Chrome 159.0.8154.113 and Firefox 151.0 accepted hits only in the
+middle of the first line. WebKit 26.5 accepted all six hits. None
+of the three changed the result for box-decoration-break:clone.
+
+In Blink, BorderBoxRect in clip_path_clipper.cc takes the first
+fragment from an InlineCursor. In Gecko, CSSClipPathInstance calls
+nsLayoutUtils::ComputeClipPathGeometryBox for the frame. In WebKit,
+ClipPathPaintScope::referenceBoxRectForClipPath uses the supplied
+root-relative bounds for inline content.
