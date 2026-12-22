@@ -22,6 +22,18 @@ In the sources, Blink’s AXObject::PerformAction() refreshes layout
 and the accessibility tree before dispatch. Gecko’s LocalAccessible::
 DispatchClickEvent() returns if the object is defunct or has no frame.
 
+Ladybird checks the pressed element’s computed visibility after
+layout. In AT-SPI tests, Chromium 149.0.7827.0 and Firefox 151.0
+both withheld the click and user activation when the button changed
+to visibility:hidden or visibility:collapse. Both dispatched a trusted
+click on a visible child of a hidden parent.
+
+In the sources, Blink’s AXObject::ComputeIsHiddenViaStyle() checks
+the target’s visibility. Gecko’s DocAccessible::PruneOrInsertSubtree()
+removes an invisible object but still visits its descendants. WebKit’s
+AccessibilityObject::defaultObjectInclusion() calls isVisibilityHidden()
+on the renderer or style.
+
 Ladybird gives a visible page transient activation for the press
 that WebContent confirms before dispatching the click. The view
 matches the reply to one input ID and checks that the top-level
