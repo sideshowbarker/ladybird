@@ -1,0 +1,59 @@
+Ladybird fires track events while applying a remote description,
+before the promise resolves. The receiver starts with a muted track
+and unmutes it when media arrives. A change of direction can mute
+the same track and remove it from its streams without ending it.
+
+These comparisons come from reading source. In Blink, the call to
+RTCPeerConnection::DidModifyTransceivers() updates the streams and
+fires track events. WebKit dispatches the events before calling back
+in PeerConnectionBackend::setRemoteDescriptionSucceeded(), which
+calls processRemoteTracks().
+
+In Gecko, RTCRtpReceiver::UpdateStreams() collects the changes for
+PeerConnectionImpl::DoSetDescriptionSuccessPostProcessing(), which
+fires the events before resolving the promise.
+
+Ladybird uses a shared default stream when no MSID is signaled,
+and no stream for the dash. In libwebrtc, SdpOfferAnswerHandler::
+SetAssociatedRemoteStreams() checks for media-level MSID signaling
+across the description. Ladybird follows RFC 9429 section 5.8.2
+for each media section. Gecko sets up a session-wide default stream ID
+in JsepSessionImpl::SetupIds().
+
+Ladybird includes the sender’s stream IDs in offers and answers.
+Blink passes the IDs to its sender in RTCRtpSenderImpl::SetStreams()
+and WebKit in LibWebRTCRtpSenderBackend::setMediaStreamIds(). Gecko
+keeps the streams in RTCRtpSender::SetStreamsImpl().
+
+Ladybird queues a task to end a stopped transceiver’s track. In
+Gecko, RTCRtpReceiver::Stop() dispatches ForceEnded() to the main
+thread. WebKit’s RTCRtpReceiver::stop() calls stopTrack() with
+StopMode::PostEvent. Blink’s RTCRtpTransceiver::stop() delegates
+to RTCRtpTransceiverImpl::Stop(), which calls StopStandard() in
+libwebrtc. I didn’t verify Blink’s event timing.
+
+Ladybird drops unmapped payload types from the backend’s copy of
+a media section with mapped formats. In Blink and WebKit, the
+libwebrtc parser builds the codec list in ParseContent() from
+static audio formats and ParseRtpmapAttribute(). In Gecko, the
+JsepCodecDescription::Matches() check uses FindRtpmap() with a
+fallback for static formats. Ladybird still relies on its backend
+for static payload types without an explicit mapping.
+
+When the remote description has one media section and no SSRC,
+Ladybird associates the incoming RTP with that section. In the
+libwebrtc sources for Blink and WebKit, WebRtcVoiceReceiveChannel::
+MaybeCreateDefaultReceiveStream() uses the SSRC from the packet.
+In Gecko, MediaPipelineFilter::Filter() can identify a stream by
+its MID or a unique payload type. Ladybird only infers the match
+when the backend supplies no MID and only one section can match.
+
+When addTrack() reuses a sender from a remote offer, Ladybird keeps
+its transceiver and stream associations. The backend sender starts
+without an encoding, so the helper binds a sender with an encoding
+to the same transport and media section, using its negotiated codecs.
+
+In the sources for Blink and WebKit, the libwebrtc implementation
+of RtpTransmissionManager::AddTrackUnifiedPlan() sets the track
+and stream IDs on the reused sender. In Gecko, addTrack() calls
+setTrack() and setStreamsImpl() in PeerConnection.sys.mjs.
