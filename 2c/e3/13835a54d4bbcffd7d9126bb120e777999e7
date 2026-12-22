@@ -244,3 +244,11 @@ omitted initiator and reported documentUrl only for a navigation of
 the subframe, where it named the parent page. In ChannelWrapper.cpp,
 GetOriginURI() uses the triggering principal and GetDocumentURI()
 uses the loading principal. WebRequest.sys.mjs reports both URLs.
+
+Ladybird 0.1.0 and Chrome for Testing 154.0.8037.57 opened the
+original WS and WSS connections with a redirect to HTTP alone or
+with that redirect at priority 2 and a block at priority 1. Firefox
+162.0.2 fired an error in both cases. A block alone or tied with the
+redirect at priority 1 gave an error in all three browsers. The server
+got a handshake only when the socket opened. The session rules matched
+the WebSocket resource type, host, port and path.
