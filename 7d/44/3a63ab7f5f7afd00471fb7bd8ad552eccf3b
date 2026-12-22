@@ -53,3 +53,15 @@ RenderFrameHostImpl::CreateNewWindow(). Gecko checks for transient
 activation in BrowsingContext::RevisePopupAbuseLevel(). In WebKit,
 LocalDOMWindow::allowPopUp() checks the user gesture that a press
 establishes through UserGestureIndicator.
+
+Ladybird allows one external URL request when it accepts a press
+for an active document. On HTML and SVG “mailto:” links, an AT-SPI
+press launched the registered handler once in Chromium 149.0.7827.0
+and Firefox 151.0. Firefox accepted the first HTML action without
+a click and launched the handler on the second action.
+
+In the sources, Chromium handles “mailto:” in ExternalProtocolHandler::
+GetBlockState() after checking if it accepts requests. Gecko passes
+the user activation flag to the chooser in nsExternalHelperAppService::
+LoadURI(). In WebKit, shouldOpenExternalURLsPolicyToApply() allows
+external URLs while processing a user gesture.
