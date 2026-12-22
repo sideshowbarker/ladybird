@@ -20,3 +20,13 @@ In Blink, BoxBorderPainter::Paint() clips the outer contour and
 excludes the inner contour before DrawCurvedDashedDottedBoxSide()
 strokes the centerline. Firefox 151.0 and WebKit 26.5 drew round
 corners for both outline styles.
+
+Ladybird omits a contour when one corner cuts away the entire inset
+rectangle. On a 200px square with a 100px top-right bevel and a 10px
+outline, Chrome 159.0.8154.113 painted nothing at a -100px offset.
+At -95px, it kept a small triangle for a solid outline and painted
+nothing for a dashed or dotted outline.
+
+In Blink, PathBuilder::AddContouredRect() subtracts each corner cut
+from the target rectangle. Firefox 151.0 and WebKit 26.5 ignored
+corner-shape and painted rounded corners.
