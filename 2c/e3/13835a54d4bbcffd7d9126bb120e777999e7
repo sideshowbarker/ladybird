@@ -84,10 +84,33 @@ upgrades, then allows. Chromium’s CompositeMatcher::GetAction() in
 composite_matcher.cc and RulesetManager::GetAction() resolve conflicts
 in two stages too. The latter lives in ruleset_manager.cc.
 
-Ladybird checks host access as RequestDetails.canExtensionModify()
-does in ExtensionDNR.sys.mjs. Navigations need no initiator grant. The
-declarativeNetRequest permission alone allows blocking, allowing and
-upgrading. The private-session check follows startDNREvaluation().
+Ladybird checks host access to the request URL and, for subresources,
+the initiator in the requesting tab. RequestServer includes activeTab
+origins in its URL filter. Only the Hub knows which tab has the grant.
+
+In Chrome for Testing 154.0.8037.57, an extension with activeTab and
+declarativeNetRequest had no permanent host permissions. Clicking its
+toolbar button on site.test let it set a response header and redirect
+a fetch on that origin. Neither rule applied before the click, in a
+second tab on site.test, or after the first tab visited away.test and
+returned to the original site.
+
+In Chromium, ActiveTabPermissionGranter::GrantIfRequested() adds the
+origin to the tab’s permissions. In ruleset_manager.cc, RulesetManager::
+ShouldEvaluateRulesetForRequest() passes the request’s tab ID to
+WebRequestPermissions::CanExtensionAccessURL(). In the source for
+web_request_permissions.cc, GetHostAccessForURL() passes that ID to
+PermissionsData::GetPageAccess() for both the URL and the initiator.
+
+In the Firefox source, RequestDetails.canExtensionModify() checks
+both URLs without a tab ID in ExtensionDNR.sys.mjs. WebKit checks
+the tab’s temporaryPermissionMatchPattern() on navigation and clears
+the grant in WebExtensionContext::didCommitLoadForFrame() when the
+URL no longer matches the pattern.
+
+Navigations need no initiator grant. The declarativeNetRequest
+permission alone allows blocking, allowing and upgrading. The private-
+session check follows startDNREvaluation() in ExtensionDNR.sys.mjs.
 
 As in Firefox’s beforeWebRequestEvent() and NetworkIntegration in
 ExtensionDNR.sys.mjs, listeners see changed headers and can’t override
