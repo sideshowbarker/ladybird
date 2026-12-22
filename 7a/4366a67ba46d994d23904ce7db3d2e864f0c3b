@@ -7,3 +7,10 @@ WebKit’s SerializedScriptValue transfers it as RTCDataChannelTransferTag,
 and Gecko’s StructuredCloneHolder transfers it through
 RTCDataChannel::DataHolder; both expose the interface in workers. These
 engine claims come from reading their sources, not from running them.
+
+Ladybird checks that the channel is open when the message task
+runs. In Gecko, RTCDataChannel::DoOnMessageAvailable() drops the
+message once the channel starts closing. From source inspection,
+neither RTCDataChannel::OnMessage() in Blink nor the dispatch in
+RTCDataChannel::scheduleDispatchEvent() in WebKit checks for that
+state there. Ladybird follows the WebRTC receive algorithm.
