@@ -1,3 +1,0 @@
-Ladybird pins dtls and webrtc to the same Git revision. The two
-crates share a workspace, so the Flatpak build fetches one source
-tree for the transport and data-channel changes.
