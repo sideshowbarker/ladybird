@@ -1,8 +1,15 @@
 When Ladybird bundles Qt on Linux and the desktop selects Fcitx,
 Ladybird asks Qt to try Wayland text input, the requested plugin
-and then IBus. Fcitx 5 serves the IBus protocol, including through
-the Flatpak portal. Outside portal mode, Qt’s IBus plugin checks
-for the ibus-daemon executable before it tries to connect.
+and then IBus. Unless the user set QT_IM_MODULES or IBUS_USE_PORTAL,
+Ladybird sets IBUS_USE_PORTAL=1. In Fcitx 5, IBusFrontendModule
+registers org.freedesktop.portal.IBus directly on the session bus,
+even on X11. So, this works without xdg-desktop-portal.
+
+In Qt 6.11.3, shouldConnectIbusPortal() checks if IBUS_USE_PORTAL
+is set. In portal mode, QIBusPlatformInputContextPrivate skips the
+ibus-daemon check, connects to the session bus and watches the portal
+service for restarts. QIBusPlatformInputContext::locale() returns
+the platform default. Qt skips the global engine lookup.
 
 On X11, Chrome’s GtkUiPlatformX11::CreateInputMethodContext() uses
 InputMethodContextImplGtk, which calls gtk_im_multicontext_new().
