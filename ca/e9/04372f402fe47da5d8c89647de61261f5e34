@@ -37,8 +37,8 @@ a media section with mapped formats. In Blink and WebKit, the
 libwebrtc parser builds the codec list in ParseContent() from
 static audio formats and ParseRtpmapAttribute(). In Gecko, the
 JsepCodecDescription::Matches() check uses FindRtpmap() with a
-fallback for static formats. Ladybird still relies on its backend
-for static payload types without an explicit mapping.
+fallback for static formats. Ladybird adds the static mappings from
+RFC 3551 before filtering the remaining unmapped payload types.
 
 When the remote description has one media section and no SSRC,
 Ladybird associates the incoming RTP with that section. In the
