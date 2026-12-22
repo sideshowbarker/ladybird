@@ -47,3 +47,13 @@ MaybeCreateDefaultReceiveStream() uses the SSRC from the packet.
 In Gecko, MediaPipelineFilter::Filter() can identify a stream by
 its MID or a unique payload type. Ladybird only infers the match
 when the backend supplies no MID and only one section can match.
+
+When addTrack() reuses a sender from a remote offer, Ladybird keeps
+its transceiver and stream associations. The backend sender starts
+without an encoding, so the helper binds a sender with an encoding
+to the same transport and media section, using its negotiated codecs.
+
+In the sources for Blink and WebKit, the libwebrtc implementation
+of RtpTransmissionManager::AddTrackUnifiedPlan() sets the track
+and stream IDs on the reused sender. In Gecko, addTrack() calls
+setTrack() and setStreamsImpl() in PeerConnection.sys.mjs.
