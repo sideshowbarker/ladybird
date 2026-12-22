@@ -1,6 +1,6 @@
 Ladybird keeps the extension popup open while its picker takes
 input, so the same page gets the selection or cancellation. The
-comparisons below are from source inspection only.
+file-picker comparisons here are from source inspection only.
 
 Chrome’s ExtensionViewHost::RunFileChooser passes the request to
 FileSelectHelper, which gives the chooser the top-level window of
@@ -18,3 +18,39 @@ doesn’t establish if the panel survives a native focus change.
 On macOS, WebKit’s extension action delegates the file picker to
 WebExtensionContext::runOpenPanel(), which returns the selected
 URLs or nil from the completion handler of an NSOpenPanel.
+
+Ladybird identifies the document that opened a JavaScript dialog.
+In Chrome for Testing 154.0.8037.57 on macOS, a cross-origin frame
+could open both an alert and a prompt in a tab and in an extension
+popup. Both titles identified the frame by host and port. An alert
+from the popup itself named the extension. The popup measurements
+used the toolbar action in headless Chrome.
+
+In Ladybird a frame on 127.0.0.1 in a tab on localhost got the title
+of the top-level site for alert(), confirm() and prompt(). Ladybird
+now shows the frame’s origin, including the scheme and port, without
+the top-level page’s icon. A confirmation from a loopback HTTP frame
+in an extension popup showed its own origin, and the frame got the
+answer. A confirmation from the popup named the extension.
+
+Blink passes the requesting frame from LocalDOMWindow::alert() and
+prompt() to ChromeClient. TabModalDialogManager passes the calling
+frame’s last committed origin to the dialog manager. Chrome uses
+ChromeAppModalDialogManagerDelegate::GetTitle() to name the site
+or extension that asked. Gecko’s nsGlobalWindowOuter::AlertOrConfirm()
+and Prompt() pass the subject principal to MakeMessageWithPrincipal().
+
+WebKit’s WebChromeClient::runJavaScriptAlert() and runJavaScriptPrompt()
+send the frame information to WebPageProxy for the UI client. The
+Gecko and WebKit comparisons are from source inspection only.
+
+With the offscreen plugin on macOS (Qt 6.12.1) and Linux (Qt 6.10.2),
+opening a QMessageBox hid the active popup. Deleting the popup then
+deleted the box without emitting finished(). On Linux an immediate
+click worked. Waiting 500ms lost both windows and the callback.
+Ladybird keeps the popup a tool window for the confirmation too.
+
+On Linux, closing a date picker as the popup faded out restored the
+popup window type and applied a deferred resize. Ladybird now skips
+both once the popup starts to fade. On macOS the window hides right
+away and a snapshot fades in its place.
