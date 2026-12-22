@@ -1,0 +1,11 @@
+Ladybird reports RTP jitter and round-trip times in seconds, and
+packet timestamps in milliseconds. Gecko’s RTCRtpReceiver::
+GetStatsInternal converts audio jitter from milliseconds and reports
+the signed loss count. Blink’s ToV8Stat passes on the jitter from
+CreateInboundAudioStreamStats and sets lastPacketReceivedTimestamp.
+WebKit’s ReceivedRtpStreamStats::convert and IceCandidatePairStats::
+convert preserve optional measurements, and Stats::convert converts
+the collection time to milliseconds.
+
+This comparison is from local source inspection. The loopback ran
+in test-web only. No other browser was launched for this change.
