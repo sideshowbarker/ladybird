@@ -34,6 +34,19 @@ removes an invisible object but still visits its descendants. WebKit’s
 AccessibilityObject::defaultObjectInclusion() calls isVisibilityHidden()
 on the renderer or style.
 
+Ladybird checks the target and its flat-tree ancestors against the
+accessibility tree’s rules before accepting a press. A container
+with content-visibility:hidden hides even a display:contents child.
+On a cached button and a cached display:contents control inside such
+a container, Chromium 149.0.7827.0 and Firefox 151.0 both withheld
+the click and user activation in AT-SPI tests.
+
+In the sources, Blink’s AXObject::ComputeIsHiddenViaStyle() checks
+for a display lock that hides content from accessibility. Gecko’s
+DocAccessible::PruneOrInsertSubtree() removes a framed descendant
+when an ancestor hides its contents. WebKit’s isVisibilityHidden()
+checks used content visibility on the renderer or style.
+
 Ladybird gives a visible page transient activation for the press
 that WebContent confirms before dispatching the click. The view
 matches the reply to one input ID and checks that the top-level
