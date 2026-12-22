@@ -200,3 +200,24 @@ triggering principal URI from channel.originURI in fromChannelWrapper()
 and gets its domain in #domainFromURI() in ExtensionDNR.sys.mjs.
 In the WebKit source, ruleInWebKitFormat converts the two lists to
 frame URL conditions in _WKWebExtensionDeclarativeNetRequestRule.mm.
+
+Ladybird uses the source document’s origin for navigations. In Chrome
+for Testing 156.0.8078.4, a page on https://site.test created three
+frames (about:blank, srcdoc, and an HTTPS page on the same origin).
+A block rule with site.test in initiatorDomains stopped each frame’s
+attempts to navigate itself and the top-level page. The server got
+all six requests with site.test in excludedInitiatorDomains instead.
+
+Chrome reported the HTTPS origin as initiator throughout each request
+and omitted originUrl and documentUrl. In Chromium, WebRequestInfo
+takes request_initiator in web_request_info.cc. In the source for
+web_request_event_details.cc, WebRequestEventDetails::GetFilteredDict()
+checks access before exposing the origin.
+
+Ladybird also reports the URL fields we saw over HTTP in Firefox
+162.0.1. For about:blank and srcdoc, originUrl named the parent page.
+For the ordinary frame it named the frame’s own document. Firefox
+omitted initiator and reported documentUrl only for a navigation of
+the subframe, where it named the parent page. In ChannelWrapper.cpp,
+GetOriginURI() uses the triggering principal and GetDocumentURI()
+uses the loading principal. WebRequest.sys.mjs reports both URLs.
