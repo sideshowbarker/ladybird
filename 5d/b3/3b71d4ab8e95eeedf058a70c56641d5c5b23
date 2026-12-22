@@ -39,3 +39,11 @@ static audio formats and ParseRtpmapAttribute(). In Gecko, the
 JsepCodecDescription::Matches() check uses FindRtpmap() with a
 fallback for static formats. Ladybird still relies on its backend
 for static payload types without an explicit mapping.
+
+When the remote description has one media section and no SSRC,
+Ladybird associates the incoming RTP with that section. In the
+libwebrtc sources for Blink and WebKit, WebRtcVoiceReceiveChannel::
+MaybeCreateDefaultReceiveStream() uses the SSRC from the packet.
+In Gecko, MediaPipelineFilter::Filter() can identify a stream by
+its MID or a unique payload type. Ladybird only infers the match
+when the backend supplies no MID and only one section can match.
