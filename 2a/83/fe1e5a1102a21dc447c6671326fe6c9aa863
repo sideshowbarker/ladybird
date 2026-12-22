@@ -1,0 +1,3 @@
+Ladybird vendors each pinned Git workspace as a directory source.
+The member manifests point Cargo at the parent workspace so that
+it can resolve inherited fields during an offline Flatpak build.
