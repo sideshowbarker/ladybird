@@ -1,0 +1,67 @@
+Ladybird grants user activation before dispatching a trusted click
+for an accessibility press. This agrees with the user gesture in
+the engine sources. Gecko’s LocalAccessible::DispatchClickEvent()
+calls NotifyUserGestureActivation() before simulating input. Blink’s
+AXObject::OnNativeClickAction() calls LocalFrame::NotifyUserActivation()
+before the simulated click. WebKit’s AccessibilityObject::press()
+uses a UserGestureIndicator. Ladybird reuses keyboard activation’s
+click and leaves keyboard focus where the user put it.
+
+In a run through AT-SPI, Chromium 149.0.7827.0 reported both a trusted
+click and active user activation for an accessibility press.
+
+Ladybird checks for a layout box before granting user activation,
+with the same exception for display:contents as the accessibility
+tree. On a button hidden with display:none after AT-SPI exposed it,
+neither Chromium 149.0.7827.0 nor Firefox 151.0 dispatched a click
+or granted user activation. Chromium rejected the stale object and
+Firefox accepted the action. Both clicked the visible button. Only
+Chromium also clicked the display:contents control.
+
+In the sources, Blink’s AXObject::PerformAction() refreshes layout
+and the accessibility tree before dispatch. Gecko’s LocalAccessible::
+DispatchClickEvent() returns if the object is defunct or has no frame.
+
+Ladybird checks the pressed element’s computed visibility after
+layout. In AT-SPI tests, Chromium 149.0.7827.0 and Firefox 151.0
+both withheld the click and user activation when the button changed
+to visibility:hidden or visibility:collapse. Both dispatched a trusted
+click on a visible child of a hidden parent.
+
+In the sources, Blink’s AXObject::ComputeIsHiddenViaStyle() checks
+the target’s visibility. Gecko’s DocAccessible::PruneOrInsertSubtree()
+removes an invisible object but still visits its descendants. WebKit’s
+AccessibilityObject::defaultObjectInclusion() calls isVisibilityHidden()
+on the renderer or style.
+
+Ladybird gives a visible page transient activation for the press
+that WebContent confirms before dispatching the click. The view
+matches the reply to one input ID and checks that the top-level
+document is still the one it displayed when it sent the press.
+The page must host the active document that received the press,
+which can be a child document. The browser then notifies the other
+windows as it does for Enter.
+
+With popup blocking on, AT-SPI Press opened the popup in Ladybird
+and Chromium 149.0.7827.0. Firefox 151.0 accepted the first action
+without dispatching a click. Its action on a second button with
+the same handler fired a trusted click and opened the popup. Both
+browsers reported active user activation in the click handler.
+
+In the sources, Chromium checks HasTransientUserActivation() in
+RenderFrameHostImpl::CreateNewWindow(). Gecko checks for transient
+activation in BrowsingContext::RevisePopupAbuseLevel(). In WebKit,
+LocalDOMWindow::allowPopUp() checks the user gesture that a press
+establishes through UserGestureIndicator.
+
+Ladybird allows one external URL request when it accepts a press
+for an active document. On HTML and SVG “mailto:” links, an AT-SPI
+press launched the registered handler once in Chromium 149.0.7827.0
+and Firefox 151.0. Firefox accepted the first HTML action without
+a click and launched the handler on the second action.
+
+In the sources, Chromium handles “mailto:” in ExternalProtocolHandler::
+GetBlockState() after checking if it accepts requests. Gecko passes
+the user activation flag to the chooser in nsExternalHelperAppService::
+LoadURI(). In WebKit, shouldOpenExternalURLsPolicyToApply() allows
+external URLs while processing a user gesture.
