@@ -1,0 +1,8 @@
+Ladybird keeps the verified DTLS connection open for SCTP when
+the peer declines SRTP. The media transport still requires SRTP.
+
+In the libwebrtc sources for Blink and WebKit, the media transport
+checks for a negotiated suite in DtlsSrtpTransport::ExtractParams().
+In Gecko, TransportLayerSrtp::StateChange() sets the SRTP layer to
+the error state if GetSrtpCipher() fails. This comparison covers
+media setup only. It says nothing about SCTP connectivity.
