@@ -1,0 +1,15 @@
+When Ladybird bundles Qt on Linux and the desktop selects Fcitx,
+Ladybird asks Qt to try Wayland text input, the requested plugin
+and then IBus. Fcitx 5 serves the IBus protocol, including through
+the Flatpak portal. Outside portal mode, Qt’s IBus plugin checks
+for the ibus-daemon executable before it tries to connect.
+
+On X11, Chrome’s GtkUiPlatformX11::CreateInputMethodContext() uses
+InputMethodContextImplGtk, which calls gtk_im_multicontext_new().
+GTK can load the system’s Fcitx module. On Wayland, Chrome uses
+WaylandInputMethodContext to speak text-input-v3 directly.
+
+Firefox’s IMContextWrapper uses a GTK 3 multicontext and passes
+keys to gtk_im_context_filter_keypress(). GTK can use its Wayland
+input context or load the Fcitx module provided by the system or
+the Flatpak runtime. These comparisons are from source.
