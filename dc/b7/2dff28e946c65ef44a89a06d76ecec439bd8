@@ -1,11 +1,13 @@
 Ladybird assigns options to the list box slot before computing style
 so a script can measure the rows in the task that inserted them.
 
-In the local sources, Blink calls RecalcSlotAssignments() before
-checking if the layout tree needs an update. Its list boxes assign
-options in ListBoxSelectType::ManuallyAssignSlots(). Gecko measures
-the scrolled frame in nsListControlFrame::IntrinsicISize() and uses
-GetNumberOfRows() in Reflow(). WebKit’s RenderListBox measures the
-select’s listItems() in updateFromElement(). The engines differ in
-how they represent rows, so the comparison doesn’t imply that every
-engine exposes the same option rectangles.
+In Chrome 159, Firefox 151, and WebKit 26.5, a script that measured a
+list box got its full size, and a box for every option, in the task
+that parsed it, set its innerHTML, or replaced or added its options.
+
+By their sources, Blink calls RecalcSlotAssignments() before checking
+if the layout tree needs an update. Its list boxes assign options in
+ListBoxSelectType::ManuallyAssignSlots(). Gecko measures the scrolled
+frame in nsListControlFrame::IntrinsicISize() and uses GetNumberOfRows()
+in Reflow(). WebKit’s RenderListBox measures the select’s listItems() in
+updateFromElement().
