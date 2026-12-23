@@ -1,0 +1,24 @@
+Ladybird reports the committed text around the preedit and keeps the
+cursor at its insertion point. On Sway, Firefox 162.0.1 reported an
+empty string while composing in an empty field. Gecko’s GTK backend
+restores text replaced by the composition in IMContextWrapper::
+GetCurrentParagraph(). Ladybird omits the replaced selection.
+
+Chromium 161.0.8219.4 sent some intermediate preedits before sending
+empty text again. Blink supplies the composition range and Chromium’s
+ZwpTextInputV3Impl::SetSurroundingText() removes it and adjusts the
+offsets. WebKit’s WebPage::getPlatformEditorState() on GLib takes
+text on either side of the composition and avoids splitting pairs at
+the window edges. I checked WebKit in source only.
+
+Ladybird records the inserted passage before firing input. A single
+Text node can hold a normalized space or just the part that fits
+maxlength. A paragraph break can put the end in another node.
+
+In the sources I checked, Blink’s InputMethodController::SetComposition
+takes both ends of composition_range_ from the undo step’s ending
+selection. WebKit’s Editor::setComposition records m_compositionNode,
+m_compositionStart and m_compositionEnd only for a single Text node
+with the requested extent. Ladybird also tracks a passage split by
+a paragraph break. Gecko’s TextComposition keeps the start offset
+and length in the text node.
