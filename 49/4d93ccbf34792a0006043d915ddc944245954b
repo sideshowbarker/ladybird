@@ -1,0 +1,9 @@
+Ladybird renders an extension’s SVG in WebContent, and shares the
+bitmap with the UI. In Firefox 162.0.2, the toolbar used the SVG
+URLs of a test extension under both light and dark themes. Gecko’s
+getIconData() supplies the button’s CSS from IconDetails.
+
+By source inspection, WebKit’s WebExtension::iconForPath() handles
+SVG separately by MIME type. Chromium allows SVG paths through
+IsSupportedExtensionImageMimeType(), but LoadImageBlocking() in
+its ImageLoader reads PNG data. I didn’t run either browser.
