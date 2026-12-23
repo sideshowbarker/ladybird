@@ -1,0 +1,5 @@
+When an iframe is inside a srcdoc or about:blank document, Ladybird
+matches content-blocker filters for it against the URL of the page that
+created that document, by using the document’s fallback base URL. From
+reading its source, not from running it: uBlock Origin does the
+equivalent for about: frames, by walking up to the parent frame’s URL.
