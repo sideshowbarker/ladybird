@@ -10,13 +10,14 @@ click and leaves keyboard focus where the user put it.
 In a run through AT-SPI, Chromium 149.0.7827.0 reported both a trusted
 click and active user activation for an accessibility press.
 
-Ladybird checks for a layout box before granting user activation,
-with the same exception for display:contents as the accessibility
-tree. On a button hidden with display:none after AT-SPI exposed it,
-neither Chromium 149.0.7827.0 nor Firefox 151.0 dispatched a click
-or granted user activation. Chromium rejected the stale object and
-Firefox accepted the action. Both clicked the visible button. Only
-Chromium also clicked the display:contents control.
+Ladybird normally checks for a layout box before granting activation.
+The accessibility tree also exposes display:contents elements, and
+options and optgroups in a closed select. When a button went from
+visible to display:none after AT-SPI exposed it, neither Chromium
+149.0.7827.0 nor Firefox 151.0 dispatched a click or granted user
+activation. Chromium rejected the stale object and Firefox accepted
+the action. Both clicked the visible button. Only Chromium also
+clicked the display:contents control.
 
 In the sources, Blink’s AXObject::PerformAction() refreshes layout
 and the accessibility tree before dispatch. Gecko’s LocalAccessible::
@@ -46,6 +47,31 @@ for a display lock that hides content from accessibility. Gecko’s
 DocAccessible::PruneOrInsertSubtree() removes a framed descendant
 when an ancestor hides its contents. WebKit’s isVisibilityHidden()
 checks used content visibility on the renderer or style.
+
+Ladybird uses the layout tree builder’s skips_contents() check for
+content-visibility:hidden. Inside a non-replaced inline or a table
+row, a button still renders and accepts a press. Inside a block,
+inline-block, table cell or display:contents element, it has no box
+and a cached press does nothing. In Chrome 159.0.8154.113, Firefox
+151.0 and WebKit 26.5, checkVisibility() also returned true for the
+inline and row, and false for the block and inline-block. All three
+returned true for display:contents. Only Chrome returned false for
+the cell. Ladybird follows its own layout in both cases.
+
+Ladybird checks an option or optgroup against the select’s rules,
+then checks the select and its ancestors. In a closed select, an
+AT-SPI press fired a trusted click on the option without selecting
+it. Chromium 149.0.7827.0 selected the option and fired input and
+change on the select. Firefox 151.0 left the selection alone. Neither
+browser fired a click on the option. Both offered a selection action
+where Ladybird offers Press for a click listener.
+
+In the sources, Blink’s HTMLOptionElement::AccessKeyAction() calls
+HTMLSelectElement::SelectOptionByAccessKey() on the owning select.
+In Gecko, HTMLSelectOptionAccessible::ActionNameAt() returns “select”.
+WebKit’s AccessibilityNodeObject::setSelected() calls the option’s
+setSelectedByUser(). Ladybird dispatches the advertised click and
+leaves selection to the control.
 
 Ladybird gives a visible page transient activation for a press when
 WebContent replies before dispatching the click. The view checks
