@@ -21,13 +21,21 @@ list. A link treated as a block would stop Orca from looking back
 past it, since Orca’s web script checks is_text_block_element() in
 both directions when it collects a sentence.
 
-Ladybird ends a sentence at the last character of a link, section
-or image that ends a heading or list item. In Orca 50.3, the web
-script uses find_next_caret_in_order() and its backward counterpart,
-find_previous_caret_in_order(), to extend a sentence. The forward
-search stops on that character, and the backward search stops before
-including it. So, a read starting inside the child still includes
-the text before it in the parent.
+Ladybird ends a sentence when an embedded object ends the text of
+a heading or list item, even through nested inline elements. Each
+object up to that heading or list item has to end its parent’s text.
+When an em element contains only embedded objects, Qt exposes no Text
+interface on it. So, the script checks for a following sibling.
+
+Orca 50.3 uses a single offset for an object it reads as a whole,
+so a button ends at offset 0 regardless of the length of its name.
+
+The web script extends a sentence with find_next_caret_in_order()
+and find_previous_caret_in_order(). The forward search stops at the
+last character, and the backward search stops before including it.
+So, a read starting inside the child still includes the text before
+it in the parent, and Say All announces the heading level or the end
+of the list before reading the next paragraph.
 
 With an image last, Orca 50.3 in Firefox 151.0 included the next
 paragraph in the same sentence, and Say All skipped the end of the
