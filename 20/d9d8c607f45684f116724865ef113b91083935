@@ -39,3 +39,28 @@ On Linux, closing a date picker as the popup faded out restored the
 popup window type and applied a deferred resize. Ladybird now skips
 both once the popup starts to fade. On macOS the window hides right
 away and a snapshot fades in its place.
+
+Ladybird shows a toolbar popup as soon as its page asks a question,
+even before the first paint. The dialog gets room for its controls
+and a scrollable message. When it closes, the popup takes the last
+size the page asked for. The input delay covers the dialog too.
+
+On macOS, a confirmation while the page loaded was visible after
+208ms in TestBrowserUI, down from 5,020ms. A 100x40 popup gave the
+message a 240px viewport, up from 0px. The next prompt got room for
+one line, with its field, checkbox and both buttons visible.
+
+In headless Chrome for Testing 154.0.8037.57 and Firefox 162.0.2
+on macOS, a 100x40 toolbar popup got a true answer to a 1,689-
+character confirmation. Both pages resumed after an alert during
+load. From the request to open the popup, the debugger reported the
+alert after 257ms in Chrome, and the dialog was accessible through
+Marionette after 33ms in Firefox. Neither measures screen paint.
+
+In Chromium, ExtensionHost::GetJavaScriptDialogManager() selects
+AppModalDialogManager. MessageBoxView puts the message in a scroll
+view. In Firefox, ViewPopup.attach() bounds the wait for the page
+to load, and nsGlobalWindowOuter::AlertOrConfirm() asks the prompt
+service. In WebKit, WebExtensionAction::popupSizeDidChange() can
+present the popup, and popupDidFinishDocumentLoad() schedules a
+timeout. The WebKit comparison is from source inspection only.
