@@ -14,7 +14,9 @@ the window edges. I checked WebKit in source only.
 Ladybird records the inserted range before input. In a single Text
 node, a listener can reformat the preedit and leave the caret at
 its end. Ladybird updates the range if the length of the suffix
-stays the same. For a split range, the inserted text must match.
+stays the same. If the text before the preedit changed, it looks for
+the preedit right before the caret, ignoring case, and otherwise
+drops the range. For a split range, the inserted text must match.
 
 In Chrome 159.0.8154.113, sending n, ni and a commit of ni through
 CDP to an input that uppercases its value gave N, NNI and NNINI.
