@@ -1,0 +1,10 @@
+Ladybird matches textContent in the document tree. In Firefox 162,
+uBlock Origin 1.78.0 matched the same text, including text split
+across children and text in hidden elements. It ignored comments,
+template contents, and text in shadow trees. These comparisons come
+from the recorded behavior tests, without inspecting the source.
+
+Ladybird updates matches at the next rendering update after a text
+or attribute change. The comparison waited for an element insertion.
+And Ladybird uses an internal state where the comparison exposed
+two attributes and their mutation records to the page.
