@@ -1,0 +1,9 @@
+Ladybird measures pointer movement in the resized box’s coordinates.
+Blink’s PaintLayerScrollableArea::Resize() projects the pointer
+through a transform saved when the drag starts. WebKit’s RenderLayer::
+resize() calls absoluteToContents(), and Gecko’s XULResizerElement::
+PostHandleEventInternal() maps both points relative to the frame.
+
+With scale(2) and the pointer 14px inside the bottom right corner,
+a 40px by 20px drag grew a 100px by 80px box to 120px by 90px in
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5.
