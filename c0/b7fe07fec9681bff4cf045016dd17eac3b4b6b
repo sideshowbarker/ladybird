@@ -1,0 +1,13 @@
+When video reception resumes with the same SSRC, Ladybird unmutes
+the track and its live clones on the first media packet. LibWeb
+requests a key frame when the transceiver becomes receptive again.
+The track doesn’t have to wait for that frame to fire “unmute”.
+
+These comparisons come from reading source. In Blink, the source
+becomes live when RTCRtpReceiverImpl::RTCRtpReceiverInternal::
+OnFirstPacketReceivedAfterReceptiveChange() runs for the receiver.
+In WebKit, LibWebRTCRtpReceiverBackend unmutes the source on the
+main thread in OnFirstPacketReceivedAfterReceptiveChange().
+
+In Gecko, RTCRtpReceiver::OnRtpPacket() clears the mute flag, and
+UpdateReceiveTrackMute() sets the muted state on the source.
