@@ -1,0 +1,15 @@
+While a sheet’s @font-face rules are being connected or disconnected,
+Ladybird runs no script: It first collects what changes, then detaches
+every face from its rule, and only then lets document.fonts.ready
+resolve. Blink, WebKit, and Gecko don’t run script at that point either,
+since each settles the ready promise from a task of its own: Blink in
+FontFaceSet::HandlePendingEventsAndPromisesSoon(), WebKit in
+FontFaceSet::completedLoading(), and Gecko in
+FontFaceSetImpl::CheckLoadingFinished().
+
+The cases of both tests were also run in Chrome 159.0.8154.113, Firefox
+151.0, and WebKit 26.5. All three give the results Ladybird gives when a
+mutation observer reads the rules, removes or inserts one, or removes
+the sheet. Firefox and WebKit also match when a media query disconnects
+the only face that’s loading. Chrome drops the face from document.fonts
+too, but its ready promise was still pending three seconds later.
