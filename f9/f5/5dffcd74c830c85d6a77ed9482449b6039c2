@@ -4,12 +4,13 @@ content box is a little too short. An author setting overflow to
 visible can’t make the label or arrow overflow the parent. And clip
 keeps the select’s baseline tied to its label.
 
-In the supplied measurements, Chrome 159, Firefox 151 and WebKit
-26.5 all kept the parent from scrolling. Chrome kept clip even for
-author values of visible and hidden. Firefox honored both values.
+In Chrome 159, Firefox 151, and WebKit 26.5, the parent of a drop-down
+select never scrolled in our test page, whatever the select’s style.
+Chrome kept clip even for author values of visible and hidden, while
+Firefox honored both values.
 
-In the local sources, Blink’s html.css forces content-box clipping
-outside base appearance. The inner box in MenuListInnerElement::
+By their sources, Blink’s html.css forces content-box clipping outside
+base appearance. The inner box in MenuListInnerElement::
 CustomStyleForLayoutObject() can clip just the inline axis. Gecko’s
 forms.css defaults to clip at the padding edge and overrides it for
 list boxes. WebKit’s RenderMenuList::controlClipRect() accounts for
