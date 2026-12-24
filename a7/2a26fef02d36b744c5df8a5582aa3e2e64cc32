@@ -1,0 +1,10 @@
+Ladybird gathers overflow from the committed links of each containing
+block fragment, including links held beside the block. A grid item
+lookup still selects the box being measured.
+
+In the sources, Blink walks PostLayoutChildren() for scrollable overflow
+and uses RecalcContentsInkOverflow() for child ink. WebKit collects row
+overflow in RenderTableSection::computeOverflowFromCells(), after the
+rows collect cell overflow. Gecko uses ConsiderChildOverflow() on cells
+in nsTableRowFrame. Ladybird preserves those child contributions when it
+groups the links by containing block.
