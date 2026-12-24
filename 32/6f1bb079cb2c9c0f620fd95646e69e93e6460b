@@ -9,9 +9,9 @@ Gecko does in ModuleGetExportedNames. V8 passes a visited set to
 FetchStarExports and WebKit uses an exportStarSet when collecting
 the names for the namespace object.
 
-Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 agreed on the
-bindings, namespace keys and SyntaxErrors for cycles, renames and
-conflicting star exports. When several names fail, the diagnostics
-differ. Ladybird follows InitializeEnvironment, checking indirect
-exports first and imports next, in source order within each list.
-That matches the names WebKit reported in all three cases.
+Chrome 159.0.8154.113, Firefox 151.0 and 162.0.2, and WebKit 26.5
+agreed on the bindings, namespace keys and SyntaxErrors for cycles,
+renames and conflicting star exports. When several names fail, the
+diagnostics differ. Ladybird follows InitializeEnvironment, checking
+indirect exports first and imports next, in source order within each
+list. That matches the names WebKit reported in all three cases.
