@@ -1,0 +1,22 @@
+Ladybird selects the first listed font that covers a cluster or its
+single canonical equivalent. Blink checks shaped clusters for missing
+glyphs in HarfBuzzShaper::ExtractShapeResults() and queues them for
+fallback in QueueCharacters(). WebKit’s CoreText implementation of
+FontCascade::fontForCombiningCharacterSequence() checks coverage
+with canRenderCombiningCharacterSequence() and also checks for a
+precomposed character in the source inspected here.
+
+Gecko’s gfxFontGroup::FindFontForChar() tries the preceding font
+for an extender, including a pair that ComposePairNFC() combines.
+It can then fall back just for the mark. CSS Fonts 4 section 5.3
+prefers a font for the whole sequence.
+
+With a font list of Lato, which lacks the acute accent, and Times, a
+page with 40 cases of marks gives the same widths in Ladybird and in
+Chrome 159, except where no font on the system has the mark, for a
+mark in a span of its own, and for a space with an accent on a canvas.
+For q and an acute accent, WebKit 26.5 takes both from Times too, but
+Firefox 151 and 162 keep q in Lato. For a decomposed e with an acute
+accent, which Lato has as one character, Chrome and both versions of
+Firefox stay in Lato, but WebKit takes Times. Ladybird does what
+Chrome does in both cases.
