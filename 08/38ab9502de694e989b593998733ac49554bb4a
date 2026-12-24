@@ -1,5 +1,6 @@
-Ladybird uploads the displayed picture through the image upload
-path. WebKit uses the display dimensions in WebGLRenderingContextBase::
+Ladybird uploads the displayed picture at its display size, using
+the packed pixels directly for an untransformed RGBA frame. WebKit
+uses the display dimensions in WebGLRenderingContextBase::
 texImageSource(). Gecko gets the surface from nsLayoutUtils::
 SurfaceFromVideoFrame() in webgl::FromVideoFrame(). Blink handles
 frames in WebGLRenderingContextBase::TexImageHelperVideoFrame()
