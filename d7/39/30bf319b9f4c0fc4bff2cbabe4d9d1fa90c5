@@ -1,0 +1,21 @@
+Ladybird shares the picture across clones and closes each wrapper
+independently. Blink clones the handle in VideoFrame::clone(), WebKit
+shares the internal frame in WebCodecsVideoFrame::clone(), and Gecko
+keeps the resource in VideoFrame::Clone(). Like VideoFrame::Transfer()
+in Gecko, Ladybird saves the frame data before closing the sender.
+The receiving heap counts the bytes toward its next collection.
+Cloning a wrapper in the same heap adds no new pixel storage.
+
+Ladybird takes a snapshot at the current playback position, as in
+WebKit’s WebCodecsVideoFrame::create(). The compositor supplies RGB
+pixels. Ladybird checks the entire coded layout of a buffer before
+packing the visible area, retaining the coded area for a transferred
+buffer. Blink makes that distinction in VideoFrame::Create().
+
+Ladybird checks the source rectangle before the requested format,
+as the spec requires and Gecko does in ParseVideoFrameCopyToOptions().
+Blink checks the format first in ParseCopyToOptions(). Ladybird uses
+the same checks for allocationSize() and copyTo(), as WebKit does
+with parseVideoFrameCopyToOptions(). Ladybird copies the rows while
+the buffer is attached, then queues a task to resolve the promise.
+These comparisons are from source inspection.
