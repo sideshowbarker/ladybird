@@ -11,3 +11,7 @@ registrations, and UserScriptWorldConfigurationManager stores the
 configuration in ExtensionPrefs. In Gecko, UserScriptsManager
 keeps the scripts and their world configurations. WebKit has no
 userScripts entry in WebExtensionPermission.cpp.
+
+When configureWorld() leaves out a setting, Ladybird keeps its last
+value. Chrome for Testing 154.0.8037.57 did the same, also when the
+call passed no settings at all.
