@@ -1,0 +1,11 @@
+Ladybird keeps the text argument intact inside :has() and :not(),
+and preserves the order of text tests and CSS combinators. In the
+recorded tests, uBlock Origin 1.78.0 in Firefox 162 matched a child
+or descendant by its text, tested the next sibling after a text
+match, and applied two successive text tests to the same element.
+
+Ladybird accepts apostrophes in plain text and either kind of quote
+in a regular expression, including inside :has() and :not(). Real
+filters use these arguments. In Firefox 162.0.2, uBlock Origin 1.78.0
+ignored all three cases, even under negation. Both accepted a right
+parenthesis in a character class and an escaped slash before flags.
