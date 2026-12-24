@@ -29,4 +29,5 @@ constructors, allocationSize(), and copyTo().
 Ladybird resolves the promise of copyTo() from a task, as the spec
 says. In Chrome 159, Firefox 151, and WebKit 26.5, it had already
 resolved by the time that the next microtask ran. Chrome and
-Ladybird both apply the flip of a frame to a canvas pattern, but Firefox didn’t.
+Ladybird both apply the flip of a frame to a canvas pattern, but
+Firefox 151 doesn’t.
