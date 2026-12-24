@@ -1,0 +1,11 @@
+Ladybird can compare a sum of pixels and a percentage for
+equality even when it has no numeric value for a range. Blink’s
+MediaQueryEvaluator::EvalStyleFeature() uses CoerceIntoNumericValue()
+for ranges. WebKit’s StyleFeatureSchema::evaluate()
+separates range and value tests. Gecko’s StyleFeature::matches()
+dispatches the feature test.
+
+In the supplied runs, Chrome 159 matched the reversed sum in both
+if() and @container. Firefox 151 matched it in @container. WebKit
+26.5 matched initial but missed the reversed sum. None matched the
+mixed range in @container.
