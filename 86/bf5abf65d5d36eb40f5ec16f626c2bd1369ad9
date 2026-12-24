@@ -4,7 +4,7 @@ elements’ CreateLayoutObject() methods. WebKit creates RenderLineBreak
 for both. Gecko’s nsCSSFrameConstructor selects NS_NewBRFrame and
 NS_NewWBRFrame by the element name.
 
-Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all gave wbr
+Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5 all gave wbr
 zero width across the table displays. Chrome and WebKit broke the
 line at a floated br. Firefox didn’t. Ladybird follows the HTML
 newline rule and the rendering test for br and wbr.
