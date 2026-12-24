@@ -1,0 +1,7 @@
+When an element moves to another document, Ladybird takes it out of the
+old document’s top layer. A popover from a removed or navigated iframe
+still matches :popover-open after the move, but isn’t rendered in the
+top layer. Firefox 151.0 and WebKit 26.5 do the same. Chrome
+159.0.8154.113 also closes such a popover, so :popover-open no longer
+matches. In all three, hiding the popover works, and showing it again
+puts it in the top layer of the new document.
