@@ -1,0 +1,8 @@
+Ladybird rejects a percentage as the angle in sin(), cos() or tan().
+Blink’s CreateTrigonometricFunction() checks for a number or angle, as
+does Gecko’s CalcNode in its numeric type check. WebKit’s CSS::Calc::Sin
+declares NumberOrAngle as its input.
+
+The supplied runs in Chrome 159, Firefox 151 and WebKit 26.5 rejected
+the bare stops. Chrome and Firefox rejected the nested product with a
+degree, too. WebKit accepted that product.
