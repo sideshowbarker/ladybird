@@ -1,0 +1,8 @@
+Ladybird uploads the displayed picture at its display size, using
+the packed pixels directly for an untransformed RGBA frame. WebKit
+uses the display dimensions in WebGLRenderingContextBase::
+texImageSource(). Gecko gets the surface from nsLayoutUtils::
+SurfaceFromVideoFrame() in webgl::FromVideoFrame(). Blink handles
+frames in WebGLRenderingContextBase::TexImageHelperVideoFrame()
+and can copy textures directly. These comparisons are from source
+inspection of the three engines.
