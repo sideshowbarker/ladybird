@@ -1,0 +1,18 @@
+Ladybird selects the first listed font that covers a cluster or its
+single canonical equivalent. Blink checks shaped clusters for missing
+glyphs in HarfBuzzShaper::ExtractShapeResults() and queues them for
+fallback in QueueCharacters(). WebKit’s CoreText implementation of
+FontCascade::fontForCombiningCharacterSequence() checks coverage
+with canRenderCombiningCharacterSequence() and also checks for a
+precomposed character in the source inspected here.
+
+Gecko’s gfxFontGroup::FindFontForChar() tries the preceding font
+for an extender, including a pair that ComposePairNFC() combines.
+It can then fall back just for the mark. CSS Fonts 4 section 5.3
+prefers a font for the whole sequence.
+
+In the supplied comparisons, Chrome 159 and WebKit 26.5 moved q
+and its acute accent to Times. Firefox 151 and 162 kept q in Lato.
+Chrome and both Firefox versions kept decomposed e with an acute
+accent in Lato, but WebKit 26.5 used Times. Ladybird follows Chrome
+in both cases. All three engines drew the keycap as one emoji.
