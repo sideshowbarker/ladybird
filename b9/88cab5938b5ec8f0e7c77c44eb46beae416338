@@ -12,11 +12,12 @@ text on either side of the composition and avoids splitting pairs at
 the window edges. I checked WebKit in source only.
 
 Ladybird records the inserted range before input. In a single Text
-node, a listener can reformat the preedit and leave the caret at
-its end. Ladybird updates the range if the length of the suffix
-stays the same. If the text before the preedit changed, it looks for
-the preedit right before the caret, ignoring ASCII case, and otherwise
-drops the range. For a split range, the inserted text must match.
+node, a listener can reformat the preedit and leave the caret at its
+end. If the text before the preedit and the length of the text after
+it stay the same, Ladybird extends the range to the caret. Otherwise,
+it looks for the preedit right before the caret, ignoring ASCII case.
+If that fails too, the range stays only while its text still matches.
+For a split range, the inserted text must match.
 
 In Chrome 159.0.8154.113, sending n, ni and a commit of ni through
 CDP to an input that uppercases its value gave N, NNI and NNINI.
