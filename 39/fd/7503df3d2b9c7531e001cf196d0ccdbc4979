@@ -1,0 +1,14 @@
+Ladybird uses the toolbar for a Manifest V3 page action. With both
+actions declared, action gets the button and pageAction gets its
+own title but stays hidden, as in Manifest V2.
+
+Firefox 162.0.2 showed the page action in the address bar and let
+both APIs keep their own titles. In the Gecko 162.0a1 source,
+pageAction.onManifestEntry() reads manifest.page_action directly.
+Ladybird exposes both APIs but has one button per extension.
+
+From source, Chromium 160.0.8168.0 limits page_action to version 2
+in _manifest_features.json before ExtensionActionHandler::Parse().
+In WebKit c3a7f3c0cfe0, WebExtension::populateActionPropertiesIfNeeded()
+reads only action in Manifest V3. Supporting page_action lets an
+extension that relies on it show its button here too.
