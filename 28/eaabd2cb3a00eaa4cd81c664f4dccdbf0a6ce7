@@ -1,0 +1,21 @@
+Ladybird checks if a box and its visible overflow each reach past
+the scroll origin on both axes. A descendant can still extend the
+scroll area when its parent lies entirely before the origin.
+
+Ladybird matched Chrome 159.0.8154.113 on all 119 combinations of
+box geometry and scroll direction. In Blink, the call to the helper
+AdjustOverflowForScrollOrigin() in ScrollableOverflowCalculator::
+AddOverflow() clips each box, and empty results contribute nothing.
+
+WebKit clips each box in RenderBox::clampToAllowedLayoutOverflow()
+and rejects empty results in RenderBox::addLayoutOverflow(). WebKit
+26.5 differed on reversed flex containers.
+
+Firefox 151.0 counted the other axis even for a box wholly before
+the origin. In Gecko, nsLayoutUtils::UnionChildOverflow() combines
+the boxes. ScrollContainerFrame::GetUnsnappedScrolledRectInternal()
+then clamps the two axes independently.
+
+Chrome and WebKit agreed with Ladybird after moving the box with
+top and an animated transform, and in the multi-column and viewport
+cases. Firefox still counted the width of the unreachable box.
