@@ -1,0 +1,11 @@
+Ladybird shares a world among the default user scripts of the same
+extension in a document. Chrome for Testing 154.0.8037.57 shared
+globals and blocked Function by default. A script-src directive
+that included unsafe-eval allowed it. Turning off the switch stopped
+injection. In Ladybird, revoking the grant itself stops injection.
+
+In Chromium, IsolatedWorldManager::SetUserScriptWorldProperties
+sets the policy for GetOrCreateIsolatedWorldForHost. In Gecko,
+WorldCollection uses WorldConfigHolder.getCSPForWorldId for the
+sandbox. WebKit has no corresponding userScripts permission in
+WebExtensionPermission.cpp. Only Chrome ran in the comparison.
