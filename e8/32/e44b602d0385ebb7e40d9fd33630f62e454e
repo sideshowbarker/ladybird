@@ -1,17 +1,18 @@
 When a sheet goes away with the last font that was loading, Ladybird
-resolves document.fonts.ready from a font loading task, after the sheet
-is gone. The other engines never resolve it in the middle of a removal
-either. Blink posts a task, in HandlePendingEventsAndPromisesSoon() of
-its FontFaceSet. WebKit’s FontFaceSet queues a font loading task, in
-completedLoading(). In Gecko, FontFaceSetImpl’s CheckLoadingFinished()
-dispatches OnLoadingFinished(), which does nothing if another font has
-started loading by then.
+switches document.fonts to loaded from a font loading task, after the
+sheet is gone. The other engines never resolve document.fonts.ready in
+the middle of a removal either. Blink posts a task for it, in its
+FontFaceSet’s HandlePendingEventsAndPromisesSoon(). WebKit’s FontFaceSet
+queues a font loading task, in completedLoading(). And in Gecko,
+FontFaceSetImpl’s CheckLoadingFinished() dispatches OnLoadingFinished().
 
 The test’s eleven ways of taking a sheet away gave the same results in
 Firefox 151.0 and WebKit 26.5 as in Ladybird. In Chrome 159.0.8154.113,
 the promise was still pending 1.5 seconds later, in every case.
 
-Ladybird’s promise also waits for a font or style sheet that starts to
-load before that task runs. Firefox 151.0 waits for both, and in Gecko,
-FontFaceSetDocumentImpl::MightHavePendingFontLoads() checks for them.
-WebKit 26.5 waits for neither.
+Ladybird also waits for every pending style sheet request, then resolves
+the promise, and then fires loadingdone. Firefox 151.0 does the same:
+Gecko’s FontFaceSetDocumentImpl::MightHavePendingFontLoads() checks for
+pending sheets. Chrome 159.0.8154.113 and WebKit 26.5 don’t wait for a
+sheet after a font has loaded or failed. After the removal of a sheet,
+the status stays at loading for a moment in Firefox and Chrome too.
