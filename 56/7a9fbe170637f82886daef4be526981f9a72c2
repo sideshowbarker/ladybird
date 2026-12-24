@@ -6,7 +6,7 @@ RenderBox uses inlineSizeFromAspectRatio() for the transfer.
 
 Chrome 159.0.8154.113 gave a square box with a height of 100px an
 intrinsic width of 100px and added the 5px in calc-size() once for
-min-content, max-content and fit-content. Firefox 151.0 and WebKit
+min-content, max-content and fit-content. Firefox 162.0.2 and WebKit
 26.5 matched the plain keywords but rejected calc-size().
 
 The 5px probes also showed separate differences from Chrome. With
