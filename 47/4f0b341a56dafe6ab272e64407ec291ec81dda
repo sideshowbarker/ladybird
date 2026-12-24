@@ -12,3 +12,10 @@ referrer whose scheme SchemeRegistry doesn’t allow, and Chrome doesn’t
 allow its extension scheme there. Gecko’s
 ReferrerInfo::IsReferrerSchemeAllowed() allows just http and https, and
 so does WebKit’s SecurityPolicy::generateReferrerHeader().
+
+The one place where a script can still see that URL is a blank document
+that a page of the extension opens, in a window or a frame. The HTML
+spec has its document.referrer be the URL of the page that created it.
+Only the extension’s own scripts can read it, and a site that then loads
+there gets no referrer. Chrome does the same. In Firefox, the
+document.referrer of such a document is empty.
