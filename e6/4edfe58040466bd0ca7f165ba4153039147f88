@@ -1,0 +1,5 @@
+Ladybird keeps the text argument intact inside :has() and :not(),
+and preserves the order of text tests and CSS combinators. In the
+recorded tests, uBlock Origin 1.78.0 in Firefox 162 matched a child
+or descendant by its text, tested the next sibling after a text
+match, and applied two successive text tests to the same element.
