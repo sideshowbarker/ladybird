@@ -1,0 +1,5 @@
+Ladybird preserves all four nullable fields of VideoColorSpace and
+returns them in toJSON(). Blink checks each field in the constructor
+VideoColorSpace::VideoColorSpace. Gecko forwards the dictionary in
+VideoColorSpace::Constructor. WebKit checks the optional fields in
+VideoColorSpace::toJSON(). These comparisons are from source.
