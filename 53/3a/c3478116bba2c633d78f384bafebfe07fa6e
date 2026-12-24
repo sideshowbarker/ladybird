@@ -7,7 +7,7 @@ and its display. Gecko’s nsCSSFrameConstructor::ConstructFieldSetFrame()
 chooses a flex, grid or block frame for the content. WebKit checks
 isRenderBlockFlowOrRenderButton() in RenderBlock.cpp.
 
-Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all applied the
+Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5 all applied the
 first-letter font to block and inline-block fieldsets, buttons and
 legends, and none applied it to the flex and grid variants. Firefox
 ignored ::first-line on a block fieldset, unlike Chrome and WebKit.
