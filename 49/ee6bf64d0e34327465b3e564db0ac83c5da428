@@ -1,0 +1,13 @@
+Ladybird places the second float 20px past the first in the block
+direction. With a 10px maximum in place of fit-content(3em), Chrome
+159.0.8154.113, Firefox 162.0.2 and WebKit 26.5 all gave the same
+offset in sideways-lr and vertical-lr. None accepted the function
+as a maximum. In vertical-rl all four put the float at the first
+float’s block end. The container itself was 20px wide in Ladybird
+and zero in the other three, so its left edge differed.
+
+Blink’s BlockLayoutAlgorithm resets the accumulated float widths at
+the intervening block. Gecko’s nsBlockFrame::PrefISize forces a line
+break there. Blink’s PositionFloat, Gecko’s FlowAndPlaceFloat and
+WebKit’s RenderBlockFlow::computeLogicalLocationForFloat all look
+for room beside the floats already placed.
