@@ -11,12 +11,13 @@ for an extender, including a pair that ComposePairNFC() combines.
 It can then fall back just for the mark. CSS Fonts 4 section 5.3
 prefers a font for the whole sequence.
 
-With a font list of Lato, which lacks the acute accent, and Times, a
-page with 40 cases of marks gives the same widths in Ladybird and in
-Chrome 159, except where no font on the system has the mark, for a
-mark in a span of its own, and for a space with an accent on a canvas.
-For q and an acute accent, WebKit 26.5 takes both from Times too, but
-Firefox 151 and 162 keep q in Lato. For a decomposed e with an acute
-accent, which Lato has as one character, Chrome and both versions of
-Firefox stay in Lato, but WebKit takes Times. Ladybird does what
-Chrome does in both cases.
+With a font list of Lato, which lacks the acute accent, and Times or
+Courier New, which have it, Ladybird and Chrome 159 give a cluster the
+same width in every case that those fonts cover. For q and an acute
+accent, WebKit 26.5 also takes both from Times, but Firefox 151 and 162
+keep q in Lato. For a decomposed e with an acute accent, which Lato has
+as one character, Chrome and both versions of Firefox stay in Lato, but
+WebKit takes Times. Ladybird does what Chrome does in both cases. When
+the font list names only Lato, Chrome takes q and its accent from its
+standard font, whereas Ladybird keeps q in Lato, as Firefox does, and
+takes just the accent from another font.
