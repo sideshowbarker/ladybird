@@ -18,4 +18,15 @@ Blink checks the format first in ParseCopyToOptions(). Ladybird uses
 the same checks for allocationSize() and copyTo(), as WebKit does
 with parseVideoFrameCopyToOptions(). Ladybird copies the rows while
 the buffer is attached, then queues a task to resolve the promise.
-These comparisons are from source inspection.
+The comparisons above are from source inspection.
+
+Ladybird truncates the offsets of a rectangle before it checks them
+against the chroma subsampling — so an x of 0.5 is accepted, and an x
+of 1.5 is rejected for I420. Chrome 159, Firefox 151, and WebKit 26.5
+each did the same with a page that ran nine rectangles through both
+constructors, allocationSize(), and copyTo().
+
+Ladybird resolves the promise of copyTo() from a task, as the spec
+says. In the same three browsers, it had already resolved by the time
+that the next microtask ran. Chrome and Ladybird both apply the flip
+of a frame to a canvas pattern, but Firefox didn’t.
