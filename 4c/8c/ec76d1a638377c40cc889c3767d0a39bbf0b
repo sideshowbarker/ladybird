@@ -4,8 +4,12 @@ order in LogicalLineBuilder::BidiReorder. Gecko walks sibling frames
 in BidiLineData before BidiEngine::ReorderVisual. WebKit collects run
 levels in computedVisualOrder before calling ubidi_reorderVisual.
 
-With 20px end margins, Ladybird, Chrome 159.0.8154.113, Firefox
-162.0.2 and WebKit 26.5 placed the two LTR spans at 0px and 20px.
-In a 100px RTL line, Ladybird, Chrome and Firefox put the zero-width
-spans at 100px and 80px. WebKit gave the first span a width of 20px
-and placed both left edges at 80px.
+With 20px end margins, Ladybird, Chrome 159.0.8154.113, WebKit 26.5
+and Firefox 162.0.2 placed the two spans 0px and 20px from the start
+of the line, in LTR and RTL, when the first span held a space and an
+absolutely positioned box. With a 10px float in place of that box,
+they placed the spans at 10px and 30px.
+
+With an empty span there, WebKit gives the first RTL span a width of
+20px in a 100px line, and places both left edges at 80px. The others
+put zero-width spans at 100px and 80px.
