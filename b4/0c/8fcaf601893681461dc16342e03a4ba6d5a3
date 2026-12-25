@@ -1,0 +1,13 @@
+When a page’s load is stopped while a synchronous XMLHttpRequest waits,
+Ladybird ends the request with a network error, and send() throws. Gecko
+does the same: XMLHttpRequestMainThread::SendInternal() spins its event
+loop until the response is in or its channel is canceled, and then calls
+OnStopRequest() with the channel’s error.
+
+Blink and WebKit block the page’s main thread for the whole request, so
+the page can’t handle a stop until the request is over — but the wait
+ends with the response, and the page never hangs for good. Blink waits
+on an event in ResourceRequestSender::SendSync(), and WebKit on a sync
+message in WebLoaderStrategy::loadResourceSynchronously().
+
+This comparison comes from reading the engines’ sources.
