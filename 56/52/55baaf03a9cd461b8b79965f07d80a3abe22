@@ -1,0 +1,11 @@
+Ladybird ignores an @import or @namespace rule that comes after an
+@layer statement which itself comes after an @import or @namespace
+rule. Chrome 159, Firefox 162, and WebKit 26.5 do the same, and drop the
+rule from cssRules, too. All three give the expected output of the
+import-and-layer-statement-order.html test, line for line.
+
+One case differs: insertRule() with an @import rule right after @layer
+statements, in a sheet with no @import rule after them, works in
+Ladybird. Chrome and Firefox throw a HierarchyRequestError for it. But
+the resulting order is valid CSS, so CSSOM gives no reason to throw.
+That comparison comes from running the engines, not from their source.
