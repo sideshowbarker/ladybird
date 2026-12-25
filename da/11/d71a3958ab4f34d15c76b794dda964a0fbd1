@@ -1,0 +1,11 @@
+Ladybird paints each inline box’s pieces and text in their order on the
+line, leaving self-painting descendants to their own scopes. The same
+fragment ranges still determine hit testing.
+
+In the sources, Blink’s BoxFragmentPainter::PaintInlineItems()
+walks inline items and skips boxes with self-painting layers in
+the parent pass. WebKit’s InlineContentPainter uses LayerPaintScope
+to exclude other layers. Gecko builds inline display lists
+in nsInlineFrame::BuildDisplayList() and collects positioned
+descendants separately. Ladybird keeps those painting boundaries when
+it groups items by owner.
