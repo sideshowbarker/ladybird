@@ -1,0 +1,11 @@
+Ladybird uses the first free even SCTP stream for a DTLS client
+and the first free odd stream for a server. A negotiated channel
+reserves its explicit ID, including 0. Both Blink and WebKit use
+SctpSidAllocator::AllocateSid and ReserveSid in libwebrtc. Gecko
+uses DataChannelConnection::FindFreeStream and mStreamIds.
+
+For user data on an unused stream, Ladybird resets that stream
+per RFC 8832 section 6. DataChannelController::OnDataReceived in
+the libwebrtc sources for Blink and WebKit drops unmatched data.
+Gecko queues it in DataChannelConnectionDcSctp::OnMessageReceived.
+These comparisons are from source inspection only.
