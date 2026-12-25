@@ -1,0 +1,9 @@
+Ladybird centers the inline layout bounds on the parent
+baseline offset by half the x-height. Blink uses font metrics
+in InlineLayoutStateStack::ApplyBaselineShift, Gecko aligns
+the span in nsLineLayout::VerticalAlignFrames and WebKit uses
+LineBoxVerticalAligner::logicalTopOffsetFromParentBaseline. With
+a 14px line height, Ladybird, Chrome and WebKit measured 15px
+and Firefox measured 14.5px.
+
+Compared in Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5.
