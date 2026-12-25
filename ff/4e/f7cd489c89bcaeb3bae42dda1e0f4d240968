@@ -1,0 +1,9 @@
+Ladybird rounds the size a resize drag writes to whole CSS pixels,
+as Blink does in PaintLayerScrollableArea::Resize() and WebKit in
+RenderLayer::resize(). Gecko’s XULResizerElement converts the size
+with CSSIntSize::FromAppUnitsRounded() in PostHandleEventInternal().
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all wrote 140px
+by 101px after dragging a 100.4px by 80.6px box 40px right and 20px
+down. The engines disagreed on rounding an untouched dimension, so
+Ladybird leaves that declaration alone.
