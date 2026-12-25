@@ -18,5 +18,6 @@ text and skips comments when reading an element.
 
 Ladybird evaluates the remaining steps once per selected element at
 each position in a rule. A regular expression gets 50,000 steps for
-the whole search. An interrupted search leaves the result unknown,
-so even a negated test can’t hide an element on that evidence.
+the whole search, and all searches of one run share 20 million. An
+interrupted search leaves the result unknown, so even a negated test
+can’t hide an element on that evidence.
