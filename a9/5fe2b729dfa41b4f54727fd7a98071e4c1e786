@@ -1,0 +1,14 @@
+Ladybird defaults middle-click autoscroll to off on Linux and on
+elsewhere. Firefox sets general.autoScroll to false on Unix except
+macOS, and to true elsewhere, in firefox.js. The browser element’s
+startScroll() checks autoscrollEnabled before starting a scroll.
+
+Chrome enables it by default only on Windows. In Blink, WebView::
+ApplyWebPreferences() enables MiddleClickAutoscroll on Windows
+and checks the opt-in feature on Linux. Node::DefaultEventHandler()
+checks that setting on a middle press. WebKit also enables pan
+scrolling only on Windows by default, via ENABLE_PAN_SCROLLING
+in PlatformEnable.h and EventHandler::startPanScrolling().
+
+Ladybird keeps its default on macOS and other non-Linux platforms
+so the change only affects Linux. The comparison is from source.
