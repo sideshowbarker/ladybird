@@ -1,0 +1,5 @@
+Ladybird ungrabs the X11 pointer and asks the window manager to
+move or resize the window. Chromium’s DoWMMoveResize() also sends
+_NET_WM_MOVERESIZE directly. Firefox’s nsWindow::OnMotionNotifyEvent()
+checks for that hint and clears the last press before handing the
+drag to gdk_window_begin_move_drag().
