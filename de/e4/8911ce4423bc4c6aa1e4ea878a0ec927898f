@@ -1,0 +1,9 @@
+Ladybird keeps a strut for each inline box on a line so
+an empty span can still affect the height of a line with
+text. Only the lookup changes.
+
+Reading the sources, Blink computes text metrics for inline boxes in
+InlineBoxState::ComputeTextMetrics(). WebKit assigns their layout bounds
+in LineBoxBuilder::setLayoutBoundsForInlineBox(). Gecko accounts for
+the span’s font and line height in nsLineLayout::VerticalAlignFrames().
+Ladybird keeps using the inline box’s metrics on the same line.
