@@ -1,0 +1,12 @@
+When a second Back or Forward press comes while the page of the first is
+unloading, Ladybird finishes the first traversal, and then runs the
+second from the step that the first one reached. Two Back presses end
+two pages back, and Back then Forward ends on the page that the presses
+started from.
+
+Chrome 154.0.8037.57 and Firefox 162.0.2 end on the same pages. Each ran
+headless, with two calls 3ms, 60ms, or 200ms apart, for pages of the
+same site and of different sites, and with slow pagehide and unload
+handlers in the page and in its frames: Both were two pages back in 20
+of 20 runs, and on the starting page after Back then Forward in 4 of 4.
+WebKit wasn’t run.
