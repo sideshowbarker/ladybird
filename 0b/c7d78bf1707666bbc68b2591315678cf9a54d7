@@ -1,0 +1,11 @@
+When the system refuses a replacement for a notification that’s on the
+screen, Ladybird takes down the old one, on Linux and macOS alike.
+
+Blink forgets a notification that failed without taking it down: On
+Linux, NotificationPlatformBridgeLinux’s OnNotifyResponse() erases its
+data. Gecko’s nsAlertsIconListener on Linux returns an error once
+notify_notification_show() fails, and leaves the old one up, too. Both
+were read in their sources only, and not run. WebKit leaves showing
+notifications to the application. Ladybird differs on purpose, since a
+notification that nothing refers to can’t be clicked or closed by the
+page any more.
