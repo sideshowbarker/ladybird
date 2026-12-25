@@ -14,3 +14,7 @@ offset that TextComposition stores, whatever the selection. So for a
 caret inside the preedit, all three replace it, as Ladybird does. Those
 are readings of the sources, not runs, since none of the three engines
 can be driven with an input method headlessly.
+
+When an update leaves nothing of the preedit, Ladybird drops its record.
+Blink does the same in effect: Its HasComposition() reports no
+composition once the composition range has collapsed.
