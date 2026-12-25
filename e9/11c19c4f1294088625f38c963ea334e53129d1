@@ -1,0 +1,11 @@
+Ladybird checks the origin, tree context, layer or rule of each rollback
+before choosing the next declaration. Blink distinguishes the cases in
+StyleCascade::ResolveRevertLayer and ResolveRevertRule. Gecko checks
+RevertedSet in allows_when_reverted. WebKit builds a rollback cascade in
+ensureRollbackCascadeForRevertLayer and
+ensureRollbackCascadeForRevertRule.
+
+In runs with four and 520 layers in a shadow tree, Chrome 159, Firefox
+151 and 162, and WebKit 26.5 agreed on both the margin and the custom
+property. The test also used inline logical properties and important
+declarations.
