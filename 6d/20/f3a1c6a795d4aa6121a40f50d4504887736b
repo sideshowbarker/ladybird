@@ -1,0 +1,12 @@
+Ladybird uses the native modifier position for code and location.
+With no side at that position, as for Caps Lock mapped to Ctrl, the
+logical key supplies the side, as UI Events requires for remapping.
+
+From source, Chromium’s KeycodeConverter::DomCodeToLocation() and
+DomCodeToWebInputEventModifiers() give Blink’s GetKeyLocationCode()
+the physical side. So, a physical Caps Lock gives 0 there. Gecko’s
+KeymapWrapper::InitKeyEvent() takes the side from the GTK keysym.
+WebKit’s windowsKeyCodeForGdkKeyval() supplies a virtual key with
+a side to keyLocationCode(). Both distinguish left and right Shift
+and Ctrl. On macOS, Gecko’s TISInputSourceWrapper::InitKeyEvent()
+uses the native virtual key, as Ladybird does.
