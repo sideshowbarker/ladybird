@@ -1,0 +1,8 @@
+Ladybird applies the first indent to the first formatted line
+of the element. Blink checks CanContainFirstFormattedLine
+in LineBreaker, Gecko checks the previous continuation in
+nsLineLayout::BeginLineReflow and WebKit checks the first in-flow child
+in InlineFormattingUtils::computedTextIndentForFirstLine. All three
+placed the three runs at 10px, 10px and 0px.
+
+Compared in Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5.
