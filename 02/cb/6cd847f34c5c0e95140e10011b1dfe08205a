@@ -1,0 +1,10 @@
+Ladybird wraps a preserved space onto the second line when a
+word fills the first and overflow wrapping allows the break.
+Blink sets the break policy in LineBreaker::SetCurrentStyleForce.
+Gecko passes both wrapping policies to BreakAndMeasureText in
+nsTextFrame::ReflowText. WebKit distinguishes ordinary breaks in
+InlineFormattingUtils::isAtSoftWrapOpportunity from overflow breaks in
+InlineContentBreaker. All three placed the space at the start of the
+second line in the 40px box.
+
+Compared in Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5.
