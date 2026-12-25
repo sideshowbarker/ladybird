@@ -1,18 +1,13 @@
-Ladybird accepts the extension’s own scheme in documentUrlPatterns.
-Even a wildcard host matches only that extension’s pages. A link
-target can still name another extension.
+Ladybird shows the menu items of an extension in the extension’s own
+popup, if their documentUrlPatterns match the URL of the popup’s page.
+A pattern whose host is a wildcard matches just the pages of the one
+extension, as it does for tabs.query().
 
-In Firefox 162.0.2, MenuItem.setProps() accepted moz-extension
-patterns for either field. MenuItem.enabledForContext() matched
-exact paths, wildcard paths and wildcard hosts, even for another
-extension’s URL. Ladybird restricts document matches to the owner
-as it does for tabs.query(), including in frames. Firefox rejected
-chrome-extension for documents and accepted it for targets, but
-the wildcard didn’t match a chrome-extension link in the probe.
-Ladybird keeps its link matcher for both extension schemes.
+In Firefox 162.0.2, MenuItem.enabledForContext() matched the exact URL
+of the popup, a wildcard path, and a wildcard host. It also matched the
+URL of another extension’s page, which Ladybird never does.
 
-From source, Chromium 160.0.8168.0 uses URLPattern::SCHEME_ALL
-for both lists in MenuItem::PopulateURLPatterns(). In WebKit
-c3a7f3c0cfe0, WebExtensionMenuItem::matches() checks document
-patterns against the frame URL and target patterns against the
-link or media URL, as Ladybird does.
+From source, Chromium 160.0.8168.0 uses URLPattern::SCHEME_ALL for the
+patterns, in MenuItem::PopulateURLPatterns(). In WebKit c3a7f3c0cfe0,
+WebExtensionMenuItem::matches() checks the document patterns against
+the URL of the frame, as Ladybird does.
