@@ -1,0 +1,8 @@
+Ladybird sizes a line to fit its aligned subtrees and shifts each
+subtree to the top or bottom of the line as a unit.
+
+In the sources, Blink’s MetricsForTopAndBottomAlign() accounts for the
+pending boxes before their final shifts. WebKit’s LineBoxVerticalAligner
+computes line height and then calls alignInlineLevelBoxes(). Gecko calls
+PlaceTopBottomCenterFrames() from nsLineLayout::VerticalAlignLine().
+Ladybird keeps that order and only changes how it finds each root.
