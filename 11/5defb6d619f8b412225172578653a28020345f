@@ -1,0 +1,14 @@
+Ladybird maps the bounds of the grid tracks and gutters from the
+grid container’s layout frame to physical coordinates. Each axis
+can extend the scrollable area even if the other has no tracks.
+
+Blink calls SetInflowBounds() in GridLayoutAlgorithm::LayoutInternal()
+to save logical bounds. PhysicalBoxFragment::Create() maps them to
+physical coordinates and ScrollableOverflowCalculator::Result()
+includes them even when one dimension is zero.
+
+Gecko’s nsGridContainerFrame::Reflow() maps the grid area with
+GetPhysicalRect() when both axes have tracks. WebKit’s RenderGrid::
+contentOverflowRect() accounts for flipped inline coordinates and
+transposes the rectangle in vertical writing modes. For subgrids
+it returns the content box. These comparisons are from source.
