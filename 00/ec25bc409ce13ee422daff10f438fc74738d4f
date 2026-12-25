@@ -1,0 +1,9 @@
+Ladybird parses a style feature as a complete query. In source, Blink
+tries a feature in ContainerQueryParser::ConsumeFeatureQuery before
+parsing a condition. Gecko uses parse_nested_block in try_parse_block
+for a parenthesized term. WebKit consumes the operands of a range in
+consumeStyleRangeFeature.
+
+Chrome 159, Firefox 151 and 162, and WebKit 26.5 all kept the rule in
+runs with 10,000 unknown terms in style() and scroll-state(). Each
+parsed the rule in under 10ms.
