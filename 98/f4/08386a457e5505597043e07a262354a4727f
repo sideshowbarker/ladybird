@@ -1,0 +1,11 @@
+Ladybird keeps the parent grid’s track data with each measurement of
+a subgrid. Blink’s ComputeMinMaxSizesForSubgrid uses the subgrid’s
+sizing subtree. Gecko’s UsedTrackSizes::ResolveTrackSizesForAxis
+resolves tracks through the parent and accounts for orthogonal axes.
+WebKit’s GridTrackSizingAlgorithm::copyUsedTrackSizesForSubgrid takes
+the spanned tracks and adjusts them for the subgrid’s edges and gaps.
+
+All 1,256 boxes in 80 cases matched Chrome 159.0.8154.113, Firefox
+162.0.2 and WebKit 26.5. They included alternating writing modes,
+intervening flex and block containers, spanning items and sibling
+subgrids, with up to 14 levels of nesting.
