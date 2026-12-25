@@ -1,0 +1,14 @@
+When a <br> or <wbr> is floated or absolutely positioned, Ladybird now
+treats it as the line break it still is in the first-letter search, so
+it keeps the letter after it from getting the ::first-letter style.
+
+Chrome 159.0.8154.113 and WebKit 26.5 do the same, in all 20 cases of
+first-letter-after-out-of-flow-line-break.html, since neither one
+floats or positions a line break. Blink's FirstLetterPseudoElement::
+FirstLetterTextLayoutObject() stops its search at a LayoutText that
+IsBR() or IsWordBreak(), wherever the style puts it.
+
+Firefox 162.0.2 differs: It does float and position a <br> or <wbr>,
+and styles the letter after one in the 9 cases where the break isn't
+in a block of its own. Ladybird follows Chrome and WebKit, which is
+also how its bidi paragraph setup treats a floated line break.
