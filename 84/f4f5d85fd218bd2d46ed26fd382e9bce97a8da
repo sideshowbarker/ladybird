@@ -16,7 +16,14 @@ labelsForElement(), but that’s from reading its source only.
 For a select element or a listbox, Ladybird uses the names of all the
 chosen options, and nothing at all if a select has none. That’s what
 Chrome 159 does. Firefox 162 differs in that it uses only the first
-chosen option, and ignores an aria-label on the option of a select.
+chosen option, and ignores an aria-label on the option of a select. For
+an option inside a group in a listbox, Ladybird uses the option’s name,
+as Firefox does, while Chrome uses the name of the group.
+
+A hidden control inside a label or an aria-labelledby target adds
+nothing to the name in any of the three. If aria-labelledby refers to
+the hidden control itself, then Ladybird uses its value, as Chrome does,
+but Firefox doesn’t.
 
 Every other case in names-from-labels-and-embedded-controls.html gives
 the same role and name in Chrome 159 and Firefox 162. They differ from
