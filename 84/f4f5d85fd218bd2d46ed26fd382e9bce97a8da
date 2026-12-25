@@ -1,0 +1,24 @@
+Ladybird names a form control after the text alternatives of its labels,
+nested elements included. For a control inside a label, or one that
+aria-labelledby refers to, it uses the control’s value ahead of the
+control’s own aria-label or label. If the value is empty, then Ladybird
+goes on to those.
+
+Blink does the same: AXNodeObject::NativeTextAlternative() passes the
+labels to TextFromElements(), and AXNodeObject::TextAlternative() tries
+GetValueContributionToName() before AriaTextAlternative(). So does
+Gecko: LocalAccessible::NativeName() goes through HTMLLabelIterator and
+calls nsTextEquivUtils::AppendTextEquivFromContent() for each label, and
+nsTextEquivUtils::AppendFromAccessible() tries AppendFromValue() first.
+WebKit’s AccessibilityNodeObject::labelText() also builds the name from
+labelsForElement(), but that’s from reading its source only.
+
+For a select element or a listbox, Ladybird uses the names of all the
+chosen options, and nothing at all if a select has none. That’s what
+Chrome 159 does. Firefox 162 differs in that it uses only the first
+chosen option, and ignores an aria-label on the option of a select.
+
+Every other case in names-from-labels-and-embedded-controls.html gives
+the same role and name in Chrome 159 and Firefox 162. They differ from
+each other for an empty label on a control with a title: Chrome gives no
+name, while Firefox gives the title, and so does Ladybird.
