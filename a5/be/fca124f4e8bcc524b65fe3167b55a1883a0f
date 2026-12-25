@@ -17,7 +17,12 @@ same width in every case that those fonts cover. For q and an acute
 accent, WebKit 26.5 also takes both from Times, but Firefox 151 and 162
 keep q in Lato. For a decomposed e with an acute accent, which Lato has
 as one character, Chrome and both versions of Firefox stay in Lato, but
-WebKit takes Times. Ladybird does what Chrome does in both cases. When
-the font list names only Lato, Chrome takes q and its accent from its
-standard font, whereas Ladybird keeps q in Lato, as Firefox does, and
-takes just the accent from another font.
+WebKit takes Times. Ladybird does what Chrome does in both cases.
+
+When the font list names only a font that lacks the mark, such as Lato
+or PT Mono, Ladybird draws the letter and the mark in the system font
+that it finds for the mark, if that font has both. WebKit does the same.
+Chrome also draws both in one other font, but takes its standard font.
+Firefox 162 keeps the letter in the listed font and takes just the mark
+from another one. In a monospace font, that can put the mark beside its
+letter.
