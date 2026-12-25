@@ -1,0 +1,23 @@
+Ladybird matches textContent in the document tree. In Firefox 162,
+uBlock Origin 1.78.0 matched the same text, including text split
+across children and text in hidden elements. It ignored comments,
+template contents, and text in shadow trees. These comparisons come
+from the recorded behavior tests, without inspecting the source.
+
+Ladybird checks text and attribute changes at the next rendering
+update unless the last run took at least 1ms. After a slow run the
+document waits 19 times the duration of that run. The comparison
+waited for an element insertion. And Ladybird uses internal state
+where the comparison exposed two attributes to the page along with
+the corresponding mutation records.
+
+The shared text buffer follows the same tree order as the source
+of Blink’s Node::textContent(), WebKit’s appendTextContent(), and
+Gecko’s AppendNodeTextContentsRecurse(). Each takes descendant
+text and skips comments when reading an element.
+
+Ladybird evaluates the remaining steps once per selected element at
+each position in a rule. A regular expression gets 50,000 steps for
+the whole search, and all searches of one run share 20 million. An
+interrupted search leaves the result unknown, so even a negated test
+can’t hide an element on that evidence.
