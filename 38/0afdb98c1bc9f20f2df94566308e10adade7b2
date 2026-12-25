@@ -1,0 +1,14 @@
+Ladybird sends Sec-Fetch-Storage-Access only for credentialed cross-site
+requests to trustworthy URLs. It uses the current URL at each redirect
+and omits the header on top-level navigations.
+
+In loopback tests Chrome 159 and Firefox 162 sent the header on the same
+requests. Chrome sent “active” and Firefox sent “none”, except that
+Firefox sent “inactive” from a cross-site frame to the top-level site.
+Ladybird always sends “none” because it has no storage access grants.
+
+Chromium’s SetSecFetchStorageAccessHeader() reads the status from
+NetworkServiceNetworkDelegate::OnGetStorageAccessStatus(). Gecko’s
+nsHttpChannel::AddStorageAccessHeadersToRequest() checks the cookie
+policy and storage permission. WebKit 26.5 sent no header, and its
+updateRequestFetchMetadataHeaders() sets just three fields.
