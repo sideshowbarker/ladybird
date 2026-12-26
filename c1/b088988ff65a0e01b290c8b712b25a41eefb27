@@ -1,0 +1,14 @@
+While a navigation that a page started is pending, Ladybird’s address
+bar keeps showing that page’s URL. It shows the new URL at once only for
+a load that the browser’s own UI started, or for the first load of a new
+tab that nothing can script.
+
+Chrome does the same: NavigationControllerImpl::GetVisibleEntry()
+returns the pending entry only for a browser-initiated navigation, or in
+an unmodified blank tab (IsUnmodifiedBlankTab()). Firefox shows the URL
+of a pending load early only in a tab with no session history, whose
+load starts from a blank page that no website controls (the
+onStateChange() listener in Tabbrowser.sys.mjs). WebKit’s
+PageLoadState::activeURL() instead hands its client the provisional URL
+of any navigation, and leaves the choice of what to show to that client.
+This comes from reading their sources.
