@@ -1,0 +1,14 @@
+When a page stops responding while the user is leaving it, Ladybird goes
+on to the new page without it, as soon as the process has missed one of
+the checks that also bound closing a tab. That takes 30 to 60 seconds.
+
+Chrome 159.0.8154.113 goes on after about 500ms: With a page whose
+beforeunload handler never returned, the request for the next page, on
+another site, went out after 506ms, and the page was shown after 551ms.
+RenderFrameHostImpl::BeforeUnloadTimeout() does that. Firefox 162.0.2
+still showed the old page after 45 seconds, and its address bar named
+the new one meanwhile. With a page that hung in pagehide instead, both
+showed the next page within 140ms, since it loads in another process.
+
+All of this comes from running the browsers headless. Ladybird keeps the
+longer wait, so that a page that’s only slow still runs its handlers.
