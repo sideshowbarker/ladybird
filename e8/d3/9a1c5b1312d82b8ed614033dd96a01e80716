@@ -1,0 +1,10 @@
+When a frame is removed while its color, date, or file picker is open,
+Ladybird closes the picker, in whichever process the frame ran. The
+other engines’ behavior here comes from reading their code, not from
+running them. For a color or date picker, Blink does the same: Its
+ColorInputType::ClosePopupView() and ChooserOnlyTemporalInputTypeView::
+ClosePopupView() run as the input’s layout goes away. But Blink leaves
+a file picker open, and drops the choice, since FileSelectHelper::
+RenderFrameDeleted() forgets the frame. And Gecko’s FilePickerParent::
+ActorDestroy() also only drops the callback. Ladybird closes that one,
+too, since the user’s choice would go nowhere.
