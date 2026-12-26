@@ -1,0 +1,13 @@
+On macOS, Ladybird gives the page a key with Control first. If the key
+is bound to an editing command, and text has the focus, it edits the
+text. In every other case, an extension’s shortcut for the key runs.
+
+Firefox 162.0.1 does the same. Chrome 159 runs the shortcut before the
+page gets the key, even for Control+K in a text field, which then
+deletes nothing. These results are from real key presses in both
+browsers, on macOS 26.6.2, with an extension that had shortcuts on
+Control+J, Control+K, Control+T, and Control+V — in Firefox on
+Control+Option+J as well — in a textarea and outside of one.
+
+Blink ignores “noop:” as well, in doCommandBySelector: of
+RenderWidgetHostViewCocoa. WebKit wasn’t run or read for this.
