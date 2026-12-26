@@ -14,3 +14,8 @@ navigation.navigate() rejects with an AbortError, both as in WebKit.
 A frame with a URL that’s too long gets about:blank and a load event, as
 in Firefox. Chrome shows about:blank#blocked there, also with a load
 event, and WebKit leaves about:blank there, but fires no load event.
+
+A service worker’s redirect of a frame to a URL that’s too long fails in
+Ladybird, and in all three others at 3 MiB. In a precommit handler,
+redirect() throws a SyntaxError for one, as Firefox does. Chrome accepts
+one of 3 MiB there, and WebKit 26.5 doesn’t run precommit handlers.
