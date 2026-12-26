@@ -1,0 +1,12 @@
+Ladybird offers two more TLS 1.2 suites with forward secrecy. Both use
+AES in CBC mode with an HMAC-SHA-1 record MAC, like their ECDHE-RSA
+counterparts. Neither suite has a known practical break. A server
+following our preference order picks one only if it can’t use any of the
+ECDHE AEAD suites. A server can apply its own order. OpenSSL 3.6.5
+enabled both suites at security level 2 in the macOS build.
+
+WebKit 26.5 offered both in the measured handshake. On macOS, its
+NetworkDataTaskCocoa hands the request to NSURLSession. Chrome 159 and
+Firefox 162 offered neither. Chromium’s SSLClientSocketImpl::Init()
+excludes ECDSA with SHA-1, and Gecko’s InitializeCipherSuite() reads
+both preferences from sCipherPrefs with defaults of false.
