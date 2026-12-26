@@ -1,0 +1,20 @@
+When a frame’s sandbox lacks allow-same-origin at the time a navigation
+to a javascript: URL starts, Ladybird doesn’t run the URL’s script, and
+keeps the frame’s document. Chrome and Firefox do the same: In Blink,
+FrameLoader checks the frame owner’s sandbox flags for kOrigin before
+it lets a javascript: URL run, and in Gecko, nsJSProtocolHandler checks
+that the principal of the URL’s initiator subsumes the target’s. WebKit
+runs the script, and gives the new document the initiator’s origin.
+
+A sandbox attribute that’s added or removed once the navigation has
+started makes no difference in Ladybird, Chrome, or Firefox. None of the
+three fires a load event at an iframe for a javascript: URL that doesn’t
+run because of the sandbox, while WebKit runs it, and fires one.
+
+In all of the engines, a document sandboxed only by its own Content
+Security Policy can navigate itself to a javascript: URL. And the new
+document has a null origin as well.
+
+Checked by running the same pages in Chrome 159.0.8154.113, Firefox
+151.0 and 162.0.2, and WebKit 26.5. What’s said here about functions in
+Blink and Gecko comes from reading their source, not from a debugger.
