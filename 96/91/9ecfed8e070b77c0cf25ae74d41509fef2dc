@@ -1,0 +1,15 @@
+When a page removes an input while its color or date picker is open, or
+changes the type of the input, Ladybird closes the picker. It leaves a
+file picker open, since sites that remove the input right away still
+expect the files.
+
+Blink closes a color picker in ColorInputType::ClosePopupView(), and a
+date picker in ChooserOnlyTemporalInputTypeView::ClosePopupView(). Both
+run when the input is removed or its type changes. WebKit’s
+ColorInputType::detach() and BaseDateAndTimeInputType::detach() end the
+picker when the input loses its renderer. Gecko’s UnbindFromTree() takes
+down the input’s UA widget, and the date picker with it. This comes from
+reading their code, not from running them.
+
+Blink and WebKit also close the picker of an input that just stops being
+rendered (with display:none, e.g.). Ladybird doesn’t do that yet.
