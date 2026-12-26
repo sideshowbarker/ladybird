@@ -1,0 +1,17 @@
+Ladybird defaults middle-click autoscroll to off on Linux, and to on
+elsewhere. Firefox does the same: firefox.js sets general.autoScroll to
+false on Unix except macOS, and to true elsewhere.
+
+Chrome has it on by default only on Windows. In Blink, WebView::
+ApplyWebPreferences() enables MiddleClickAutoscroll on Windows, and on
+Linux only if the feature of that name is on. So on macOS, Ladybird is
+like Firefox, and Chrome differs. The defaults are from source, except
+that Chrome 159 on macOS was also run, and didn’t scroll.
+
+With autoscroll on, Chrome 159 and Firefox 151 (both on macOS) scroll
+the page too when the reported Google map is dragged with the middle
+button. The map gets pointerdown and mousedown, and cancels neither.
+On local pages, both browsers don’t scroll once a frame cancels either
+event, and neither does Ladybird. For a frame that can’t scroll itself,
+Ladybird and Chrome scroll the page if the frame is same-site, but not
+if it’s cross-site. Firefox scrolls the page for both.
