@@ -1,0 +1,13 @@
+When a closing worker asks which service worker controls it, Ladybird
+answers that none does, and lets the worker’s process go on. It still
+ends a process whose worker names an environment that was never its own.
+
+Going by their sources, no other engine ends a process because its
+worker has closed. In Blink, renderers never ask: The browser process
+loads the worker’s script itself, and matches the registration in
+its ServiceWorkerMainResourceLoaderInterceptor::MaybeCreateLoader().
+In WebKit, the message to WebSWServerConnection::matchRegistration()
+has a top origin and a URL, but no client. So, checkTopOrigin()
+can only reject a site that the web process may not use. In Gecko,
+ServiceWorkerInterceptController::ShouldPrepareForIntercept() matches by
+the channel’s principal and URL, and names no client either.
