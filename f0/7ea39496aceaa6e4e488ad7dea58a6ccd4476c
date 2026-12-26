@@ -1,0 +1,42 @@
+Ladybird shows an extension’s notification without an icon, as Firefox
+162.0.2 did in a headless profile. Chrome 159.0.8154.113 returned
+an ID but didn’t list it in getAll(). The callback got the ID and
+runtime.lastError. Requiring an icon would leave the reported extension
+unable to show its notification.
+
+With an icon, Ladybird follows the measured behavior of Chrome’s
+NotificationsCreateFunction::RunNotificationsApi() and its update,
+clear and getAll counterparts. A repeated ID replaces the notification
+without a close event. Clearing it fires onClosed with false. The error
+strings for invalid types, missing properties and failed image loads are
+observable by extension scripts.
+
+Firefox’s Notification.showAlert() ignores failed icon loads, and its
+notificationsMap holds the options that getAll() returns. Its onClosed
+always reports true and it has no update(). Ladybird keeps its onShown
+event and accepts the other templates as basic text.
+
+From source only, Chrome’s ExtensionNotificationHandler::OnClick()
+sends the event through EventRouter::DispatchEventToExtension(), which
+can start a worker. Firefox registers onClicked in PERSISTENT_EVENTS.
+Ladybird starts the background page and delivers the click before the
+close. Neither probe used the desktop notification service.
+
+From source only, WebKit’s WebExtensionContext::notificationsCreate()
+and notificationsUpdate() keep the parameters by identifier and
+ask the controller delegate to present the notification. In WebKit,
+fireNotificationsClickedEventIfNeeded() wakes the background before
+dispatching the click to the extension.
+
+In both browsers, the regular background created a notification while
+a private window was open. Closing the window left the notification
+in getAll(). Ladybird’s one background page serves private windows too,
+so all of an extension’s pages share its notifications. From source
+only, Firefox keeps one notificationsMap per extension as well, whereas
+Chrome’s ExtensionNotificationDisplayHelperFactory has one per profile.
+
+Ladybird closes every notification as its extension unloads. Firefox
+listed none after a reload. In the source, its onShutdown() clears
+the alerts. In Chrome, NotificationSystemObserver::OnExtensionUnloaded()
+cancels by origin in the message center. The Chrome probe lost the
+toolbar action on reload, so it couldn’t query the IDs afterward.
