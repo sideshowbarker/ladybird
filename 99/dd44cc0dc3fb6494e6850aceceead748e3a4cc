@@ -1,0 +1,16 @@
+tabs.sendMessage() and tabs.connect() reach an extension’s content
+scripts in the tab, and its pages, whether one is the tab itself or in a
+frame of it. The page that sends gets nothing itself.
+
+Chromium 149 does the same, sender included. In its source,
+MessageService calls ExtensionMessagePort::RemoveCommonFrames() to leave
+out the frames of the sender. Firefox 162.0.2 reaches the same
+receivers, and the page that sends as well: The filter named tab in
+ConduitsParent._cast() has no check for the sender, unlike the one for
+runtime.sendMessage(). These results are from running both browsers with
+an extension whose page was a tab, and a frame in a web page.
+
+WebKit was not run. From reading its source,
+WebExtensionContext::tabsSendMessage() and tabsConnect() pick one world
+by the URL of the tab: the pages of the extension if the tab shows a
+page of an extension, and its content scripts otherwise.
