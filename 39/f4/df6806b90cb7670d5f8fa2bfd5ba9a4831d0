@@ -1,0 +1,8 @@
+Ladybird trims a space before an empty bordered span at line end. Blink
+finds the space in LineBreaker::ComputeTrailingCollapsibleSpaceHelper,
+Gecko in nsLineLayout::TrimTrailingWhiteSpaceIn and WebKit handles it
+in Line::handleTrailingTrimmableContent. All three placed the border at
+40px with or without a space. Chrome and WebKit measured a 44px minimum
+width. Firefox wrapped the border onto its own line at 40px.
+
+Compared in Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5.

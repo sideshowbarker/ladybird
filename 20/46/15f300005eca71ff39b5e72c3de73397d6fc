@@ -1,0 +1,8 @@
+Ladybird places a float immediately after a space on the same line
+when it fits, regardless of how the float wraps its contents. Blink
+places floats in LineBreaker::HandleFloat, Gecko checks remaining
+space in nsLineLayout::TryToPlaceFloat and WebKit checks it in
+LineBuilder::shouldTryToPlaceFloatBox. All three put each of the four
+floats on the first line.
+
+Compared in Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5.

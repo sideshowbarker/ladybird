@@ -1,0 +1,7 @@
+Ladybird keeps consecutive breaks beside a full-width float. Blink
+handles forced breaks in LineBreaker::HandleForcedLineBreak, Gecko in
+BRFrame::Reflow and WebKit in LineBuilder::placeInlineAndFloatContent.
+All three spaced the breaks 24px apart and placed
+the following float at 72px.
+
+Compared in Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5.

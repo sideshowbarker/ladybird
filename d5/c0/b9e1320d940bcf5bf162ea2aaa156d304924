@@ -1,0 +1,8 @@
+Ladybird moves the static position past a soft break when
+the content before the space overflows. Blink handles the
+marker in LineBreaker::HandleOutOfFlowPositioned. Gecko
+places placeholders in nsLineLayout::ReflowFrame. WebKit uses
+Line::removeOverflowingOutOfFlowContent. All three placed the marker at
+the start of the next line after a 350px box in a 300px container.
+
+Compared in Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5.
