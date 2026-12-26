@@ -11,6 +11,14 @@ for persistent background pages, event pages, and Manifest V3 alike. But
 it delivers those of a closed tab or a removed frame too. These results
 are from running both browsers.
 
+Every recipient gets a waiting message at the same time, a page of the
+extension that was open and listening all along included. In Chromium
+149 and Firefox 162, such a page got the message and the port in the
+same moment as the background, too, and the answer of the background was
+the one that counted. Other events aren’t kept in Ladybird. Chromium 149
+and Firefox 162 also lost storage, tab, alarm, and navigation events
+from the time when the background first started.
+
 WebKit was not run. From reading its source,
 WebExtensionContext::runtimeSendMessage() goes through
 wakeUpBackgroundContentIfNecessaryToFireEvents(), which queues the
