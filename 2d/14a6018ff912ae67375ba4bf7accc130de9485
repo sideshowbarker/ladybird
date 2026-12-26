@@ -40,3 +40,10 @@ listed none after a reload. In the source, its onShutdown() clears
 the alerts. In Chrome, NotificationSystemObserver::OnExtensionUnloaded()
 cancels by origin in the message center. The Chrome probe lost the
 toolbar action on reload, so it couldn’t query the IDs afterward.
+
+An icon can also come from the web, if the extension may read it.
+Chromium 149 showed a notification with such an icon with a host
+permission for its URL. Without one, create() failed with the same error
+as for a missing file. This is from running it. In Firefox’s source,
+showAlert() loads such an icon too, and shows the notification without
+it if that fails.
