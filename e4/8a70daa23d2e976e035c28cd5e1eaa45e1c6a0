@@ -1,0 +1,9 @@
+Ladybird keeps the anchors for each name in tree order. Blink uses
+PhysicalAnchorReference::InsertInReverseTreeOrderInto. Gecko updates its
+list in PresShell::AddAnchorPosAnchorImpl. WebKit looks up the last
+acceptable anchor in findLastAcceptableAnchorWithName.
+
+Chrome 159 and Firefox 151 and 162 picked the same anchor after moves
+and reinsertion in a shadow tree in the small test. Firefox also ran the
+5,000-element case. Chrome timed out on that one. WebKit 26.5 matched
+the first two choices but lacked moveBefore().
