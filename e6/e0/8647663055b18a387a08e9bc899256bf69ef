@@ -1,0 +1,13 @@
+Ladybird checks each edge against the work area, so a window the
+user sized to fit gets the same treatment as one the window manager
+tiled. Firefox’s nsWindow::OnWindowStateEvent() sets mResizableEdges
+from GDK’s resize flags when it has per-side tiling information.
+On X11, GDK reads _GTK_EDGE_CONSTRAINTS for those flags. Firefox’s
+CheckResizerEdge() checks them even at corners.
+
+Chromium’s X11Window::GetTiledState() reads the horizontal and vertical
+maximization hints on the window. On Wayland, Chromium’s XdgToplevel::
+OnToplevelConfigure() reads all four tiled states. FrameViewLinux
+gets a single tiled flag, and GetRestoredFrameBorderInsetsLinux()
+drops the whole border for a tiled frame with a client-side shadow.
+Ladybird keeps the free edges resizable.
