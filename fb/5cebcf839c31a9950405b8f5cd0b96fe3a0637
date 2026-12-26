@@ -1,0 +1,6 @@
+Ladybird maps a pack indexed by resource path and retains the open
+file so a helper started later can map the same version. Chromium’s
+DataPack::LoadFromFileRegion keeps a MemoryMappedDataSource and
+looks up resources by numeric ID. Firefox’s Omnijar::InitOne opens
+omni.ja with nsZipArchive::OpenArchive and keeps the archive reader
+in Omnijar::sReader. Ladybird uses its own uncompressed format.
