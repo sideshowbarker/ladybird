@@ -1,0 +1,9 @@
+Ladybird applies font-feature-settings after font-variant and face
+defaults. Blink appends the settings in FontFeatureRange::
+FromFontDescription. WebKit sets each tag in FontCache::computeFeatures.
+Gecko combines the two lists in gfxFontShaper::MergeFontFeatures.
+These comparisons come from reading the sources.
+
+Chrome 159, Firefox 151 and 162, and WebKit 26.5 laid out text with
+1,000 tags and a repeated smcp setting. Only the computed value and
+layout are observable in the page.

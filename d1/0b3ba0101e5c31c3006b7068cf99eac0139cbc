@@ -1,0 +1,13 @@
+Ladybird records the size of an image and the step between tiles
+separately for large spaced backgrounds. Blink adds repeat_spacing_
+to tile_size_ in BackgroundImageGeometry. WebKit passes spaceSize
+to drawTiled in BackgroundPainter. Gecko computes the step with
+ComputeSpacedRepeatSize. These comparisons come from source.
+
+Chrome 159, Firefox 151 and WebKit 26.5 rendered the same page for
+screenshots with both axes spaced, one axis spaced, fixed and local
+backgrounds, blended layers, text clipping, a mask and a border.
+At a limit of 1,000 tiles, gaps on the fixed background moved at
+device pixel ratios of 1 and 1.5. The clip for that background is
+the viewport. Keeping up to 4,096 individual draws preserves the
+pixels at ratios of 1, 1.5 and 2 in this page.
