@@ -1,5 +1,5 @@
 When a page takes too long as its tab leaves it, Ladybird goes on to the
-new page without it: after 5 seconds for the beforeunload handlers, and
+new page without it: after 2 seconds for the beforeunload handlers, and
 after 1 second for the unloading.
 
 Chrome 159.0.8154.113 goes on after about 500ms: With a page whose
