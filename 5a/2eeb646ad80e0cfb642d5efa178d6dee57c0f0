@@ -1,0 +1,10 @@
+Ladybird fails a synchronous XMLHttpRequest with a NetworkError if a
+document sends it from a beforeunload, pagehide, or unload handler.
+
+Chrome does the same: XMLHttpRequest::CreateRequest() throws a
+NetworkError while a PageDismissalScope is active. WebKit refuses the
+load as well, in DocumentThreadableLoader’s constructor, whenever
+Page::areSynchronousLoadsAllowed() is false. Firefox lets the request go
+out, but ends it 10 seconds after the unloading of the page began
+(MaybeStartSyncTimeoutTimer() in XMLHttpRequestMainThread). All of this
+comes from reading the sources of the three.
