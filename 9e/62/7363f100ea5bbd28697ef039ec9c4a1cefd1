@@ -1,0 +1,22 @@
+When a page takes too long as its tab leaves it, Ladybird goes on to the
+new page without it: after 5 seconds for the beforeunload handlers, and
+after 1 second for the unloading.
+
+Chrome 159.0.8154.113 goes on after about 500ms: With a page whose
+beforeunload handler never returned, the request for the next page, on
+another site, went out after 506ms, and the page was shown after 551ms.
+RenderFrameHostImpl::BeforeUnloadTimeout() does that. Firefox 162.0.2
+still showed the old page after 45 seconds, and its address bar named
+the new one meanwhile. With a page that hung in pagehide instead, both
+showed the next page within 140ms, since neither waits for the unloading
+of a page in another process. The times come from running the two
+browsers headless, and the reasons from reading their sources.
+
+Ladybird’s limit for beforeunload is longer than Chrome’s, so that a
+page that’s only slow still gets to ask the user if they want to stay.
+The limit for unloading isn’t zero, so that a page on the same site sees
+what the old one stored in its last moments.
+
+When the next page is on the same site, the process that hangs would
+have to show it as well. Neither Ladybird nor Chrome shows it then:
+Chrome sent the request after 503ms, but never showed the page.
