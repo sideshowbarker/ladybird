@@ -1,0 +1,11 @@
+When the page that opened a color, date, or file picker is gone,
+Ladybird closes the picker, and it opens no second color picker in a tab
+while one is open. This note compares color pickers only.
+The other engines’ behavior here comes from reading their code, not
+from running them. Blink’s ColorInputType::ClosePopupView() ends the
+chooser as the input’s layout goes away, and on Android and iOS, the
+browser’s ColorChooserHolder ends it once the renderer’s end of the
+connection closes. WebKit’s ColorInputType::detach() ends the chooser.
+Gecko leaves the platform’s picker open, but its
+ColorPickerParent::ActorDestroy() detaches the callback, so a color
+chosen later goes nowhere.
