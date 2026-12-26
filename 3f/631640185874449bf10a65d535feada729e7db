@@ -1,0 +1,15 @@
+When the page in a tab holds up a load that the user started, Ladybird’s
+address bar goes back to the URL of that page after 2 seconds. The time
+that the load spends waiting for a server doesn’t count, so the address
+bar keeps showing the new URL while a slow site answers.
+
+Chrome 159.0.8154.113 and Firefox 162.0.2 don’t go back to the old URL.
+Instead, Chrome limits how long the page can take: With a page whose
+beforeunload handler never returned, the request for the next page, on
+another site, went out after 506ms, and the page was shown after 551ms.
+RenderFrameHostImpl::BeforeUnloadTimeout() does that. Firefox still
+showed the old page after 45 seconds, and its address bar named the new
+one meanwhile. With a page that hung in pagehide, both showed the next
+page within 140ms, since neither waits for the unloading of a page in
+another process. The times come from running the two browsers headless,
+and the reasons from reading their sources.
