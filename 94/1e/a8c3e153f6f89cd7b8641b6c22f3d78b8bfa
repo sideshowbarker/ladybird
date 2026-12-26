@@ -1,25 +1,16 @@
-Until the background page of an extension has run its scripts, Ladybird
-keeps what the extension’s pages and content scripts send with
-runtime.sendMessage() and runtime.connect(), and then delivers it in
-order. It drops what a document sent that has gone away by then.
+tabs.sendMessage() and tabs.connect() reach an extension’s content
+scripts in the tab, and its pages, whether one is the tab itself or in a
+frame of it. The page that sends gets nothing itself.
 
-Chromium 149 does the same for the service worker of a Manifest V3
-extension: Messages and ports sent while the worker still ran its first
-script arrived in order once it was done, and those of a closed tab or a
-removed frame never arrived. Firefox 162 also keeps messages and ports,
-for persistent background pages, event pages, and Manifest V3 alike. But
-it delivers those of a closed tab or a removed frame too. These results
-are from running both browsers.
-
-Every recipient gets a waiting message at the same time, a page of the
-extension that was open and listening all along included. In Chromium
-149 and Firefox 162, such a page got the message and the port in the
-same moment as the background, too, and the answer of the background was
-the one that counted. Other events aren’t kept in Ladybird. Chromium 149
-and Firefox 162 also lost storage, tab, alarm, and navigation events
-from the time when the background first started.
+Chromium 149 does the same, sender included. In its source,
+MessageService calls ExtensionMessagePort::RemoveCommonFrames() to leave
+out the frames of the sender. Firefox 162.0.2 reaches the same
+receivers, and the page that sends as well: The filter named tab in
+ConduitsParent._cast() has no check for the sender, unlike the one for
+runtime.sendMessage(). These results are from running both browsers with
+an extension whose page was a tab, and a frame in a web page.
 
 WebKit was not run. From reading its source,
-WebExtensionContext::runtimeSendMessage() goes through
-wakeUpBackgroundContentIfNecessaryToFireEvents(), which queues the
-message until the background content has loaded.
+WebExtensionContext::tabsSendMessage() and tabsConnect() pick one world
+by the URL of the tab: the pages of the extension if the tab shows a
+page of an extension, and its content scripts otherwise.
