@@ -1,0 +1,9 @@
+Ladybird keeps a polyline for the shape and clips the intervals it
+excludes to the margin box. In source, Blink computes ellipse edges
+in EllipseShape::GetExcludedInterval, Gecko in EllipseShapeInfo and
+WebKit in the layout shapes queried by ShapeOutsideInfo.
+
+The supplied runs in Chrome 159, Firefox 162 and WebKit 26.5 agree
+within a pixel on circle, ellipse and inset edges up to a radius of
+ten million pixels. The runs here checked lines on both sides of a
+float. The engines differ for larger radii and infinite lengths.

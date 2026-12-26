@@ -1,0 +1,8 @@
+Ladybird indexes custom properties while building a large block. In
+source, Blink and WebKit track names in seen_custom_properties and
+seenCustomProperties in FilterProperties and filterProperties. Gecko
+checks property_ids in PropertyDeclarationBlock::push.
+
+The supplied runs in Chrome 159 and Firefox 151 parsed a rule with
+40,000 custom properties in under 5ms. WebKit 26.5 timed out. The rule
+and cssText cases measure different work where a sheet defers parsing.

@@ -1,0 +1,5 @@
+In a sheet that starts with an @layer statement and an @namespace rule,
+Ladybird resolves the declared prefix both in insertRule() and in the
+selectorText setter. Chrome 159, Firefox 162, and WebKit 26.5 do the
+same. That comes from running them on a page with none, one, and two
+statements ahead of the @namespace rule, not from reading their source.

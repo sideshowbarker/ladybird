@@ -1,0 +1,8 @@
+Ladybird keeps the position of the declaration that wins when parsing a
+block. Gecko does this in PropertyDeclarationBlock::push. Blink and
+WebKit filter declarations in FilterProperties and filterProperties.
+
+Chrome 159 and Firefox 151 and 162 put the last --a after --b when it
+won, and kept the position on setProperty() in the supplied runs. When
+only the first --a was important, Firefox kept it first and Chrome moved
+it last. Ladybird follows CSSOM and Firefox in that case.

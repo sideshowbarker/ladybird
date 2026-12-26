@@ -1,0 +1,10 @@
+Ladybird skips a run of combining marks when looking for the preceding
+base. In source, Blink tracks the preceding break class for
+ShouldBreakAfterBreakAll. WebKit handles the word-break modes in
+BreakablePositions. Gecko selects an ICU4X option in
+ConvertWordBreakRuleToICU4X.
+
+Chrome 159, Firefox 151 and 162, and WebKit 26.5 ran the line position
+probe with marks, controls, supplementary characters and joined emoji,
+both within a text node and across nodes. The comparison for Ladybird
+preserves its own breaks at each offset.
