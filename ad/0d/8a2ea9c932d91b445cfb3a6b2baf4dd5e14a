@@ -1,0 +1,7 @@
+Ladybird gives each color picker an ID, and drops a color picked for one
+that has closed. The other engines’ behavior here comes from reading
+their code, not from running them. Blink gives each picker a connection
+of its own, ColorChooserClient, and Gecko an actor of its own,
+PColorPicker, so neither can deliver a color to another picker. WebKit’s
+WebPage::didChooseColor() gives a color to whichever color chooser is
+active in the page.
