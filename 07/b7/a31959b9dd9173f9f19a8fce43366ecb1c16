@@ -3,3 +3,8 @@ move or resize the window. Chromium’s DoWMMoveResize() also sends
 _NET_WM_MOVERESIZE directly. Firefox’s nsWindow::OnMotionNotifyEvent()
 checks for that hint and clears the last press before handing the
 drag to gdk_window_begin_move_drag().
+
+If the button comes up before the window manager has grabbed the
+pointer, the release goes to Ladybird, which then sends the cancel
+that EWMH asks clients for in that case. Openbox and xfwm4 keep moving
+the window without it, while KWin and Muffin check the button first.
