@@ -1,0 +1,5 @@
+Ladybird limits a tab’s session history to 512 MiB, and removes the
+oldest steps past that. WebKit 26.5 limits what a page can add instead:
+Its fourth pushState() with a 10 MiB URL throws a QuotaExceededError.
+Chrome 159 accepted twelve of those, and Firefox 162 refuses each one,
+since it’s longer than Firefox’s limit for a URL.
