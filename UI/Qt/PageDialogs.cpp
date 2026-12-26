@@ -347,6 +347,11 @@ void PageDialogs::connect_questions()
     };
 }
 
+bool PageDialogs::is_asking_user() const
+{
+    return m_javascript_dialog->is_open() || m_external_url_confirmation_dialog || m_file_picker_dialog;
+}
+
 void PageDialogs::connect_pickers()
 {
     m_view.on_request_color_picker = [this](Color current_color) {
@@ -493,6 +498,8 @@ void PageDialogs::connect_pickers()
     };
 
     m_view.on_request_file_picker = [this](auto const& accepted_file_types, auto allow_multiple_files) {
+        if (on_open)
+            on_open();
         QStringList accepted_file_filters;
         QMimeDatabase mime_database;
 
