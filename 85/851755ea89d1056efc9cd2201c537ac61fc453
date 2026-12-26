@@ -1,0 +1,11 @@
+Ladybird matches the extension document’s creation URL, including
+the query but ignoring the fragment. Firefox 162.0.2 showed the bar
+on the page and with a fragment, and hid it for a different query or
+path. BookmarkingUI.isOnNewTabPage() uses equalsExceptRef(). Chrome
+for Testing 154.0.8037.57 showed it on all those pages. In source,
+BookmarkBarController::ShouldShowBookmarkBar() calls IsShowingNTP().
+Both kept the bar after pushState() changed the query or path.
+
+WebKit’s WebExtensionContext::overrideNewTabPageURL() supplies the
+URL to the embedding browser. Its bookmarks bar policy isn’t in the
+WebKit sources, and I didn’t run a WebKit browser.
