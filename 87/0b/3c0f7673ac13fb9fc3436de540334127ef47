@@ -1,0 +1,15 @@
+Ladybird picks the extension’s icon by the toolbar text color.
+Firefox 162.0.2 used dark for a light toolbar and light for a dark
+one in a headless run with both manifest versions. At 2x a 16px
+theme icon left the 32px default in place. A missing light path
+prevented installation. A setIcon() override survived the changes.
+
+Gecko’s IconDetails.normalize() combines paths by size and treats
+a single path as 19px. Its getPreferredIcon() favors twice the
+size after an exact match. Ladybird applies those rules when there
+are theme icons, at its usual 32px toolbar request size.
+
+By source inspection, Chromium’s ActionInfo::Load() reads the
+default icon and ignores theme_icons. WebKit’s WebExtension::
+actionIcon() supports icon variants instead. Ladybird follows the
+manifest key that Firefox supports.
