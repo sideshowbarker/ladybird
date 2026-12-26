@@ -9,5 +9,7 @@ browsers, on macOS 26.6.2, with an extension that had shortcuts on
 Control+J, Control+K, Control+T, and Control+V — in Firefox on
 Control+Option+J as well — in a textarea and outside of one.
 
-Blink ignores “noop:” as well, in doCommandBySelector: of
-RenderWidgetHostViewCocoa. WebKit wasn’t run or read for this.
+In Blink’s source, doCommandBySelector: of RenderWidgetHostViewCocoa
+ignores “noop:” as well. WebKit wasn’t run. In its source,
+WebPage::executeKeypressCommandsInternal() reports a key as handled only
+if the editor executed one of its commands, or inserted text.
