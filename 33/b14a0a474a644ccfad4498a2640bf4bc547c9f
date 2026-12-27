@@ -1,0 +1,22 @@
+When a download makes a request of its own, Ladybird works out its
+SameSite context and its network partition from the request that started
+the download, and from every redirect since. It saves both for the next
+run of the browser. What follows about the other engines comes from
+reading their sources, not from running them.
+
+Blink keeps the IsolationInfo of the first request in memory:
+DownloadResponseHandler stores it in the DownloadCreateInfo, and
+DownloadItemImpl::ResumeInterruptedDownload() hands it to
+CreateResourceRequest(), which takes the “site for cookies” from it. The
+download database has no field for it, so after a restart,
+CreateResourceRequest() makes the download’s own URL the first party.
+Ladybird differs there on purpose: It goes on with the context of the
+request that the page made.
+
+Gecko’s DownloadSource saves the loading principal and the cookie jar
+settings with a download, and DownloadCopySaver makes its request with
+both. But its triggering principal is always the system principal, which
+is there to have the request count as a first-party one.
+
+WebKit leaves the resuming to the system: Download::resume() hands the
+resume data to an NSURLSessionDownloadTask.
