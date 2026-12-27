@@ -1,0 +1,19 @@
+Ladybird keeps a WebSocket’s unsent messages in the process that sends
+them, and hands RequestServer at most 1 MiB of them at a time. So with
+256 MiB queued for a server that doesn’t read, the connection stays
+open, and bufferedAmount keeps the whole size. Chrome 159, Firefox 162,
+and WebKit 26.5 give the same result.
+
+If a worker sends 5 MiB and then doesn’t return to its event loop, only
+the first 1 MiB goes out until it does. In Chrome 159 too, the server
+gets the 5 MiB only once the worker’s script ends.
+
+If the server sends a Close frame while messages still wait, Ladybird
+drops them, and the close event has the server’s code and a wasClean of
+false. Chrome and WebKit do the same. Firefox delivers all of them, and
+wasClean is true there.
+
+If a frame goes away with messages still queued, Ladybird delivers all
+of them, and closes the connection with 1001. Firefox and WebKit do the
+same, and Chrome drops them. All of this comes from running the
+browsers, rather than from reading their sources.
