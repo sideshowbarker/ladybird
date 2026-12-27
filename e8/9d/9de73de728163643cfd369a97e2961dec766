@@ -7,9 +7,13 @@ page gets the key, even for Control+K in a text field, which then
 deletes nothing. These results are from real key presses in both
 browsers, on macOS 26.6.2, with an extension that had shortcuts on
 Control+J, Control+K, Control+T, and Control+V — in Firefox on
-Control+Option+J as well — in a textarea and outside of one.
+Control+Option+J as well — in a textarea and outside of one. With a
+checkbox focused, Control+K ran the shortcut in both.
 
-In Blink’s source, doCommandBySelector: of RenderWidgetHostViewCocoa
-ignores “noop:” as well. WebKit wasn’t run. In its source,
+A key that the user’s key bindings map to “noop:” leaves the caret where
+it is, in Ladybird and in both browsers (Control+B in a textarea). So do
+Control+Home and Control+End, which AppKit answers with “noop:” too.
+
+WebKit wasn’t run. In its source,
 WebPage::executeKeypressCommandsInternal() reports a key as handled only
 if the editor executed one of its commands, or inserted text.
