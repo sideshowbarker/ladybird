@@ -1,0 +1,8 @@
+Ladybird keeps access keys in extension menu titles and doubles
+ampersands in the selected text substituted for %s. From source,
+Chromium handles the selection in PrintableSelectionText() before
+MenuItem::TitleWithReplacement() inserts it. And MenuItemView::
+GetMnemonic() skips doubled ampersands. Firefox parses the title
+in customizeElement() in ext-menus.js before inserting the text.
+WebKit calls removeAmpersands() on the title when it creates or
+updates a WebExtensionMenuItem on Cocoa.
