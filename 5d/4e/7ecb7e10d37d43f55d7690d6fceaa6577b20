@@ -1,0 +1,17 @@
+When the URL of the tab changes while the user is editing the text in
+the address bar, Ladybird keeps that text. It shows the current URL once
+the address bar loses the focus. If the user hasn’t edited the text,
+Ladybird shows the new URL at once, and selects all of it if all of the
+old one was selected.
+
+Chrome keeps the text too: OmniboxEditModel::ResetDisplayTexts() lets
+new text in only if the address bar has no focus, or if the user hasn’t
+begun to edit and no suggestions are open. OmniboxViewViews::Update()
+then selects all of the text if the address bar has the focus. But when
+the focus leaves, Chrome goes on showing the edited text until the URL
+changes the next time. Firefox’s setURI() (UrlbarInputBase.mjs) shows
+the user’s text for as long as the tab has a userTypedValue.
+
+In Ladybird as in Chrome, Escape brings back the current URL, and each
+tab keeps its own edited text while another tab is shown. What this says
+about Chrome and Firefox comes from reading their sources.
