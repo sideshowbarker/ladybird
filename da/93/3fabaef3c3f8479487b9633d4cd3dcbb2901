@@ -1,0 +1,12 @@
+When a message is too big to send, Ladybird closes the connection it was
+meant for, and the process that tried to send it goes on. A response
+that’s too big only fails its own request.
+
+From reading their source, the other engines have limits too, but handle
+them differently. Gecko crashes the sending process on purpose when a
+message is over IPC::Channel::kMaximumMessageSize, in
+PortLink::SendMessage() and NodeChannel::SendMessage(). In WebKit on
+macOS, MachMessage::create() refuses a message with too many attachments
+and Connection::platformCreateOutgoingMessage() then drops it and logs
+that. And Chromium’s mojo::Message constructor has a CHECK that the size
+of the payload fits in 32 bits, and that Mojo took the message.
