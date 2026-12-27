@@ -1,0 +1,16 @@
+While a navigation that a page or an extension started is pending,
+Ladybird’s address bar keeps showing the URL of the page in the tab. It
+shows the new URL at once only for a load that the user or the browser
+itself started, for the first load of a new tab that no other page can
+reach with a script of its own, or in a tab whose page has crashed.
+
+Chrome does the same: NavigationControllerImpl::GetVisibleEntry()
+returns the pending entry only for a browser-initiated navigation, or in
+an unmodified blank tab (IsUnmodifiedBlankTab()). For tabs.update(), it
+marks the load as renderer-initiated (tabs_api.cc), so the new URL
+doesn’t show until the load commits. Firefox shows the URL of a pending
+load early only in a tab with no session history, whose load starts from
+a blank page that no website controls (the onStateChange() listener in
+Tabbrowser.sys.mjs). WebKit’s PageLoadState::activeURL() instead hands
+its client the provisional URL of any navigation, and leaves the choice
+of what to show to that client. This comes from reading their sources.
