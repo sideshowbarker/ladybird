@@ -6,6 +6,7 @@ import http.server
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -188,7 +189,7 @@ class Log:
 
 def report(label, combination, text):
     spoken = re.findall(r"^Speaking (.*)$", text, re.M)
-    errors = re.findall(r"^(?:ERROR|CRITICAL).*$", text, re.M)
+    errors = re.findall(r"^(?:ERROR|CRITICAL).*$|^Trial: .*$|^\w*(?:Error|Exception)\b.*$", text, re.M)
     print(f"[{combination:>14}] {label}")
     for line in spoken or ["(nothing)"]:
         print(f"{'':17}{line}")
@@ -214,6 +215,13 @@ def main():
 
     # Without this, Windows may refuse to bring a window that this process didn't create to the front.
     user32.SystemParametersInfoW(0x2001, 0, None, 0)
+
+    settings = ROOT / "nvda" / "userConfig"
+    if "webpage" in sys.argv[2:]:
+        shutil.copytree(ROOT / "webpage", settings / "addons" / "trialWebPage", dirs_exist_ok=True)
+    if "uia" in sys.argv[2:]:
+        # NVDA reads Chrome through IAccessible2 otherwise.
+        (settings / "nvda.ini").write_text((ROOT / "nvda.ini").read_text() + "[UIA]\n\tallowInChromium = 2\n")
 
     log_path = RESULTS / f"{results_name}-nvda.log"
     nvda = subprocess.Popen([ROOT / "nvda" / "nvda.exe", "--minimal", f"--log-file={log_path}", "--log-level=12"])
