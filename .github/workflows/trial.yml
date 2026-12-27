@@ -1,0 +1,57 @@
+name: Screen reader trial
+
+on:
+  push:
+    branches: [windows-screen-reader-trial]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  trial:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Get the browser
+        id: browser
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o browser.zip "https://api.github.com/repos/LadybirdBrowser/ladybird/actions/artifacts/17945999846/zip"
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash browser.zip).Hash -ne '925a67c04bd54d1c7ebf6cf20af49b033a6e2f2caa0303000cbe9ef97616b88e') { throw 'wrong hash' }
+          Expand-Archive browser.zip browser
+
+      - name: Get the screen reader
+        run: |
+          curl.exe -sSfL -o nvda.exe "https://github.com/nvaccess/nvda/releases/download/release-2026.3.3/nvda_2026.3.3.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash nvda.exe).Hash -ne '30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e') { throw 'wrong hash' }
+          $p = Start-Process .\nvda.exe -ArgumentList '--create-portable-silent', "--portable-path=$PWD\nvda" -PassThru
+          if (-not $p.WaitForExit(180000)) { throw 'the portable copy took too long' }
+          New-Item -ItemType Directory -Force nvda\userConfig\addons\trialVoice | Out-Null
+          Copy-Item -Recurse voice\* nvda\userConfig\addons\trialVoice
+          Copy-Item nvda.ini nvda\userConfig\nvda.ini
+          Get-ChildItem nvda | Select-Object -First 40 Name
+
+      - name: Chrome
+        continue-on-error: true
+        run: python -u trial.py chrome
+
+      - name: Ladybird
+        if: steps.browser.outcome == 'success'
+        continue-on-error: true
+        run: python -u trial.py ladybird
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: results
+          path: results

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Trial page</title>
+<header><h1>Garden notes</h1></header>
+<nav aria-label="Main"><a href="second.html">Second page</a> <a href="#tools">Tools</a></nav>
+<main>
+<p>First paragraph, with a <a href="#seeds">link to seeds</a> in the middle of it.</p>
+<h2 id="tools">Tools</h2>
+<ul><li>Spade</li><li>Rake</li><li>Hose</li></ul>
+<h2 id="seeds">Seeds</h2>
+<table>
+<caption>Sowing times</caption>
+<tr><th scope="col">Plant</th><th scope="col">Month</th></tr>
+<tr><th scope="row">Beans</th><td>May</td></tr>
+<tr><th scope="row">Kale</th><td>June</td></tr>
+</table>
+<h2>Order form</h2>
+<form onsubmit="return false">
+<p><label>Name <input id="name"></label></p>
+<p><label><input type="checkbox"> Send a catalog</label></p>
+<p><label>Size <select><option>Small</option><option>Large</option></select></label></p>
+<p><button type="button" onclick="document.getElementById('status').textContent = 'Order saved'">Save order</button></p>
+</form>
+<p id="status" role="status"></p>
+<h2>Weather</h2>
+<iframe title="Forecast" srcdoc="<h3>Tomorrow</h3><p>Rain in the morning.</p><a href='#'>More about rain</a>"></iframe>
+<p>Last paragraph.</p>
+</main>
+</html>
