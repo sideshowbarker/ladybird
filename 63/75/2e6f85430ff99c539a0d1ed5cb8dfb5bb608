@@ -1,0 +1,11 @@
+Ladybird sets only the inline dimensions a drag changes along the
+axes the box allows. Blink’s PaintLayerScrollableArea::Resize()
+checks UsedResize() and each size difference. WebKit’s RenderLayer::
+resize() checks the writing mode, resize value and each difference.
+Gecko’s XULResizerElement::PostHandleEventInternal() clears each
+unchanged direction before ResizeContent() sets the inline style.
+
+In Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5, dragging
+horizontally left auto heights and inline height priorities intact.
+A click set neither dimension, and dragging out and back set both
+dimensions to their starting values.

@@ -1,0 +1,10 @@
+Ladybird leaves maximum sizes to layout. In Blink, the resizer in
+PaintLayerScrollableArea::Resize() sets the requested size, as do
+WebKit in RenderLayer::resize() and Gecko in XULResizerElement::
+PostHandleEventInternal().
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 wrote 160px
+for a drag past a 120px maximum width and 120px past a 90px maximum
+height. They disagreed on minimum sizes. Ladybird keeps applying
+the minimum before subtracting padding and borders, as WebKit did
+for the content boxes tested.
