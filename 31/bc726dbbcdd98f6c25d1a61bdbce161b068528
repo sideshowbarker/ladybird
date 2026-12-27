@@ -1,0 +1,8 @@
+Ladybird deletes a word and selects all in whichever editing host holds
+the focused element: also in design mode, in an element that was made
+editable while it had the focus, and in an editing host nested in
+another one, where Select All selects the outer one.
+
+Chrome 159, Firefox 162, and WebKit 26.5 (Playwright’s build) do the
+same in all three cases, in headless runs with Option+Delete,
+Option+Backspace, and Command+A on macOS.
