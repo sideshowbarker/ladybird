@@ -18,7 +18,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 KEYS = {
     "insert": 0x2D, "ctrl": 0xA2, "shift": 0xA0, "alt": 0xA4, "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "space": 0x20,
-    "home": 0x24, "end": 0x23, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "f5": 0x74, "f7": 0x76,
+    "home": 0x24, "end": 0x23, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "f1": 0x70, "f5": 0x74, "f7": 0x76, "period": 0xBE,
 }
 EXTENDED = {"insert", "home", "end", "left", "up", "right", "down"}
 
@@ -64,6 +64,40 @@ STEPS = [
     ("start of the page", "ctrl+home", 1),
     ("next link", "k", 1),
     ("follow it", "enter", 6),
+]
+
+
+# What works without browse mode: the keyboard focus, editing, the controls themselves, and moving between objects.
+FOCUS_STEPS = [
+    ("page loads again", "f5", 6),
+    *[("Tab to the name field", "tab", 1)] * 4,
+    *[("type", letter, 1) for letter in "one"],
+    ("type a space", "space", 1),
+    *[("type", letter, 1) for letter in "two"],
+    ("caret left", "left", 1),
+    ("caret left", "left", 1),
+    ("caret by word", "ctrl+left", 1),
+    ("start of the text", "home", 1),
+    ("select a character", "shift+right", 1),
+    ("read the line", "insert+up", 1),
+    ("Tab to the check box", "tab", 1),
+    ("check it", "space", 1),
+    ("uncheck it", "space", 1),
+    ("Tab to the combo box", "tab", 1),
+    ("choose the next option", "down", 1),
+    ("choose the previous option", "up", 1),
+    ("Tab to the button", "tab", 1),
+    ("press it: a live region changes", "enter", 3),
+    ("press it with the space bar", "space", 3),
+    ("Tab into the frame", "tab", 1),
+    ("Tab in the frame", "tab", 1),
+    ("back", "shift+tab", 1),
+    ("what has the focus", "insert+tab", 1),
+    ("page loads again", "f5", 6),
+    ("Tab to the first link", "tab", 1),
+    ("follow it", "enter", 6),
+    ("what has the focus", "insert+tab", 1),
+    ("window title", "insert+t", 1),
 ]
 
 
@@ -169,6 +203,8 @@ def screenshot(name):
 
 def main():
     browser = sys.argv[1]
+    steps = FOCUS_STEPS if "focus" in sys.argv[2:] else STEPS
+    results_name = "-".join(sys.argv[1:])
     RESULTS.mkdir(exist_ok=True)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT / "pages")
     handler.func.log_message = lambda *_: None
@@ -179,13 +215,13 @@ def main():
     # Without this, Windows may refuse to bring a window that this process didn't create to the front.
     user32.SystemParametersInfoW(0x2001, 0, None, 0)
 
-    log_path = RESULTS / f"{browser}-nvda.log"
+    log_path = RESULTS / f"{results_name}-nvda.log"
     nvda = subprocess.Popen([ROOT / "nvda" / "nvda.exe", "--minimal", f"--log-file={log_path}", "--log-level=12"])
     log = Log(log_path)
     started = log.collect(12)
     print("NVDA runs:", nvda.poll() is None, "| voice loaded:", "trialVoice" in started)
 
-    profile = ROOT / f"profile-{browser}"
+    profile = ROOT / f"profile-{results_name}"
     if browser == "chrome":
         command = [r"C:\Program Files\Google\Chrome\Application\chrome.exe", f"--user-data-dir={profile}", "--no-first-run",
                    "--no-default-browser-check", url]
@@ -193,7 +229,7 @@ def main():
         (profile / "config").mkdir(parents=True)
         (profile / "config" / "Settings.json").write_text('{"firstRunComplete": true}\n')
         command = [next((ROOT / "browser").rglob("ladybird.exe")), "--profile-path", profile, url]
-    output = (RESULTS / f"{browser}-output.txt").open("wb")
+    output = (RESULTS / f"{results_name}-output.txt").open("wb")
     process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
 
     results = []
@@ -201,21 +237,21 @@ def main():
         window = find_window("Trial page", 60)
         if not window:
             print("The page's window never showed up. Exit code:", process.poll())
-            screenshot(f"{browser}-no-window")
+            screenshot(f"{results_name}-no-window")
             return 1
         print("Window class:", window_class(window))
         user32.SetForegroundWindow(window)
         results.append(report("page opens", "", log.collect(6)))
         print("In front:", window_text(user32.GetForegroundWindow()))
-        screenshot(f"{browser}-start")
-        for label, combination, wait in STEPS:
+        screenshot(f"{results_name}-start")
+        for label, combination, wait in steps:
             press(combination)
             results.append(report(label, combination, log.collect(wait)))
         print("In front at the end:", window_text(user32.GetForegroundWindow()))
-        screenshot(f"{browser}-end")
+        screenshot(f"{results_name}-end")
         tree = subprocess.run(["powershell", "-NoProfile", "-File", ROOT / "tree.ps1", str(window)], capture_output=True, text=True,
                               timeout=180, check=False)
-        (RESULTS / f"{browser}-tree.txt").write_text(tree.stdout + tree.stderr, encoding="utf-8")
+        (RESULTS / f"{results_name}-tree.txt").write_text(tree.stdout + tree.stderr, encoding="utf-8")
         print(tree.stdout[:12000], tree.stderr[:2000])
         # Last, since it opens NVDA's log viewer in front of the page.
         press("insert+f1")
@@ -223,7 +259,7 @@ def main():
         print("What NVDA knows about the object it's on:")
         print(details[:5000])
     finally:
-        (RESULTS / f"{browser}.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
+        (RESULTS / f"{results_name}.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
         subprocess.run([ROOT / "nvda" / "nvda.exe", "--quit"], timeout=30, check=False)
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
     return 0

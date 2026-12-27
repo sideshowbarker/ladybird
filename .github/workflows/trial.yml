@@ -50,6 +50,15 @@ jobs:
         continue-on-error: true
         run: python -u trial.py ladybird
 
+      - name: Chrome, keyboard focus only
+        continue-on-error: true
+        run: python -u trial.py chrome focus
+
+      - name: Ladybird, keyboard focus only
+        if: steps.browser.outcome == 'success'
+        continue-on-error: true
+        run: python -u trial.py ladybird focus
+
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
