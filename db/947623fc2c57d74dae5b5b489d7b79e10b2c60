@@ -1,0 +1,11 @@
+Ladybird leaves a preconnected socket in the pool that a matching
+request uses. The hint sends no HTTP request, and the same limits
+apply to speculative connections and to ordinary requests.
+
+In the sources, Chromium handles Blink hints in HttpStreamPool::
+JobController::Preconnect(), which checks for reusable sessions and
+uses the pool group for the destination. Gecko checks for an idle
+connection and enforces connection limits in nsHttpConnectionMgr::
+DoSpeculativeConnectionInternal(). On Cocoa, WebKit creates one
+PreconnectTask and sets _preconnect on the NSURLSession task in
+NetworkDataTaskCocoa. Ladybird leaves HTTP/3 out of preconnects.
