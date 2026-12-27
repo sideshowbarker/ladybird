@@ -1,8 +1,8 @@
 While a navigation that a page or an extension started is pending,
 Ladybird’s address bar keeps showing the URL of the page in the tab. It
 shows the new URL at once only for a load that the user or the browser
-itself started, or for the first load of a new tab that no other page
-can reach with a script of its own.
+itself started, for the first load of a new tab that no other page can
+reach with a script of its own, or in a tab whose page has crashed.
 
 Chrome does the same: NavigationControllerImpl::GetVisibleEntry()
 returns the pending entry only for a browser-initiated navigation, or in
