@@ -1,0 +1,10 @@
+Ladybird ignores HSTS if the response may depend on a certificate
+exception. The check covers every connection to that host and port
+while the exception exists, even if the certificate has changed.
+
+In the sources, Chromium checks the certificate status for Blink in
+URLRequestHttpJob::ProcessStrictTransportSecurityHeader(). Gecko
+checks for an overridable certificate error in nsHttpChannel::
+ProcessHSTSHeader(). On the GLib port, WebKit uses the enforcer
+SoupNetworkSession installs. Its certificate check is in libsoup,
+outside the WebKit sources inspected here.

@@ -1,0 +1,15 @@
+Ladybird selects the pool without credentials for an anonymous
+preconnect only if the target and document have different origins.
+That’s HTML’s preconnect step 7. The same-origin exception matters
+even if the link has an explicit “anonymous” value.
+
+In the source, WebKit’s LinkLoader::preconnectIfNeeded() checks
+isSameOriginDomain() for an explicit “anonymous” value. WebKit’s
+HTMLLinkElement::process() passes the raw attribute, so an empty
+or invalid value doesn’t select that policy as it does in Ladybird.
+
+Blink’s PreloadHelper::PreconnectIfNeeded() and PreconnectHost()
+disable credentials for Anonymous regardless of origin. Gecko’s
+Document::MaybePreconnect() does the same, passing that flag to
+nsHttpHandler::SpeculativeConnectInternal() through nsIOService.
+Ladybird follows HTML for same-origin links instead.
