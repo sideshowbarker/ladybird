@@ -1,0 +1,21 @@
+In Ladybird, only a textarea or an input with selectable text takes
+typing, deletions, and Select All while it has the focus. With any other
+input focused, the arrow keys scroll the page, Select All selects the
+page, and no beforeinput event fires.
+
+Chrome 159, Firefox 162, and WebKit 26.5 (Playwright’s build) all do
+that for typing, deletions, and Select All. These results are from key
+presses in headless runs, on input elements of the types button, submit,
+reset, image, checkbox, radio, color, file, range, date, and text. The
+Down key scrolled the page in Chrome and Firefox, but not in WebKit.
+
+Enter submits the form of a focused checkbox, radio button, range input,
+or date input, without a beforeinput event. Chrome and WebKit do the
+same, and so does Firefox, except for a range input. With no submit
+button in the form, a date input submits it only in Ladybird, since the
+HTML standard lets a sole field that blocks implicit submission do that.
+
+For such an input inside an editing host, Ladybird edits nothing, and
+neither do Chrome and WebKit. Enter submits the form there, too, in all
+three. Firefox instead edits the editing host at its caret, and inserts
+a paragraph for Enter.
