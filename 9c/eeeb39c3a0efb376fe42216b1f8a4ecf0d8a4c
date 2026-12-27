@@ -1,0 +1,18 @@
+Ladybird shows the extension’s page wherever the browser’s UI loads
+about:newtab: at startup, in new tabs and windows, on Home, and when the
+user enters the address. A custom page takes precedence, and private
+windows skip the extension.
+
+Chrome for Testing 154.0.8037.57 used the extension’s page on startup
+and in regular windows, and Chromium 149.0.7827.55 also showed it for
+chrome://newtab. In source, chrome::Home() uses
+ProfileImpl::GetHomePage(), which defaults to the new tab URL, and
+ExtensionUrlOverrides::HandleChromeURLOverride() handles that URL for
+every load.
+
+Firefox 162.0.2 used the override in new tabs, but opened about:home in
+new windows and on BrowserCommands.home(), and its own page when
+about:newtab was entered in the address bar. Ladybird uses one setting
+for all of them. WebKit’s WebExtensionContext::overrideNewTabPageURL()
+resolves the manifest path for the embedding browser. WebKit was not
+run; that comes from its source.
