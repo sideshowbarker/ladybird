@@ -330,10 +330,10 @@ public:
     int indexOfChild(const QAccessibleInterface*) const override { return -1; }
 };
 
-// The page raises its own focus events.
+// The page raises its own events. Qt's activation change would also raise a focus event for the page's widget.
 static void forwardUpdate(QAccessibleEvent* event)
 {
-    if (event->type() == QAccessible::Focus && dynamic_cast<Page*>(event->object()))
+    if (dynamic_cast<Page*>(event->object()))
         return;
     auto handler = QAccessible::installUpdateHandler(nullptr);
     QAccessible::updateAccessibility(event);
