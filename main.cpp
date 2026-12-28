@@ -206,12 +206,17 @@ private:
         if (e->reason() == Qt::BacktabFocusReason)
             active = Field;
         QWidget::focusInEvent(e);
+        // UI Automation asks the window that has the Win32 focus for the focused element.
+        if (hwnd && !own)
+            ::SetFocus(hwnd);
         changed();
     }
 
     void focusOutEvent(QFocusEvent* e) override
     {
         QWidget::focusOutEvent(e);
+        if (hwnd && !own && ::GetFocus() == hwnd && e->reason() != Qt::PopupFocusReason && e->reason() != Qt::ActiveWindowFocusReason)
+            ::SetFocus(reinterpret_cast<HWND>(window()->winId()));
         changed();
     }
 
@@ -315,6 +320,26 @@ public:
     }
 };
 
+// UI Automation finds the page through its window, so Qt mustn't list the page a second time.
+class StackShell : public QAccessibleWidget {
+public:
+    explicit StackShell(QWidget* stack) : QAccessibleWidget(stack, QAccessible::Pane) { }
+    int childCount() const override { return 0; }
+    QAccessibleInterface* child(int) const override { return nullptr; }
+    QAccessibleInterface* childAt(int, int) const override { return nullptr; }
+    int indexOfChild(const QAccessibleInterface*) const override { return -1; }
+};
+
+// The page raises its own focus events.
+static void forwardUpdate(QAccessibleEvent* event)
+{
+    if (event->type() == QAccessible::Focus && dynamic_cast<Page*>(event->object()))
+        return;
+    auto handler = QAccessible::installUpdateHandler(nullptr);
+    QAccessible::updateAccessibility(event);
+    QAccessible::installUpdateHandler(handler);
+}
+
 int main(int argc, char** argv)
 {
     QApplication app(argc, argv);
@@ -325,8 +350,11 @@ int main(int argc, char** argv)
         QAccessible::installFactory([](const QString&, QObject* obj) -> QAccessibleInterface* {
             if (auto* page = dynamic_cast<Page*>(obj))
                 return new PageShell(page);
+            if (auto* stack = qobject_cast<QStackedWidget*>(obj))
+                return new StackShell(stack);
             return nullptr;
         });
+        QAccessible::installUpdateHandler(forwardUpdate);
         if (mode == "qt-window")
             app.installNativeEventFilter(&filter);
         else {

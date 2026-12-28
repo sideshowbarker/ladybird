@@ -109,7 +109,11 @@ impl Tree<'_> {
     }
 
     unsafe fn find(&self, target: &str) -> Option<&Element> {
-        self.nodes.iter().map(|(_, e)| e).find(|e| name(e) == target)
+        let tab = matches!(target, "One" | "Two");
+        self.nodes
+            .iter()
+            .map(|(_, e)| e)
+            .find(|e| name(e) == target && (!tab || e.CurrentControlType().ok() == Some(UIA_TabItemControlTypeId)))
     }
 }
 
@@ -490,6 +494,11 @@ unsafe fn inspect(uia: &IUIAutomation, s: &Value, control: bool, stage: &str) ->
             &format!("{view} page count from window"),
             format!("documents={} content={counts:?} current={current:?} expected={expected}", docs.len()),
         );
+        if !control {
+            let host = handle(s, "host");
+            let twins = t.nodes.iter().filter(|(_, e)| e.CurrentNativeWindowHandle().ok() == Some(host)).count();
+            check(twins == 1, &format!("{view} elements for the page's window"), twins);
+        }
         check(
             t.errors.is_empty(),
             &format!("{view} parents and siblings"),
