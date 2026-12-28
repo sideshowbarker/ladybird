@@ -764,6 +764,8 @@ unsafe fn exercise(uia: &IUIAutomation, run: &mut Run, baseline: &str, agile: bo
     Ok(())
 }
 
+include!("probe.rs");
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     unsafe {
@@ -774,6 +776,9 @@ fn main() -> Result<()> {
         settings.SetConnectionTimeout(2500)?;
         settings.SetTransactionTimeout(3500)?;
         let mode = &args[1];
+        if mode == "probe" {
+            return probe(&uia);
+        }
         if mode == "chrome" {
             return chrome(&uia, HWND(args[2].parse::<usize>().unwrap() as _));
         }

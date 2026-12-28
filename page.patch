@@ -1,0 +1,1222 @@
+diff --git a/UI/Qt/AccessibilityInterface.cpp b/UI/Qt/AccessibilityInterface.cpp
+index e03aef78bf292367eed977fa7ae7b5c82e2006aa..3a1f5d7e8e8a28a517dbfc1557a2e5e29893cffe 100644
+--- a/UI/Qt/AccessibilityInterface.cpp
++++ b/UI/Qt/AccessibilityInterface.cpp
+@@ -21,12 +21,35 @@
+ 
+ namespace Ladybird {
+ 
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++class PageWidgetAccessible final : public QAccessibleWidget {
++public:
++    explicit PageWidgetAccessible(WebContentView* view)
++        : QAccessibleWidget(view, QAccessible::NoRole)
++    {
++    }
++
++    QAccessible::State state() const override
++    {
++        auto state = QAccessibleWidget::state();
++        state.focused = false;
++        state.focusable = false;
++        return state;
++    }
++};
++#endif
++
+ // Factory function — Qt calls this to get the accessible interface for any QObject.
+ QAccessibleInterface* accessibility_factory(QString const& class_name, QObject* object)
+ {
+     if (class_name == QStringLiteral("Ladybird::WebContentView")) {
+-        if (auto* view = qobject_cast<WebContentView*>(object))
++        if (auto* view = qobject_cast<WebContentView*>(object)) {
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++            if (view->has_page_provider())
++                return new PageWidgetAccessible(view);
++#endif
+             return new WebContentViewAccessible(view);
++        }
+     }
+     return nullptr;
+ }
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index f9f37b096c8f9fb473f0c2b69096a4e46ea28f35..e58e91826d7221b248f9f3e44fcd0b56ede2caec 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -323,6 +323,8 @@ class NativeWindowsAccessibilityRequestEventFilter : public QAbstractNativeEvent
+ public:
+     bool nativeEventFilter(QByteArray const& event_type, void* message, qintptr* result) override
+     {
++        if (PageHost::trial_enabled() && event_type == QByteArrayLiteral("windows_generic_MSG") && PageHost::answer_page_request(message, result))
++            return true;
+         if (event_type != QByteArrayLiteral("windows_generic_MSG") || QAccessible::isActive())
+             return false;
+         auto const* msg = static_cast<MSG const*>(message);
+@@ -370,6 +372,7 @@ public:
+         installEventFilter(&m_plain_text_event_filter);
+ #if defined(AK_OS_WINDOWS)
+         installNativeEventFilter(&m_dispatcher_event_filter);
++        PageHost::start_page_trial();
+         installNativeEventFilter(&m_accessibility_request_event_filter);
+         if (!Core::Environment::has("TZ"sv))
+             installNativeEventFilter(&m_time_change_event_filter);
+diff --git a/UI/Qt/CMakeLists.txt b/UI/Qt/CMakeLists.txt
+index 7d95a65dbebb6463da08a2984b0f4c64ac552b2f..d2be6dc0a6ff60291dce67ef64979d9093b2940e 100644
+--- a/UI/Qt/CMakeLists.txt
++++ b/UI/Qt/CMakeLists.txt
+@@ -312,6 +312,17 @@ if (NOT APPLE AND USE_VULKAN_DMABUF_IMAGES)
+ endif()
+ 
+ if (HAS_DIRECTX)
++    set(provider_dir "${CMAKE_CURRENT_BINARY_DIR}/provider")
++    add_custom_command(
++        OUTPUT "${provider_dir}/release/page_provider.dll.lib" "${provider_dir}/release/page_provider.dll"
++        COMMAND cargo build --release --locked --target-dir "${provider_dir}" -j 2
++        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/PageProvider"
++        JOB_POOL cargo
++        DEPENDS PageProvider/provider.rs PageProvider/Cargo.toml PageProvider/Cargo.lock
++        VERBATIM)
++    add_custom_target(page_provider DEPENDS "${provider_dir}/release/page_provider.dll.lib")
++    add_dependencies(ladybird_impl page_provider)
++    target_link_libraries(ladybird_impl PRIVATE "${provider_dir}/release/page_provider.dll.lib")
+     target_sources(ladybird_impl PRIVATE FloatingSurfaceLayerWindows.cpp PageHostWindows.cpp)
+     target_link_libraries(ladybird_impl PRIVATE d3d11 dcomp dxgi)
+ endif()
+@@ -342,6 +353,8 @@ endif()
+ create_ladybird_bundle(ladybird)
+ 
+ if (WIN32)
++    add_custom_command(TARGET ladybird POST_BUILD
++        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${provider_dir}/release/page_provider.dll" "$<TARGET_FILE_DIR:ladybird>")
+     ladybird_windows_bin(ladybird MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/ladybird.manifest")
+     qt_generate_deploy_script(
+         TARGET ladybird
+diff --git a/UI/Qt/FloatingSurfaceLayerWindows.cpp b/UI/Qt/FloatingSurfaceLayerWindows.cpp
+index 48228c8b436a4816c260bda9b644f839c61c798c..310307a6d8f502face02f11f91c4c6bc63ddc8c1 100644
+--- a/UI/Qt/FloatingSurfaceLayerWindows.cpp
++++ b/UI/Qt/FloatingSurfaceLayerWindows.cpp
+@@ -11,6 +11,7 @@
+ #include <AK/TemporaryChange.h>
+ #include <AK/Time.h>
+ #include <UI/Qt/FloatingSurfaceLayer.h>
++#include <UI/Qt/PageHost.h>
+ 
+ #include <QBackingStore>
+ #include <QChildEvent>
+@@ -364,6 +365,8 @@ bool FloatingSurfaceLayer::create_visual()
+ 
+ bool FloatingSurfaceLayer::are_available()
+ {
++    if (PageHost::trial_without_layers())
++        return false;
+     // The devices are made on first use.
+     composition_devices();
+     return !s_layers_are_unavailable;
+diff --git a/UI/Qt/PageHost.cpp b/UI/Qt/PageHost.cpp
+index 3676aa0c3fcbf64615f2b848d7f950f9b3b0fc86..3fc133b04a6d5655b4b7fbc2d4b0bcda9bd58fc2 100644
+--- a/UI/Qt/PageHost.cpp
++++ b/UI/Qt/PageHost.cpp
+@@ -52,6 +52,8 @@ PageHost::PageHost(QWidget& covered_widget)
+     if (can_host_remote_layers())
+         create_in_hub();
+ #elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
++    if (trial_enabled())
++        attach_provider();
+     update_whether_host_has_page_window();
+ #elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+     create_page_window();
+@@ -60,6 +62,10 @@ PageHost::PageHost(QWidget& covered_widget)
+ 
+ PageHost::~PageHost()
+ {
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    if (m_has_provider)
++        detach_provider();
++#endif
+     for (auto* view : exchange(m_views, {}))
+         view->set_page_host({}, nullptr);
+ #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+@@ -131,6 +137,9 @@ void PageHost::show_view(WebContentView* view)
+     update_page_dim();
+ #elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+     shown_view_changed();
++#elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
++    if (m_has_provider)
++        publish_page();
+ #endif
+ }
+ 
+diff --git a/UI/Qt/PageHost.h b/UI/Qt/PageHost.h
+index 14af017396aa47d397b935d5037883bdc66b4c68..f4ecb1199ba4d73eb5fce0d08df72e3e2b3de209 100644
+--- a/UI/Qt/PageHost.h
++++ b/UI/Qt/PageHost.h
+@@ -60,6 +60,13 @@ public:
+ 
+     static PageHost* find(u64 id);
+ 
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    static void start_page_trial();
++    static bool trial_without_layers();
++    static bool trial_enabled();
++    static bool answer_page_request(void*, qintptr*);
++#endif
++
+     void add_view(WebContentView&);
+     void remove_view(WebContentView&);
+     // Without a view, the host shows nothing.
+@@ -197,6 +204,14 @@ private:
+     void place_remote_layer_window(LayerUpdateStage);
+ 
+     void* m_remote_layer_window { nullptr };
++    void attach_provider();
++    void publish_page();
++    void detach_provider();
++    WId layer_parent() const;
++    bool m_has_provider { false };
++    WId m_provider_window { 0 };
++    QByteArray m_document_key;
++    u64 m_document { 0 };
+     WId m_remote_layer_window_parent { 0 };
+     Optional<QPoint> m_remote_layer_window_position;
+     bool m_clip_page_window_to_widget { false };
+diff --git a/UI/Qt/PageHostWindows.cpp b/UI/Qt/PageHostWindows.cpp
+index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..384cb1befb60bc1a6c00fdfc40b7406064327795 100644
+--- a/UI/Qt/PageHostWindows.cpp
++++ b/UI/Qt/PageHostWindows.cpp
+@@ -6,14 +6,177 @@
+ 
+ #include <UI/Qt/FloatingSurfaceLayer.h>
+ #include <UI/Qt/PageHost.h>
++#include <UI/Qt/StringUtils.h>
+ #include <UI/Qt/WebContentView.h>
+ 
++#include <QApplication>
+ #include <QEvent>
++#include <QJsonArray>
++#include <QJsonDocument>
++#include <QStackedWidget>
+ 
+ #include <AK/Windows.h>
++#include <objbase.h>
++#include <uiautomation.h>
+ 
+ namespace Ladybird {
+ 
++extern "C" {
++void page_start();
++void page_publish(u64, HWND, u64, char const*, size_t);
++LRESULT page_answer(u64, HWND, WPARAM, LPARAM);
++void page_forget(u64, HWND);
++}
++
++static bool s_native_stack;
++static bool s_without_layers;
++
++void PageHost::start_page_trial()
++{
++    auto mode = qgetenv("PAGE_TRIAL");
++    if (!mode.isEmpty())
++        qunsetenv("PAGE_TRIAL");
++    s_native_stack = mode == "native" || mode == "native-cpu";
++    s_without_layers = mode == "cpu" || mode == "native-cpu";
++    if (s_native_stack)
++        page_start();
++}
++
++bool PageHost::trial_enabled() { return s_native_stack; }
++bool PageHost::trial_without_layers() { return s_without_layers; }
++
++WId PageHost::layer_parent() const
++{
++    return (m_has_provider ? m_covered_widget.data() : m_covered_widget->window())->internalWinId();
++}
++
++void PageHost::attach_provider()
++{
++    if (!qobject_cast<QStackedWidget*>(m_covered_widget.data()))
++        return;
++    // The Compositor presents into one window per stack, so switching tabs never has to reparent that window.
++    m_has_provider = true;
++    m_covered_widget->setAttribute(Qt::WA_DontCreateNativeAncestors);
++    m_covered_widget->setAttribute(Qt::WA_NativeWindow);
++    auto* timer = new QTimer(this);
++    connect(timer, &QTimer::timeout, this, &PageHost::publish_page);
++    timer->start(50);
++    connect(qApp, &QApplication::focusChanged, this, [this](QWidget* from, QWidget* to) {
++        if (!m_covered_widget || !m_shown_view || !layer_parent())
++            return;
++        auto hwnd = reinterpret_cast<HWND>(layer_parent());
++        if (to == m_shown_view)
++            ::SetFocus(hwnd);
++        else if (from == m_shown_view && to && to->window() == m_covered_widget->window() && ::GetFocus() == hwnd)
++            ::SetFocus(reinterpret_cast<HWND>(to->window()->internalWinId()));
++    });
++}
++
++void PageHost::detach_provider()
++{
++    if (auto id = exchange(m_provider_window, 0))
++        page_forget(m_id, reinterpret_cast<HWND>(id));
++}
++
++bool PageHost::answer_page_request(void* message, qintptr* result)
++{
++    auto const& msg = *static_cast<MSG const*>(message);
++    if (msg.message != WM_GETOBJECT && msg.message != WM_SETFOCUS && msg.message != WM_KILLFOCUS && msg.message != WM_NCDESTROY)
++        return false;
++    PageHost* host = nullptr;
++    for_each([&](PageHost& candidate) {
++        if (candidate.m_has_provider && candidate.m_covered_widget && candidate.layer_parent() == reinterpret_cast<WId>(msg.hwnd))
++            host = &candidate;
++    });
++    if (!host)
++        return false;
++    if (msg.message == WM_NCDESTROY)
++        host->detach_provider();
++    if (msg.message != WM_GETOBJECT) {
++        fprintf(stderr, "page hwnd=%p message=%u time=%llu\n", static_cast<void*>(msg.hwnd), msg.message, GetTickCount64());
++        return false;
++    }
++    if (!result)
++        return false;
++    if (static_cast<LONG>(msg.lParam) != UiaRootObjectId) {
++        fprintf(stderr, "page hwnd=%p object=%ld time=%llu\n", static_cast<void*>(msg.hwnd), static_cast<LONG>(msg.lParam), GetTickCount64());
++        return false;
++    }
++    auto id = host->m_id;
++    if (host->m_provider_window != reinterpret_cast<WId>(msg.hwnd))
++        host->publish_page();
++    *result = page_answer(id, msg.hwnd, msg.wParam, msg.lParam);
++    return true;
++}
++
++void PageHost::publish_page()
++{
++    if (!m_covered_widget || !layer_parent())
++        return;
++    if (m_provider_window != layer_parent()) {
++        detach_provider();
++        m_provider_window = layer_parent();
++    }
++    auto hwnd = reinterpret_cast<HWND>(m_provider_window);
++    POINT origin {};
++    RECT client {};
++    if (!ClientToScreen(hwnd, &origin) || !GetClientRect(hwnd, &client))
++        return;
++    QJsonArray viewport { int(origin.x), int(origin.y), int(client.right), int(client.bottom) };
++    QJsonArray rows;
++    rows.append(QJsonArray { -1, -1, "host", "Page surface", "", viewport, false, 0 });
++    QByteArray key;
++    if (auto* view = m_shown_view; view && view->isVisible() && !view->crash_overlay_active() && !view->page_tree().is_empty()) {
++        auto const& tree = view->page_tree();
++        double scale = view->device_pixel_ratio() * view->zoom_level();
++        auto focused = tree.focused_node_id().value_or(tree.root_id());
++        key = QString("%1/%2/%3/%4").arg(view->view_id()).arg(view->web_content_pid()).arg(view->document_number()).arg(tree.root_id()).toLatin1();
++        auto append = [&](auto const& self, i64 id, i64 parent) -> QString {
++            auto const* node = tree.node(id);
++            if (!node)
++                return {};
++            auto role = node->role.view();
++            auto name = qstring_from_ak_string(node->name);
++            if (role == "text leaf"sv)
++                return name;
++            auto field = role == "textbox"sv || role == "searchbox"sv || node->is_password || (role == "combobox"sv && node->is_editable);
++            auto document = id == tree.root_id();
++            auto include = document || field || role == "link"sv || role == "heading"sv || role == "paragraph"sv;
++            auto index = rows.size();
++            if (include)
++                rows.append(QJsonValue {});
++            QString text;
++            for (auto child : node->child_ids)
++                text += self(self, child, include ? id : parent);
++            if (field)
++                text = qstring_from_ak_string(node->details->value);
++            if (!include)
++                return text;
++            if (name.isEmpty() && !document && !field)
++                name = text.simplified();
++            if (document && name.isEmpty())
++                name = qstring_from_utf16_string(view->title());
++            auto kind = qstring_from_utf16_string(role);
++            if (document)
++                kind = QStringLiteral("document");
++            else if (field)
++                kind = QStringLiteral("field");
++            auto bounds = tree.bounds_in_viewport(*node);
++            QJsonArray rect { origin.x + scale * bounds.x(), origin.y + scale * bounds.y(), scale * bounds.width(), scale * bounds.height() };
++            rows[index] = QJsonArray { qint64(id), qint64(parent), kind, name, text, document ? viewport : rect, view->hasFocus() && id == focused, node->heading_level };
++            return role == "link"sv ? text : text + '\n';
++        };
++        append(append, tree.root_id(), -1);
++    }
++    if (m_document_key != key) {
++        m_document_key = key;
++        ++m_document;
++        fprintf(stderr, "snapshot %s layers=%d remote=%d\n", key.constData(), FloatingSurfaceLayer::are_available(), m_shown_view && page_window_shows_page_of(*m_shown_view));
++    }
++    auto data = QJsonDocument(rows).toJson(QJsonDocument::Compact);
++    page_publish(m_id, hwnd, m_document, data.constData(), static_cast<size_t>(data.size()));
++}
++
+ // The host has a window for the page for as long as its widget is shown in a browser window, whichever of its views it
+ // shows there. Surfaces that float over the page are in layers of the browser window's composition tree, which lie
+ // above the page's window. Without layers, everything that floats over the page is painted by Qt, so the page is as
+@@ -34,12 +197,12 @@ void PageHost::update_whether_host_has_page_window()
+     // The page's window lies in the browser window, so a host whose widget moves to another window needs a page window
+     // there. The old window still lies in the old browser window until the Compositor lets go of it, so it is not
+     // moved.
+-    if (m_remote_layer_window && m_remote_layer_window_parent != m_covered_widget->window()->internalWinId()) {
++    if (m_remote_layer_window && m_remote_layer_window_parent != layer_parent()) {
+         destroy_in_hub();
+         remote_layer_changed({});
+     }
+ 
+-    auto has_page_window = m_covered_widget->window()->internalWinId() != 0 && m_covered_widget->isVisible() && FloatingSurfaceLayer::are_available();
++    auto has_page_window = layer_parent() != 0 && m_covered_widget->isVisible() && FloatingSurfaceLayer::are_available();
+     if (has_page_window == m_exists_in_hub)
+         return;
+     if (has_page_window) {
+@@ -69,14 +232,14 @@ void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_hand
+     m_page_window_clip = {};
+     // A window that arrives after the host stopped showing the page in one stays where the Compositor keeps it until it
+     // goes.
+-    if (m_exists_in_hub && m_covered_widget && host_handle.kind == Compositing::RemoteLayerHostKind::Win32ChildWindow && m_covered_widget->window()->internalWinId() != 0) {
++    if (m_exists_in_hub && m_covered_widget && host_handle.kind == Compositing::RemoteLayerHostKind::Win32ChildWindow && layer_parent() != 0) {
+         auto remote_layer_window = reinterpret_cast<HWND>(static_cast<uintptr_t>(host_handle.id));
+-        auto parent = reinterpret_cast<HWND>(m_covered_widget->window()->internalWinId());
++        auto parent = reinterpret_cast<HWND>(layer_parent());
+         SetParent(remote_layer_window, parent);
+         // The Compositor's window may already be gone, which leaves the page for Qt to paint.
+         if (GetAncestor(remote_layer_window, GA_PARENT) == parent) {
+             m_remote_layer_window = remote_layer_window;
+-            m_remote_layer_window_parent = m_covered_widget->window()->internalWinId();
++            m_remote_layer_window_parent = layer_parent();
+             place_remote_layer_window(LayerUpdateStage::AfterLayers);
+         }
+     }
+@@ -122,7 +285,7 @@ void PageHost::place_remote_layer_window(LayerUpdateStage stage)
+                 DeleteObject(region);
+         }
+     }
+-    auto position = m_covered_widget->mapTo(m_covered_widget->window(), QPoint { 0, 0 }) * device_pixel_ratio;
++    auto position = m_has_provider ? QPoint {} : m_covered_widget->mapTo(m_covered_widget->window(), QPoint { 0, 0 }) * device_pixel_ratio;
+     // Placing a window of another process waits for that process, so the page's window is only placed when it moves.
+     if (m_remote_layer_window_position == position)
+         return;
+diff --git a/UI/Qt/PageProvider/Cargo.lock b/UI/Qt/PageProvider/Cargo.lock
+new file mode 100644
+index 0000000000000000000000000000000000000000..cecf16bedec525b4072e3d86115a4857ccea8572
+--- /dev/null
++++ b/UI/Qt/PageProvider/Cargo.lock
+@@ -0,0 +1,228 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 4
++
++[[package]]
++name = "itoa"
++version = "1.0.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
++
++[[package]]
++name = "memchr"
++version = "2.8.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
++
++[[package]]
++name = "page_provider"
++version = "0.1.0"
++dependencies = [
++ "serde_json",
++ "windows",
++ "windows-core",
++]
++
++[[package]]
++name = "proc-macro2"
++version = "1.0.107"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
++dependencies = [
++ "unicode-ident",
++]
++
++[[package]]
++name = "quote"
++version = "1.0.47"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
++dependencies = [
++ "proc-macro2",
++]
++
++[[package]]
++name = "serde"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
++dependencies = [
++ "serde_core",
++]
++
++[[package]]
++name = "serde_core"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
++dependencies = [
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_derive"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
++name = "serde_json"
++version = "1.0.157"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
++dependencies = [
++ "itoa",
++ "memchr",
++ "serde",
++ "serde_core",
++ "zmij",
++]
++
++[[package]]
++name = "syn"
++version = "2.0.119"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
++name = "syn"
++version = "3.0.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
++name = "unicode-ident"
++version = "1.0.27"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
++
++[[package]]
++name = "windows"
++version = "0.62.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
++dependencies = [
++ "windows-collections",
++ "windows-core",
++ "windows-future",
++ "windows-numerics",
++]
++
++[[package]]
++name = "windows-collections"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "23b2d95af1a8a14a3c7367e1ed4fc9c20e0a26e79551b1454d72583c97cc6610"
++dependencies = [
++ "windows-core",
++]
++
++[[package]]
++name = "windows-core"
++version = "0.62.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
++dependencies = [
++ "windows-implement",
++ "windows-interface",
++ "windows-link",
++ "windows-result",
++ "windows-strings",
++]
++
++[[package]]
++name = "windows-future"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
++dependencies = [
++ "windows-core",
++ "windows-link",
++ "windows-threading",
++]
++
++[[package]]
++name = "windows-implement"
++version = "0.60.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "windows-interface"
++version = "0.59.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3f316c4a2570ba26bbec722032c4099d8c8bc095efccdc15688708623367e358"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
++name = "windows-link"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
++
++[[package]]
++name = "windows-numerics"
++version = "0.3.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
++dependencies = [
++ "windows-core",
++ "windows-link",
++]
++
++[[package]]
++name = "windows-result"
++version = "0.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
++dependencies = [
++ "windows-link",
++]
++
++[[package]]
++name = "windows-strings"
++version = "0.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
++dependencies = [
++ "windows-link",
++]
++
++[[package]]
++name = "windows-threading"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
++dependencies = [
++ "windows-link",
++]
++
++[[package]]
++name = "zmij"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+diff --git a/UI/Qt/PageProvider/Cargo.toml b/UI/Qt/PageProvider/Cargo.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..50cb3f1d9d9ac4e10656c601c8395b6c8049fa2c
+--- /dev/null
++++ b/UI/Qt/PageProvider/Cargo.toml
+@@ -0,0 +1,18 @@
++[workspace]
++
++[package]
++name = "page_provider"
++version = "0.1.0"
++edition = "2021"
++
++[lib]
++crate-type = ["cdylib"]
++path = "provider.rs"
++
++[dependencies]
++serde_json = "1"
++windows-core = "0.62"
++windows = { version = "0.62", features = [
++    "Win32_Foundation", "Win32_System_Com", "Win32_System_Ole",
++    "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility",
++] }
+diff --git a/UI/Qt/PageProvider/provider.rs b/UI/Qt/PageProvider/provider.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b5b1f6c20eaad6799f3ddcedcbb2bb7768ac70d
+--- /dev/null
++++ b/UI/Qt/PageProvider/provider.rs
+@@ -0,0 +1,444 @@
++#![allow(non_snake_case, non_upper_case_globals)]
++use std::{
++    collections::HashMap,
++    sync::{
++        Arc, LazyLock, Mutex,
++        atomic::{AtomicU32, Ordering::SeqCst},
++    },
++};
++use windows::{
++    Win32::{
++        Foundation::*,
++        System::{Com::SAFEARRAY, Ole::*, Threading::GetCurrentThreadId, Variant::*},
++        UI::Accessibility::*,
++    },
++    core::*,
++};
++
++const HOST: i64 = -1;
++struct Node {
++    parent: i64,
++    children: Vec<i64>,
++    control: UIA_CONTROLTYPE_ID,
++    level: i32,
++    name: String,
++    text: String,
++    rect: [f64; 4],
++}
++struct Page {
++    hwnd: usize,
++    document: u64,
++    order: Vec<i64>,
++    nodes: HashMap<i64, Node>,
++    focus: Option<i64>,
++}
++
++static PAGES: LazyLock<Mutex<HashMap<u64, Arc<Page>>>> = LazyLock::new(Default::default);
++static UI: AtomicU32 = AtomicU32::new(0);
++static RAISING: AtomicU32 = AtomicU32::new(0);
++
++#[derive(Clone, Copy, PartialEq)]
++struct Id {
++    host: u64,
++    document: u64,
++    node: i64,
++}
++
++impl Id {
++    fn at(self, page: &Page, node: i64) -> Self {
++        Self {
++            document: if node == HOST { 0 } else { page.document },
++            node,
++            ..self
++        }
++    }
++
++    fn read(self, method: &str) -> Result<Arc<Page>> {
++        let page = PAGES
++            .lock()
++            .unwrap()
++            .get(&self.host)
++            .cloned()
++            .filter(|p| (self.node == HOST || self.document == p.document) && p.nodes.contains_key(&self.node));
++        eprintln!(
++            "call {} {} {} {} {} {} raising={} live={}",
++            unsafe { GetCurrentThreadId() },
++            UI.load(SeqCst),
++            self.host,
++            self.document,
++            self.node,
++            method,
++            RAISING.load(SeqCst),
++            page.is_some()
++        );
++        page.ok_or_else(|| Error::from_hresult(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32)))
++    }
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn page_start() {
++    UI.store(GetCurrentThreadId(), SeqCst);
++    eprintln!("ui {} agile=false", GetCurrentThreadId());
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn page_publish(host: u64, hwnd: HWND, document: u64, data: *const u8, len: usize) {
++    let rows: Vec<(i64, i64, String, String, String, [f64; 4], bool, i32)> =
++        serde_json::from_slice(std::slice::from_raw_parts(data, len)).unwrap();
++    let mut p = Page {
++        hwnd: hwnd.0 as usize,
++        document,
++        nodes: HashMap::new(),
++        order: vec![],
++        focus: None,
++    };
++    for (id, parent, role, name, text, rect, focused, level) in rows {
++        let control = match role.as_str() {
++            "host" => UIA_PaneControlTypeId,
++            "document" => UIA_DocumentControlTypeId,
++            "heading" => UIA_TextControlTypeId,
++            "link" => UIA_HyperlinkControlTypeId,
++            "field" => UIA_EditControlTypeId,
++            _ => UIA_GroupControlTypeId,
++        };
++        if focused {
++            p.focus = Some(id);
++        }
++        if let Some(node) = p.nodes.get_mut(&parent) {
++            node.children.push(id);
++        }
++        p.order.push(id);
++        p.nodes.insert(
++            id,
++            Node {
++                parent,
++                children: vec![],
++                control,
++                level,
++                name,
++                text,
++                rect,
++            },
++        );
++    }
++    let root = Id {
++        host,
++        document: 0,
++        node: HOST,
++    };
++    let focus = p.focus.map(|n| root.at(&p, n));
++    let old = PAGES.lock().unwrap().insert(host, Arc::new(p));
++    let previous = old.and_then(|p| p.focus.map(|n| root.at(&p, n)));
++    if let Some(id) = focus.filter(|_| focus != previous) {
++        let provider = element(id);
++        RAISING.fetch_add(1, SeqCst);
++        let result = UiaRaiseAutomationEvent(&provider, UIA_AutomationFocusChangedEventId);
++        RAISING.fetch_sub(1, SeqCst);
++        eprintln!("focus {host} {document} {} {result:?}", id.node);
++    }
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn page_answer(host: u64, hwnd: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
++    eprintln!("WM_GETOBJECT {} host={host} {hwnd:?}", GetCurrentThreadId());
++    UiaReturnRawElementProvider(
++        hwnd,
++        w,
++        l,
++        &element(Id {
++            host,
++            document: 0,
++            node: HOST,
++        }),
++    )
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn page_forget(host: u64, hwnd: HWND) {
++    PAGES.lock().unwrap().remove(&host);
++    eprintln!("closed {host} ui={}", GetCurrentThreadId());
++    UiaReturnRawElementProvider(hwnd, WPARAM(0), LPARAM(0), None);
++}
++fn array(
++    kind: VARENUM,
++    len: usize,
++    mut insert: impl FnMut(*mut SAFEARRAY, i32) -> Result<()>,
++) -> Result<*mut SAFEARRAY> {
++    unsafe {
++        let a = SafeArrayCreateVector(kind, 0, len as u32);
++        if a.is_null() {
++            return Err(E_OUTOFMEMORY.into());
++        }
++        for i in 0..len as i32 {
++            if let Err(error) = insert(a, i) {
++                let _ = SafeArrayDestroy(a);
++                return Err(error);
++            }
++        }
++        Ok(a)
++    }
++}
++
++fn objects<T: Interface>(items: &[T]) -> Result<*mut SAFEARRAY> {
++    array(VT_UNKNOWN, items.len(), |a, i| unsafe {
++        SafeArrayPutElement(a, &i, items[i as usize].as_raw())
++    })
++}
++
++fn hit(page: &Page, x: f64, y: f64) -> Option<i64> {
++    let contains = |n: &i64| {
++        let [left, top, width, height] = page.nodes[n].rect;
++        x >= left && x < left + width && y >= top && y < top + height
++    };
++    if !contains(&HOST) {
++        return None;
++    }
++    page.order.iter().rev().copied().find(contains)
++}
++
++// A successful COM call with a null interface maps to Error::empty() in windows-rs.
++fn absent<T>() -> Result<T> {
++    Err(Error::empty())
++}
++
++#[implement(
++    IRawElementProviderSimple,
++    IRawElementProviderFragment,
++    IRawElementProviderFragmentRoot,
++    Agile = false
++)]
++struct Root(Id);
++#[implement(IRawElementProviderSimple, IRawElementProviderFragment, Agile = false)]
++struct Item(Id);
++#[implement(ITextProvider, Agile = false)]
++struct Text(Id);
++#[implement(ITextRangeProvider, Agile = false)]
++struct Span(Id);
++fn element(id: Id) -> IRawElementProviderSimple {
++    if id.node == HOST {
++        Root(id).into()
++    } else {
++        Item(id).into()
++    }
++}
++
++macro_rules! fragment {
++    ($ty:ty) => {
++        impl IRawElementProviderSimple_Impl for $ty {
++            fn ProviderOptions(&self) -> Result<ProviderOptions> {
++                self.0.read("ProviderOptions")?;
++                Ok(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading)
++            }
++            fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID) -> Result<IUnknown> {
++                let p = self.0.read("GetPatternProvider")?;
++                match (p.nodes[&self.0.node].control, pattern) {
++                    (UIA_DocumentControlTypeId | UIA_EditControlTypeId, UIA_TextPatternId) => {
++                        ITextProvider::from(Text(self.0)).cast()
++                    }
++                    _ => absent(),
++                }
++            }
++            fn GetPropertyValue(&self, key: UIA_PROPERTY_ID) -> Result<VARIANT> {
++                let p = self.0.read("GetPropertyValue")?;
++                let n = self.0.node;
++                Ok(match key {
++                    UIA_ControlTypePropertyId => p.nodes[&n].control.0.into(),
++                    UIA_NamePropertyId => p.nodes[&n].name.as_str().into(),
++                    UIA_AutomationIdPropertyId => {
++                        BSTR::from(format!("page-{}-{}-{n}", self.0.host, self.0.document).as_str()).into()
++                    }
++                    UIA_HeadingLevelPropertyId if p.nodes[&n].level > 0 => {
++                        (HeadingLevel1.0 + p.nodes[&n].level - 1).into()
++                    }
++                    UIA_IsControlElementPropertyId | UIA_IsContentElementPropertyId | UIA_IsEnabledPropertyId => {
++                        true.into()
++                    }
++                    UIA_HasKeyboardFocusPropertyId => (p.focus == Some(n)).into(),
++                    UIA_IsKeyboardFocusablePropertyId => matches!(
++                        p.nodes[&n].control,
++                        UIA_HyperlinkControlTypeId | UIA_EditControlTypeId
++                    )
++                    .into(),
++                    _ => VARIANT::default(),
++                })
++            }
++            fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple> {
++                let p = self.0.read("HostRawElementProvider")?;
++                if self.0.node != HOST {
++                    return absent();
++                }
++                unsafe { UiaHostProviderFromHwnd(HWND(p.hwnd as _)) }
++            }
++        }
++
++        impl IRawElementProviderFragment_Impl for $ty {
++            fn Navigate(&self, dir: NavigateDirection) -> Result<IRawElementProviderFragment> {
++                let p = self.0.read("Navigate")?;
++                let n = self.0.node;
++                let siblings = &p.nodes[&p.nodes[&n].parent].children;
++                let index = siblings.iter().position(|&i| i == n);
++                let next = match dir {
++                    NavigateDirection_Parent if n != HOST => Some(&p.nodes[&n].parent),
++                    NavigateDirection_FirstChild => p.nodes[&n].children.first(),
++                    NavigateDirection_LastChild => p.nodes[&n].children.last(),
++                    NavigateDirection_NextSibling => index.and_then(|i| siblings.get(i + 1)),
++                    NavigateDirection_PreviousSibling => {
++                        index.and_then(|i| i.checked_sub(1)).and_then(|i| siblings.get(i))
++                    }
++                    _ => None,
++                };
++                match next {
++                    Some(&node) => element(self.0.at(&p, node)).cast(),
++                    None => absent(),
++                }
++            }
++            fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY> {
++                self.0.read("GetRuntimeId")?;
++                if self.0.node == HOST {
++                    return Ok(std::ptr::null_mut());
++                }
++                let id = [
++                    UiaAppendRuntimeId as i32,
++                    self.0.host as i32,
++                    (self.0.host >> 32) as i32,
++                    self.0.document as i32,
++                    (self.0.document >> 32) as i32,
++                    self.0.node as i32,
++                    (self.0.node >> 32) as i32,
++                ];
++                array(VT_I4, id.len(), |a, i| unsafe {
++                    SafeArrayPutElement(a, &i, std::ptr::from_ref(&id[i as usize]).cast())
++                })
++            }
++            fn BoundingRectangle(&self) -> Result<UiaRect> {
++                let [left, top, width, height] = self.0.read("BoundingRectangle")?.nodes[&self.0.node].rect;
++                Ok(UiaRect {
++                    left,
++                    top,
++                    width,
++                    height,
++                })
++            }
++            fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY> {
++                self.0.read("GetEmbeddedFragmentRoots")?;
++                Ok(std::ptr::null_mut())
++            }
++            fn SetFocus(&self) -> Result<()> {
++                self.0.read("SetFocus")?;
++                Err(E_NOTIMPL.into())
++            }
++            fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
++                let p = self.0.read("FragmentRoot")?;
++                element(self.0.at(&p, HOST)).cast()
++            }
++        }
++    };
++}
++fragment!(Root_Impl);
++fragment!(Item_Impl);
++
++impl IRawElementProviderFragmentRoot_Impl for Root_Impl {
++    fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
++        let p = self.0.read("ElementProviderFromPoint")?;
++        match hit(&p, x, y) {
++            Some(n) => element(self.0.at(&p, n)).cast(),
++            None => absent(),
++        }
++    }
++    fn GetFocus(&self) -> Result<IRawElementProviderFragment> {
++        let p = self.0.read("GetFocus")?;
++        match p.focus {
++            Some(n) => element(self.0.at(&p, n)).cast(),
++            None => absent(),
++        }
++    }
++}
++
++// Each range covers exactly one subtree.
++fn span(id: Id) -> ITextRangeProvider {
++    Span(id).into()
++}
++impl ITextProvider_Impl for Text_Impl {
++    fn DocumentRange(&self) -> Result<ITextRangeProvider> {
++        self.0.read("DocumentRange")?;
++        Ok(span(self.0))
++    }
++    fn RangeFromChild(&self, child: Ref<IRawElementProviderSimple>) -> Result<ITextRangeProvider> {
++        self.0.read("RangeFromChild")?;
++        let id = child.ok()?.cast_object_ref::<Item>()?.0;
++        if id.host != self.0.host || id.document != self.0.document || id.node == self.0.node {
++            return Err(E_INVALIDARG.into());
++        }
++        Ok(span(id))
++    }
++    fn RangeFromPoint(&self, point: &UiaPoint) -> Result<ITextRangeProvider> {
++        let p = self.0.read("RangeFromPoint")?;
++        Ok(span(self.0.at(&p, hit(&p, point.x, point.y).unwrap_or(self.0.node))))
++    }
++    fn SupportedTextSelection(&self) -> Result<SupportedTextSelection> {
++        self.0.read("SupportedTextSelection")?;
++        Ok(SupportedTextSelection_None)
++    }
++    fn GetSelection(&self) -> Result<*mut SAFEARRAY> {
++        self.0.read("GetSelection")?;
++        Ok(std::ptr::null_mut())
++    }
++    fn GetVisibleRanges(&self) -> Result<*mut SAFEARRAY> {
++        self.0.read("GetVisibleRanges")?;
++        objects(&[span(self.0)])
++    }
++}
++
++macro_rules! unsupported {
++    ($($name:ident($($arg:ty),*) -> $ty:ty;)*) => {$(
++        fn $name(&self, $(_: $arg),*) -> Result<$ty> {
++            self.0.read(concat!("range.",stringify!($name)))?;
++            Err(E_NOTIMPL.into())
++        }
++    )*};
++}
++
++impl ITextRangeProvider_Impl for Span_Impl {
++    fn Clone(&self) -> Result<ITextRangeProvider> {
++        self.0.read("range.Clone")?;
++        Ok(span(self.0))
++    }
++    fn Compare(&self, other: Ref<ITextRangeProvider>) -> Result<BOOL> {
++        self.0.read("range.Compare")?;
++        let id = other.ok()?.cast_object_ref::<Span>()?.0;
++        Ok((self.0 == id).into())
++    }
++    fn GetEnclosingElement(&self) -> Result<IRawElementProviderSimple> {
++        self.0.read("range.GetEnclosingElement")?;
++        Ok(element(self.0))
++    }
++    fn GetText(&self, max: i32) -> Result<BSTR> {
++        let p = self.0.read("range.GetText")?;
++        let text = &p.nodes[&self.0.node].text;
++        Ok(text.chars().take(max as usize).collect::<String>().as_str().into())
++    }
++    fn GetChildren(&self) -> Result<*mut SAFEARRAY> {
++        let p = self.0.read("range.GetChildren")?;
++        let items: Vec<_> = p.nodes[&self.0.node]
++            .children
++            .iter()
++            .map(|&n| element(self.0.at(&p, n)))
++            .collect();
++        objects(&items)
++    }
++    unsupported! {
++        CompareEndpoints(TextPatternRangeEndpoint, Ref<ITextRangeProvider>, TextPatternRangeEndpoint) -> i32;
++        ExpandToEnclosingUnit(TextUnit) -> ();
++        FindAttribute(UIA_TEXTATTRIBUTE_ID, &VARIANT, BOOL) -> ITextRangeProvider;
++        FindText(&BSTR, BOOL, BOOL) -> ITextRangeProvider;
++        GetAttributeValue(UIA_TEXTATTRIBUTE_ID) -> VARIANT;
++        GetBoundingRectangles() -> *mut SAFEARRAY;
++        Move(TextUnit, i32) -> i32;
++        MoveEndpointByUnit(TextPatternRangeEndpoint, TextUnit, i32) -> i32;
++        MoveEndpointByRange(TextPatternRangeEndpoint, Ref<ITextRangeProvider>, TextPatternRangeEndpoint) -> ();
++        Select() -> ();
++        AddToSelection() -> ();
++        RemoveFromSelection() -> ();
++        ScrollIntoView(BOOL) -> ();
++    }
++}
+diff --git a/UI/Qt/WebContentView.cpp b/UI/Qt/WebContentView.cpp
+index 51b728c7f5fa0bf7555fadba384cdd7e27e49003..b2c1e2fdbf7093a0cb2d15af9dedf87d8a11f55d 100644
+--- a/UI/Qt/WebContentView.cpp
++++ b/UI/Qt/WebContentView.cpp
+@@ -75,6 +75,7 @@
+ #endif
+ 
+ #if defined(AK_OS_WINDOWS)
++#    include <UI/Qt/Tab.h>
+ #    include <UI/Qt/TouchpadGesturesWindows.h>
+ #endif
+ 
+@@ -181,6 +182,9 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
+     setAttribute(Qt::WA_NoSystemBackground);
+ #endif
+ 
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    m_has_page_provider = PageHost::trial_enabled() && qobject_cast<Tab*>(window);
++#endif
+     setAttribute(Qt::WA_InputMethodEnabled, true);
+ 
+     // Push-based IME state (ViewImplementation::set_input_method_state) must nudge Qt to re-query inputMethodQuery().
+@@ -255,6 +259,14 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
+     // after constructing it, which would replace one set here and leave the accessibility tree never requested.
+     NavigationListener navigation_listener;
+     navigation_listener.on_load_finish = [this](auto const&) {
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++        if (has_page_provider()) {
++            ++m_document_number;
++            if (!m_requested_accessibility_tree)
++                fetch_accessibility_tree();
++            return;
++        }
++#endif
+         // Reset the document-root focus gate so that *each* page navigation posts a fresh accessibility focus event on
+         // the newly-loaded document. Otherwise, without this reset, only the *first* page load (often an empty default
+         // page) would trigger the gate — and subsequent user-initiated navigations (type URL, Enter) would never let
+@@ -331,6 +343,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
+         if (m_accessibility_manager->is_empty())
+             return;
+         m_accessibility_manager->set_focused_node(node_id);
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++        if (has_page_provider())
++            return;
++#endif
+ #if defined(Q_OS_MACOS)
+         Ladybird::post_accessibility_focus_changed(this, node_id);
+ #else
+@@ -3006,6 +3022,10 @@ void WebContentView::announce_accessibility_objects_arriving()
+ // Tell Orca where the focus is: on the DOM element that holds it, or else on the document root.
+ void WebContentView::announce_accessibility_focus()
+ {
++#    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    if (has_page_provider())
++        return;
++#    endif
+     // When a DOM element already holds the focus (an input the user was typing in before switching windows, e.g.),
+     // that element is what regains it — so re-announce it. Moving the tree's focus to the document root instead would
+     // have the input report focused=false and Orca's locus of focus leave the field: no typing echo and no field
+@@ -3025,6 +3045,10 @@ void WebContentView::announce_accessibility_focus()
+ 
+ void WebContentView::did_update_accessibility_tree([[maybe_unused]] Optional<Vector<i64>> removed_ids)
+ {
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    if (has_page_provider())
++        return;
++#endif
+ #if defined(Q_OS_MACOS)
+     // Only the first tree for a page announces the load. WebContent rebuilds the tree on DOM mutations too, and
+     // announcing each of those would move VoiceOver's cursor back to the top of the page while the user is reading
+@@ -3743,6 +3767,10 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
+ #if !defined(Q_OS_MACOS)
+ QAccessibleInterface* WebContentView::accessibility_interface_for_node(i64 node_id)
+ {
++#    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    if (has_page_provider())
++        return nullptr;
++#    endif
+     if (auto* existing = m_accessibility_elements.value(node_id, nullptr))
+         return existing;
+ 
+diff --git a/UI/Qt/WebContentView.h b/UI/Qt/WebContentView.h
+index 62f673821c455e17a07d28a3c38e56ada59b4e38..7b054d99e1bd0028cbdd066cd54a098adaa3b42f 100644
+--- a/UI/Qt/WebContentView.h
++++ b/UI/Qt/WebContentView.h
+@@ -112,6 +112,12 @@ class WebContentView final
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+ 
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    bool has_page_provider() const { return m_has_page_provider; }
++    u64 document_number() const { return m_document_number; }
++    WebView::AccessibilityTreeManager const& page_tree() const { return *m_accessibility_manager; }
++#endif
++
+     WebContentView(QWidget* window, Optional<u64> hub_view_id = {}, WebContentViewInitialState initial_state = {});
+     virtual ~WebContentView() override;
+ 
+@@ -330,6 +336,10 @@ private:
+     bool m_accessibility_focus_needs_new_identity { false };
+ #endif
+ 
++#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
++    bool m_has_page_provider { false };
++    u64 m_document_number { 0 };
++#endif
+     OwnPtr<WebView::AccessibilityTreeManager> m_accessibility_manager;
+     bool m_posted_initial_accessibility_focus { false };
+     // Set once this view has asked WebContent for the tree; from then on, WebContent pushes every change on its own.

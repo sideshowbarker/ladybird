@@ -330,7 +330,8 @@ public:
     int indexOfChild(const QAccessibleInterface*) const override { return -1; }
 };
 
-// The page raises its own events. Qt's activation change would also raise a focus event for the page's widget.
+// This filters widget updates only. On entry the HWND also receives Win32 focus, and UIA reports another event
+// for the Qt pane even with every widget update filtered out.
 static void forwardUpdate(QAccessibleEvent* event)
 {
     if (dynamic_cast<Page*>(event->object()))

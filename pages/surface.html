@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Surface one</title>
+<style>
+  body { margin: 0; min-height: calc(100vh + 52px); font: 16px/24px Arial; background: white; color: black }
+  #origin { position: fixed; top: 0; left: 0; width: 10px; height: 10px; background: #12ca8e }
+  main { margin: 0 24px; padding-top: 88px; width: 340px }
+  h1, p, a, input { display: block; margin: 0 0 8px; height: 28px; font-size: 18px; width: 320px }
+  input { box-sizing: border-box; caret-color: transparent }
+  #tile { position: fixed; top: 24px; left: 28px; width: 50px; height: 36px; background: #2355db }
+  .playing { animation: flip 1.4s steps(1, end) infinite }
+  @keyframes flip { 50% { background: #fa6542 } }
+</style>
+<div id="origin"></div><div id="tile"></div>
+<main>
+  <h1 id="heading">Garden</h1>
+  <p id="paragraph" aria-label="Plant seeds in spring">Plant seeds in spring</p>
+  <a id="link" href="#here">Seed guide</a>
+  <input id="field" aria-label="Notes" autocomplete="off">
+  <button id="alertButton">Alert</button>
+  <button id="animate">Animate</button>
+  <select id="choice"><option>April</option><option>May</option></select>
+  <button id="hold">Hold</button>
+</main>
+<script>
+const page = location.search === "?two" ? "two" : "one";
+if (page === "two") {
+    document.title = "Surface two";
+    heading.textContent = "Orchard";
+}
+let clicks = 0, alerts = 0, compositions = 0, menus = 0;
+link.onclick = e => { e.preventDefault(); ++clicks; };
+alertButton.onclick = () => { alert("Plant seeds now?"); ++alerts; };
+animate.onclick = () => tile.classList.toggle("playing");
+hold.onclick = () => {
+    const req = new XMLHttpRequest();
+    req.open("GET", "/hold", false);
+    req.send();
+};
+field.oncompositionend = () => ++compositions;
+document.oncontextmenu = () => ++menus;
+const token = Math.random();
+let previous;
+function sendState() {
+    const boxes = {};
+    for (const element of document.querySelectorAll("[id]")) {
+        const r = element.getBoundingClientRect();
+        boxes[element.id] = [r.left, r.top, r.right, r.bottom];
+    }
+    const state = JSON.stringify({
+        token, page, boxes, scale: devicePixelRatio, width: innerWidth, height: innerHeight,
+        focus: document.activeElement.id, active: document.hasFocus(), value: field.value,
+        selected: getSelection().toString(), scroll: scrollY, choice: choice.value,
+        clicks, alerts, menus, compositions
+    });
+    if (state !== previous) {
+        previous = state;
+        fetch("/state", {method: "POST", body: state}).catch(() => previous = undefined);
+    }
+}
+if (location.search !== "?speech") {
+    setInterval(sendState, 80);
+    sendState();
+}
+</script>

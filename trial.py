@@ -4,6 +4,7 @@ import ctypes
 import functools
 import http.server
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -17,12 +18,36 @@ RESULTS = ROOT / "results"
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 KEYS = {
-    "insert": 0x2D, "ctrl": 0xA2, "shift": 0xA0, "alt": 0xA4, "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "space": 0x20,
-    "home": 0x24, "end": 0x23, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "f1": 0x70, "f5": 0x74, "f7": 0x76, "period": 0xBE,
+    "insert": 0x2D,
+    "ctrl": 0xA2,
+    "shift": 0xA0,
+    "alt": 0xA4,
+    "tab": 0x09,
+    "enter": 0x0D,
+    "escape": 0x1B,
+    "space": 0x20,
+    "home": 0x24,
+    "end": 0x23,
+    "left": 0x25,
+    "up": 0x26,
+    "right": 0x27,
+    "down": 0x28,
+    "f1": 0x70,
+    "f5": 0x74,
+    "f6": 0x75,
+    "ime": 0x16,
+    "f7": 0x76,
+    "period": 0xBE,
 }
 EXTENDED = {"insert", "home", "end", "left", "up", "right", "down"}
 
 STEPS = [
+    ("next control", "tab", 2),
+    ("report focus", "insert+tab", 2),
+    ("next control", "tab", 2),
+    ("report focus", "insert+tab", 2),
+    ("toolbar", "ctrl+l", 2),
+    ("page", "f6", 2),
     ("reload", "f5", 6),
     ("start", "ctrl+home", 1),
     ("Say All", "insert+down", 10),
@@ -36,8 +61,13 @@ STEPS = [
 
 
 class KeyboardInput(ctypes.Structure):
-    _fields_ = [("vk", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD), ("time", wintypes.DWORD),
-                ("extra", ctypes.c_size_t)]
+    _fields_ = [
+        ("vk", wintypes.WORD),
+        ("scan", wintypes.WORD),
+        ("flags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("extra", ctypes.c_size_t),
+    ]
 
 
 class InputUnion(ctypes.Union):
@@ -52,7 +82,12 @@ class Input(ctypes.Structure):
 def send(name, up):
     code = KEYS.get(name) or ord(name.upper())
     flags = (1 if name in EXTENDED else 0) | (2 if up else 0)
-    event = Input(1, InputUnion(keyboard=KeyboardInput(code, user32.MapVirtualKeyW(code, 0), flags, 0, 0)))
+    event = Input(
+        1,
+        InputUnion(
+            keyboard=KeyboardInput(code, user32.MapVirtualKeyW(code, 0), flags, 0, 0)
+        ),
+    )
     if user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(Input)) != 1:
         print("SendInput failed:", ctypes.get_last_error())
 
@@ -121,8 +156,12 @@ class Log:
 
 
 def report(label, combination, text):
-    spoken = re.findall(r"^Speaking (.*)$", text, re.M)
-    errors = re.findall(r"^(?:ERROR|CRITICAL).*$|^Trial: .*$|^\w*(?:Error|Exception)\b.*$", text, re.M)
+    spoken = re.findall(r"^Speaking (.*)$", text, re.MULTILINE)
+    errors = re.findall(
+        r"^(?:ERROR|CRITICAL).*$|^Trial: .*$|^\w*(?:Error|Exception)\b.*$",
+        text,
+        re.MULTILINE,
+    )
     print(f"[{combination:>14}] {label}")
     for line in spoken or ["(nothing)"]:
         print(f"{'':17}{line}")
@@ -132,39 +171,97 @@ def report(label, combination, text):
 
 
 def screenshot(name):
-    subprocess.run(["powershell", "-NoProfile", "-File", ROOT / "screenshot.ps1", RESULTS / f"{name}.png"], timeout=20, check=False)
+    subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-File",
+            ROOT / "screenshot.ps1",
+            RESULTS / f"{name}.png",
+        ],
+        timeout=20,
+        check=False,
+    )
+
+
+def launch(profile, url, mode, output, vertical=False):
+    settings = ROOT / f"profile-{profile}" / "config" / "Settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(
+        json.dumps(
+            {
+                "firstRunComplete": True,
+                "restorePreviousSession": False,
+                "appearance": {
+                    "interfaceTheme": "light",
+                    "showBookmarksBar": "onHover",
+                },
+                "tabs": {
+                    "tabProcesses": "perTab",
+                    "keepSpareWebContentProcess": False,
+                    "verticalTabsEnabled": vertical,
+                    "verticalTabsExpanded": False,
+                    "verticalTabsExpandOnHover": vertical,
+                },
+                "backgroundNetworking": {"enabled": False},
+                "crashReportSending": "never",
+                "configVariables": {"ui.window.use_client_side_decorations": False},
+            }
+        )
+    )
+    env = dict(os.environ, LADYBIRD_ATTACH_CONSOLE="1")
+    env.pop("PAGE_TRIAL", None)
+    if mode:
+        env["PAGE_TRIAL"] = mode
+    return subprocess.Popen(
+        [
+            ROOT / "runtime/bin/ladybird.exe",
+            f"--profile-path={settings.parent.parent}",
+            url,
+        ],
+        env=env,
+        stdout=output,
+        stderr=subprocess.STDOUT,
+    )
 
 
 def main():
-    results_name = "chrome-uia"
+    results_name = "speech"
     RESULTS.mkdir(exist_ok=True)
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT / "pages")
+    handler = functools.partial(
+        http.server.SimpleHTTPRequestHandler, directory=ROOT / "pages"
+    )
     handler.func.log_message = lambda *_: None
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}/main.html"
+    url = f"http://127.0.0.1:{server.server_port}/surface.html?speech"
 
     # Without this, Windows may refuse to bring a window that this process didn't create to the front.
     user32.SystemParametersInfoW(0x2001, 0, None, 0)
 
     settings = ROOT / "nvda" / "userConfig"
-    (settings / "nvda.ini").write_text((ROOT / "nvda.ini").read_text() + "[UIA]\n\tallowInChromium = 2\n")
+    (settings / "nvda.ini").write_text((ROOT / "nvda.ini").read_text())
 
-    log_path = RESULTS / f"{results_name}-nvda.log"
-    nvda = subprocess.Popen([ROOT / "nvda" / "nvda.exe", "--minimal", f"--log-file={log_path}", "--log-level=12"])
+    log_path = RESULTS / "speech.log"
+    nvda = subprocess.Popen(
+        [
+            ROOT / "nvda" / "nvda.exe",
+            "--minimal",
+            f"--log-file={log_path}",
+            "--log-level=12",
+        ]
+    )
     log = Log(log_path)
     started = log.collect(12)
     print("NVDA runs:", nvda.poll() is None, "| voice loaded:", "trialVoice" in started)
 
-    profile = ROOT / f"profile-{results_name}"
-    command = [r"C:\Program Files\Google\Chrome\Application\chrome.exe", f"--user-data-dir={profile}",
-               "--no-first-run", "--no-default-browser-check", "--site-per-process", url]
-    output = (RESULTS / f"{results_name}-output.txt").open("wb")
-    process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
+    output = (RESULTS / "output.txt").open("wb")
+    process = launch("speech", url, "native", output)
 
+    window = None
     results = []
     try:
-        window = find_window("Trial page", 60)
+        window = find_window("Surface one", 60)
         if not window:
             print("The page's window never showed up. Exit code:", process.poll())
             screenshot(f"{results_name}-no-window")
@@ -179,36 +276,31 @@ def main():
             results.append(report(label, combination, log.collect(wait)))
         print("In front at the end:", window_text(user32.GetForegroundWindow()))
         screenshot(f"{results_name}-end")
-        with (RESULTS / "chrome-tree.txt").open("wb") as out:
-            tree = subprocess.run([ROOT / "target/debug/check.exe", "chrome", str(window)], stdout=out,
-                                  stderr=subprocess.STDOUT, timeout=150, check=False)
-        print((RESULTS / "chrome-tree.txt").read_text(encoding="utf-8", errors="replace"))
-        if tree.returncode:
-            print("FAIL Chrome tree | checker exit", tree.returncode)
-        # Last, since it opens NVDA's log viewer in front of the page.
         press("insert+f1")
-        details = log.collect(3)
-        print("What NVDA knows about the object it's on:")
-        print(details[:5000])
+        print(log.collect(3)[:5000])
     finally:
-        (RESULTS / f"{results_name}.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
+        (RESULTS / "speech.json").write_text(
+            json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8"
+        )
         subprocess.run([ROOT / "nvda" / "nvda.exe", "--quit"], timeout=30, check=False)
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, timeout=15, check=False)
-    with (RESULTS / "speech-summary.txt").open("w", encoding="utf-8") as summary:
-        for key, markers in [
-            ("insert+down", ["Pear trees", "Apple trees", "Last line"]),
-            ("h", ["Pear trees", "Apple trees"]),
-            ("k", ["Pear varieties", "Apple varieties"]),
-            ("down", ["Pear trees", "Apple trees", "Last line"]),
-        ]:
-            spoken = " ".join(line for r in results if r["key"] == key for line in r["spoken"])
-            found = [marker for marker in markers if marker.lower() in spoken.lower()]
-            status = "PASS" if found == markers else "FAIL"
-            line = f"{status} NVDA {key} | heard {found} of {markers}"
-            print(line)
-            print(line, file=summary)
-    return tree.returncode
+        if process.poll() is None and window:
+            user32.PostMessageW(window, 0x10, 0, 0)
+        process.wait(timeout=30)
+        output.close()
+    spoken = [line for step in results for line in step["spoken"]]
+    recorded = bool(spoken) and "trialVoice" in started
+    provider = "WM_GETOBJECT" in (RESULTS / "output.txt").read_text(errors="replace")
+    print(
+        "Speech lines",
+        len(spoken),
+        "provider queried",
+        provider,
+        "exit",
+        process.returncode,
+    )
+    return int(not recorded or not provider or process.returncode != 0)
 
 
-sys.stdout.reconfigure(encoding="utf-8")
-sys.exit(main())
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main())
