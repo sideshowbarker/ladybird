@@ -1,0 +1,7 @@
+/target/
+/build/
+/results/
+/qt/
+/nvda/
+/profile-*/
+/__pycache__/

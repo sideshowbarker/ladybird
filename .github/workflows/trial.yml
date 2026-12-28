@@ -6,54 +6,84 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [qt-only, qt-window, own-window, chrome]
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 19
     defaults:
       run:
         shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      CARGO_TARGET_DIR: ${{ github.workspace }}\target
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - name: Get the browser
-        id: browser
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build the client and provider
         run: |
-          curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o browser.zip "https://api.github.com/repos/LadybirdBrowser/ladybird/actions/artifacts/17945999846/zip"
+          New-Item -ItemType Directory results | Out-Null
+          rustc -V
+          cargo build --locked -j 2
+
+      - name: Get Qt 6.11.3 for MSVC and build the window
+        if: matrix.mode != 'chrome'
+        timeout-minutes: 5
+        run: |
+          $base = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6113/qt6_6113_msvc2022_64/qt.qt6.6113.win64_msvc2022_64'
+          $file = '6.11.3-0-202610220312qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
+          curl.exe -fsSL --retry 2 --max-time 70 -o qt.7z "$base/$file"
           if ($LASTEXITCODE) { exit 1 }
-          if ((Get-FileHash browser.zip).Hash -ne '925a67c04bd54d1c7ebf6cf20af49b033a6e2f2caa0303000cbe9ef97616b88e') { throw 'wrong hash' }
-          Expand-Archive browser.zip browser
+          if ((Get-FileHash qt.7z).Hash -ne '68be61b613b963daf206834fdcc57dd3b84baff3082e50679e5846ca4a7a8b86') { throw 'wrong Qt hash' }
+          7z x -oqt -y qt.7z | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+          $qt = (Get-ChildItem qt -Recurse -Filter Qt6Core.dll | Select-Object -First 1).Directory.Parent.FullName
+          if (!$qt) { throw 'no Qt runtime' }
+          "$qt\bin" >> $env:GITHUB_PATH
+          "QT_PLUGIN_PATH=$qt\plugins" >> $env:GITHUB_ENV
+          cmake -S . -B build -A x64 "-DCMAKE_PREFIX_PATH=$qt"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release -j 2
+
+      - name: Check the window
+        if: matrix.mode != 'chrome'
+        run: python -u run.py ${{ matrix.mode }}
 
       - name: Get the screen reader
+        if: matrix.mode == 'chrome'
         run: |
-          curl.exe -sSfL -o nvda.exe "https://github.com/nvaccess/nvda/releases/download/release-2026.3.3/nvda_2026.3.3.exe"
+          curl.exe -sSfL --max-time 120 -o nvda.exe "https://github.com/nvaccess/nvda/releases/download/release-2026.3.3/nvda_2026.3.3.exe"
           if ($LASTEXITCODE) { exit 1 }
-          if ((Get-FileHash nvda.exe).Hash -ne '30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e') { throw 'wrong hash' }
+          if ((Get-FileHash nvda.exe).Hash -ne '30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e') { throw 'wrong NVDA hash' }
           $p = Start-Process .\nvda.exe -ArgumentList '--create-portable-silent', "--portable-path=$PWD\nvda" -PassThru
-          if (-not $p.WaitForExit(180000)) { throw 'the portable copy took too long' }
+          if (!$p.WaitForExit(180000) -or $p.ExitCode) { throw 'portable setup failed' }
           New-Item -ItemType Directory -Force nvda\userConfig\addons\trialVoice | Out-Null
           Copy-Item -Recurse voice\* nvda\userConfig\addons\trialVoice
-          Copy-Item nvda.ini nvda\userConfig\nvda.ini
-          Get-ChildItem nvda | Select-Object -First 40 Name
+          (Get-Item 'C:\Program Files\Google\Chrome\Application\chrome.exe').VersionInfo.ProductVersion
 
       - name: Chrome through UI Automation
-        continue-on-error: true
-        run: |
-          python -u trial.py chrome uia
-          Copy-Item nvda.ini nvda\userConfig\nvda.ini
-
-      - name: Ladybird, its page taken for a web document
-        if: steps.browser.outcome == 'success'
-        continue-on-error: true
-        run: python -u trial.py ladybird webpage
+        if: matrix.mode == 'chrome'
+        run: python -u trial.py chrome uia
 
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: results
+          name: results-${{ matrix.mode }}
           path: results
+
+      - name: Summary
+        if: always()
+        run: |
+          Get-ChildItem results -Include '*-checks.txt', 'chrome-tree.txt', 'speech-summary.txt' -Recurse | ForEach-Object {
+            $lines = Get-Content $_
+            $pass = @($lines -match '^PASS ').Count
+            $fail = @($lines -match '^FAIL ')
+            $skip = @($lines -match '^NOT RUN ')
+            Write-Host "$($_.Name)  $pass PASS  $($fail.Count) FAIL  $($skip.Count) NOT RUN"
+            $fail | Select-Object -First 4
+            $lines -match 'agile=|QT_SCALE_FACTOR|synchronous reentry'
+          }

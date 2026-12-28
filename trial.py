@@ -6,7 +6,6 @@ import http.server
 import json
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -23,82 +22,16 @@ KEYS = {
 }
 EXTENDED = {"insert", "home", "end", "left", "up", "right", "down"}
 
-# What to press, and why. The page is the same in every browser, and so is this list.
 STEPS = [
-    ("page loads again", "f5", 8),
-    ("start of the page", "ctrl+home", 2),
-    *[("next line", "down", 1)] * 6,
-    ("next character", "right", 1),
-    ("next word", "ctrl+right", 1),
-    ("start of the page", "ctrl+home", 1),
-    *[("next heading", "h", 1)] * 6,
-    ("previous heading", "shift+h", 1),
-    ("start of the page", "ctrl+home", 1),
-    *[("next level 2 heading", "2", 1)] * 2,
-    *[("next link", "k", 1)] * 3,
-    ("next list", "l", 1),
-    ("next landmark", "d", 1),
-    ("next table", "t", 1),
-    ("next row", "ctrl+alt+down", 1),
-    ("next column", "ctrl+alt+right", 1),
-    ("start of the page", "ctrl+home", 1),
-    *[("next form field", "f", 1)] * 4,
-    ("start of the page", "ctrl+home", 1),
-    ("next text field", "e", 1),
-    ("into the field", "enter", 1),
-    ("type a letter", "a", 1),
-    ("type a letter", "b", 1),
-    ("back to browse mode", "escape", 1),
-    ("next check box", "x", 1),
-    ("check it", "space", 1),
-    ("next button", "b", 1),
-    ("press it: a live region changes", "enter", 3),
-    ("start of the page", "ctrl+home", 1),
-    *[("Tab", "tab", 1)] * 8,
-    ("Say All", "ctrl+home", 1),
+    ("reload", "f5", 6),
+    ("start", "ctrl+home", 1),
     ("Say All", "insert+down", 10),
-    ("window title", "insert+t", 1),
-    ("switch modes by hand", "insert+space", 1),
-    ("switch modes by hand", "insert+space", 1),
-    ("elements list", "insert+f7", 4),
-    ("close it", "escape", 1),
-    ("start of the page", "ctrl+home", 1),
-    ("next link", "k", 1),
-    ("follow it", "enter", 6),
-]
-
-
-# What works without browse mode: the keyboard focus, editing, the controls themselves, and moving between objects.
-FOCUS_STEPS = [
-    ("page loads again", "f5", 6),
-    *[("Tab to the name field", "tab", 1)] * 4,
-    *[("type", letter, 1) for letter in "one"],
-    ("type a space", "space", 1),
-    *[("type", letter, 1) for letter in "two"],
-    ("caret left", "left", 1),
-    ("caret left", "left", 1),
-    ("caret by word", "ctrl+left", 1),
-    ("start of the text", "home", 1),
-    ("select a character", "shift+right", 1),
-    ("read the line", "insert+up", 1),
-    ("Tab to the check box", "tab", 1),
-    ("check it", "space", 1),
-    ("uncheck it", "space", 1),
-    ("Tab to the combo box", "tab", 1),
-    ("choose the next option", "down", 1),
-    ("choose the previous option", "up", 1),
-    ("Tab to the button", "tab", 1),
-    ("press it: a live region changes", "enter", 3),
-    ("press it with the space bar", "space", 3),
-    ("Tab into the frame", "tab", 1),
-    ("Tab in the frame", "tab", 1),
-    ("back", "shift+tab", 1),
-    ("what has the focus", "insert+tab", 1),
-    ("page loads again", "f5", 6),
-    ("Tab to the first link", "tab", 1),
-    ("follow it", "enter", 6),
-    ("what has the focus", "insert+tab", 1),
-    ("window title", "insert+t", 1),
+    ("start", "ctrl+home", 1),
+    *[("next heading", "h", 1)] * 4,
+    ("start", "ctrl+home", 1),
+    *[("next link", "k", 1)] * 4,
+    ("start", "ctrl+home", 1),
+    *[("next line", "down", 1)] * 24,
 ]
 
 
@@ -199,13 +132,11 @@ def report(label, combination, text):
 
 
 def screenshot(name):
-    subprocess.run(["powershell", "-NoProfile", "-File", ROOT / "screenshot.ps1", RESULTS / f"{name}.png"], check=False)
+    subprocess.run(["powershell", "-NoProfile", "-File", ROOT / "screenshot.ps1", RESULTS / f"{name}.png"], timeout=20, check=False)
 
 
 def main():
-    browser = sys.argv[1]
-    steps = FOCUS_STEPS if "focus" in sys.argv[2:] else STEPS
-    results_name = "-".join(sys.argv[1:])
+    results_name = "chrome-uia"
     RESULTS.mkdir(exist_ok=True)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT / "pages")
     handler.func.log_message = lambda *_: None
@@ -217,11 +148,7 @@ def main():
     user32.SystemParametersInfoW(0x2001, 0, None, 0)
 
     settings = ROOT / "nvda" / "userConfig"
-    if "webpage" in sys.argv[2:]:
-        shutil.copytree(ROOT / "webpage", settings / "addons" / "trialWebPage", dirs_exist_ok=True)
-    if "uia" in sys.argv[2:]:
-        # NVDA reads Chrome through IAccessible2 otherwise.
-        (settings / "nvda.ini").write_text((ROOT / "nvda.ini").read_text() + "[UIA]\n\tallowInChromium = 2\n")
+    (settings / "nvda.ini").write_text((ROOT / "nvda.ini").read_text() + "[UIA]\n\tallowInChromium = 2\n")
 
     log_path = RESULTS / f"{results_name}-nvda.log"
     nvda = subprocess.Popen([ROOT / "nvda" / "nvda.exe", "--minimal", f"--log-file={log_path}", "--log-level=12"])
@@ -230,13 +157,8 @@ def main():
     print("NVDA runs:", nvda.poll() is None, "| voice loaded:", "trialVoice" in started)
 
     profile = ROOT / f"profile-{results_name}"
-    if browser == "chrome":
-        command = [r"C:\Program Files\Google\Chrome\Application\chrome.exe", f"--user-data-dir={profile}", "--no-first-run",
-                   "--no-default-browser-check", url]
-    else:
-        (profile / "config").mkdir(parents=True)
-        (profile / "config" / "Settings.json").write_text('{"firstRunComplete": true}\n')
-        command = [next((ROOT / "browser").rglob("ladybird.exe")), "--profile-path", profile, url]
+    command = [r"C:\Program Files\Google\Chrome\Application\chrome.exe", f"--user-data-dir={profile}",
+               "--no-first-run", "--no-default-browser-check", "--site-per-process", url]
     output = (RESULTS / f"{results_name}-output.txt").open("wb")
     process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
 
@@ -252,15 +174,17 @@ def main():
         results.append(report("page opens", "", log.collect(6)))
         print("In front:", window_text(user32.GetForegroundWindow()))
         screenshot(f"{results_name}-start")
-        for label, combination, wait in steps:
+        for label, combination, wait in STEPS:
             press(combination)
             results.append(report(label, combination, log.collect(wait)))
         print("In front at the end:", window_text(user32.GetForegroundWindow()))
         screenshot(f"{results_name}-end")
-        tree = subprocess.run(["powershell", "-NoProfile", "-File", ROOT / "tree.ps1", str(window)], capture_output=True, text=True,
-                              timeout=180, check=False)
-        (RESULTS / f"{results_name}-tree.txt").write_text(tree.stdout + tree.stderr, encoding="utf-8")
-        print(tree.stdout[:12000], tree.stderr[:2000])
+        with (RESULTS / "chrome-tree.txt").open("wb") as out:
+            tree = subprocess.run([ROOT / "target/debug/check.exe", "chrome", str(window)], stdout=out,
+                                  stderr=subprocess.STDOUT, timeout=150, check=False)
+        print((RESULTS / "chrome-tree.txt").read_text(encoding="utf-8", errors="replace"))
+        if tree.returncode:
+            print("FAIL Chrome tree | checker exit", tree.returncode)
         # Last, since it opens NVDA's log viewer in front of the page.
         press("insert+f1")
         details = log.collect(3)
@@ -269,8 +193,21 @@ def main():
     finally:
         (RESULTS / f"{results_name}.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
         subprocess.run([ROOT / "nvda" / "nvda.exe", "--quit"], timeout=30, check=False)
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
-    return 0
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, timeout=15, check=False)
+    with (RESULTS / "speech-summary.txt").open("w", encoding="utf-8") as summary:
+        for key, markers in [
+            ("insert+down", ["Pear trees", "Apple trees", "Last line"]),
+            ("h", ["Pear trees", "Apple trees"]),
+            ("k", ["Pear varieties", "Apple varieties"]),
+            ("down", ["Pear trees", "Apple trees", "Last line"]),
+        ]:
+            spoken = " ".join(line for r in results if r["key"] == key for line in r["spoken"])
+            found = [marker for marker in markers if marker.lower() in spoken.lower()]
+            status = "PASS" if found == markers else "FAIL"
+            line = f"{status} NVDA {key} | heard {found} of {markers}"
+            print(line)
+            print(line, file=summary)
+    return tree.returncode
 
 
 sys.stdout.reconfigure(encoding="utf-8")
