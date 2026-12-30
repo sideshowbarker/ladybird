@@ -89,7 +89,7 @@ if (!($warning | Where-Object Line -match 'ROOT of Windows: error 0x5')) { $scri
 Set-Acl $key $original
 
 # Windows takes longer to open the stores than the time limit.
-python slow.py after\bin\WebDriver.exe
+python slow.py after\bin\ladybird-driver.exe
 if ($LASTEXITCODE) { $script:wrong++ }
 Write-Host "$script:wrong wrong"
 exit [int]($script:wrong -gt 0)

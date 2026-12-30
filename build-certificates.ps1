@@ -39,7 +39,7 @@ cmake --preset Release -B Build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTI
 cmake --build Build/release --target ladybird WebDriver --parallel 4
 sccache --show-stats
 Set-Location Build/release
-foreach ($file in 'bin/ladybird.exe','bin/WebDriver.exe','bin/page_provider.dll','bin/platforms/qwindows.dll','share/Lagom') {
+foreach ($file in 'bin/ladybird.exe','bin/ladybird-driver.exe','bin/page_provider.dll','bin/platforms/qwindows.dll','share/Lagom') {
     if (!(Test-Path $file)) { throw "Missing $file" }
 }
 7z a -tzip -mx=1 "$env:GITHUB_WORKSPACE\runtime.zip" bin share/Lagom '-xr!*.pdb' '-xr!*.lib' '-xr!*.exp'
