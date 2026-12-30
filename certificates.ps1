@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force results | Out-Null
 $key = 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates'
-$sites = [ordered]@{ 'example.com' = 'Example Domain'; 'ladybird.org' = 'Ladybird'; 'www.google.com' = 'Google' }
+$sites = [ordered]@{ 'example.com' = 'documentation examples'; 'ladybird.org' = 'Ladybird'; 'www.google.com' = 'Google' }
 $script:wrong = 0
 
 function Open-Site($build, $site, $case) {
@@ -60,23 +60,24 @@ Set-Acl $key $acl
 Test-Case 'authenticated-users-only' 'before' 'refused'
 Test-Case 'authenticated-users-only' 'after' 'loaded'
 
-# A policy distrusts the root of one site.
-$tcp = New-Object Net.Sockets.TcpClient 'ladybird.org', 443
-$tls = New-Object Net.Security.SslStream $tcp.GetStream()
-$tls.AuthenticateAsClient('ladybird.org')
-$chain = New-Object Security.Cryptography.X509Certificates.X509Chain
-$chain.ChainPolicy.RevocationMode = 'NoCheck'
-[void]$chain.Build((New-Object Security.Cryptography.X509Certificates.X509Certificate2 $tls.RemoteCertificate))
-$root = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
-$tcp.Close()
-Write-Host "Distrusting $($root.Subject)"
-[IO.File]::WriteAllBytes("$PWD\root.cer", $root.RawData)
-certutil -f -grouppolicy -addstore Disallowed root.cer
-if ($LASTEXITCODE) { throw 'The policy was not written' }
+# A policy distrusts the roots of one site. Its certificates lead to one root, and through that to another.
+$roots = @(Get-ChildItem roots\*.cer | ForEach-Object { New-Object Security.Cryptography.X509Certificates.X509Certificate2 $_.FullName })
+$roots += @(Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\AuthRoot | Where-Object Subject -match 'O=(ISRG|Internet Security Research Group)')
+$roots = @($roots | Sort-Object Thumbprint -Unique)
+foreach ($root in $roots) {
+    Write-Host "Distrusting $($root.Subject)"
+    [IO.File]::WriteAllBytes("$PWD\root.cer", $root.RawData)
+    certutil -f -grouppolicy -addstore Disallowed root.cer
+    if ($LASTEXITCODE) { throw 'The policy was not written' }
+}
 Test-Case 'root-distrusted-by-policy' 'after' @{ 'example.com' = 'loaded'; 'ladybird.org' = 'refused'; 'www.google.com' = 'loaded' }
-certutil -f -grouppolicy -delstore Disallowed $root.Thumbprint | Out-Null
+foreach ($root in $roots) { certutil -f -grouppolicy -delstore Disallowed $root.Thumbprint | Out-Null }
 
-# Nobody may read.
+# Windows takes longer to open the stores than the time limit.
+python slow.py after\bin\ladybird-driver.exe
+if ($LASTEXITCODE) { $script:wrong++ }
+
+# Nobody may read. This comes last, since nobody can then change it back with Set-Acl.
 $acl = Get-Acl $key
 $acl.AddAccessRule((New-Rule 'S-1-1-0' 'QueryValues, EnumerateSubKeys' 'Deny'))
 Set-Acl $key $acl
@@ -84,12 +85,7 @@ Test-Case 'nobody' 'after' 'no-roots'
 Select-String -Path 'results\*.log' -Pattern 'TRIAL: .*' | ForEach-Object { Write-Host "$($_.Filename): $($_.Matches[0].Value)" }
 $warning = Select-String -Path 'results\nobody-after-*.log' -Pattern "certificate store"
 $warning | ForEach-Object { Write-Host $_.Line }
-if (!($warning | Where-Object Line -match 'ROOT of Windows: error 0x5')) { $script:wrong++; Write-Host 'WRONG no warning with the error code' }
+if (!($warning | Where-Object Line -match 'ROOT of Windows: error 0x80070005')) { $script:wrong++; Write-Host 'WRONG no warning with the error code' }
 
-Set-Acl $key $original
-
-# Windows takes longer to open the stores than the time limit.
-python slow.py after\bin\ladybird-driver.exe
-if ($LASTEXITCODE) { $script:wrong++ }
 Write-Host "$script:wrong wrong"
 exit [int]($script:wrong -gt 0)
