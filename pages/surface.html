@@ -4,7 +4,7 @@
 <style>
   body { margin: 0; min-height: calc(100vh + 52px); font: 16px/24px Arial; background: white; color: black }
   #origin { position: fixed; top: 0; left: 0; width: 10px; height: 10px; background: #12ca8e }
-  main { margin: 0 24px; padding-top: 88px; width: 340px }
+  main { margin: 0 10vw; padding-top: 88px; width: 340px }
   h1, p, a, input { display: block; margin: 0 0 8px; height: 28px; font-size: 18px; width: 320px }
   input { box-sizing: border-box; caret-color: transparent }
   #tile { position: fixed; top: 24px; left: 28px; width: 50px; height: 36px; background: #2355db }
@@ -27,6 +27,16 @@ const page = location.search === "?two" ? "two" : "one";
 if (page === "two") {
     document.title = "Surface two";
     heading.textContent = "Orchard";
+}
+if (location.search === "?speech") {
+    const intro = document.createElement("p");
+    intro.textContent = "Growing tips";
+    heading.before(intro);
+    const end = document.createElement("p");
+    end.textContent = "Water daily";
+    link.after(end);
+    for (const control of document.querySelectorAll("button, select"))
+        control.hidden = true;
 }
 let clicks = 0, alerts = 0, compositions = 0, menus = 0;
 link.onclick = e => { e.preventDefault(); ++clicks; };

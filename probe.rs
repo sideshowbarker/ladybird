@@ -3,9 +3,94 @@ use std::io::{BufRead, Write};
 
 static HISTORY: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
+unsafe fn runtime_id(e: &Element) -> Result<Vec<i32>> {
+    use windows::Win32::System::Ole::*;
+    let array = e.GetRuntimeId()?;
+    if array.is_null() {
+        return Err(E_FAIL.into());
+    }
+    let read = || -> Result<Vec<i32>> {
+        let bounds = SafeArrayGetLBound(array, 1)?..=SafeArrayGetUBound(array, 1)?;
+        bounds
+            .map(|i| {
+                let mut value = 0i32;
+                SafeArrayGetElement(array, &i, std::ptr::from_mut(&mut value).cast())?;
+                Ok(value)
+            })
+            .collect()
+    };
+    let values = read();
+    SafeArrayDestroy(array)?;
+    values
+}
+
+unsafe fn text_probe(doc: &Element) -> Result<Value> {
+    let pattern = text_pattern(doc)?;
+    let pattern2: IUIAutomationTextPattern2 = doc.GetCurrentPatternAs(UIA_TextPattern2Id)?;
+    let mut active = BOOL::default();
+    let caret = pattern2.GetCaretRange(&mut active)?;
+    let selection = pattern.GetSelection()?.GetElement(0)?;
+    let visible = pattern.GetVisibleRanges()?.GetElement(0)?;
+    let range = pattern.DocumentRange()?;
+    let first = range.Clone()?;
+    let start = TextPatternRangeEndpoint_Start;
+    let end = TextPatternRangeEndpoint_End;
+    first.MoveEndpointByRange(end, &first, start)?;
+    let word = first.Clone()?;
+    word.ExpandToEnclosingUnit(TextUnit_Word)?;
+    word.Select()?;
+    let selected = pattern
+        .GetSelection()?
+        .GetElement(0)?
+        .Compare(&word)?
+        .as_bool();
+    selection.Select()?;
+    let mut units = Vec::new();
+    for unit in [
+        TextUnit_Character,
+        TextUnit_Word,
+        TextUnit_Line,
+        TextUnit_Paragraph,
+        TextUnit_Document,
+    ] {
+        let r = first.Clone()?;
+        let forward = r.MoveEndpointByUnit(end, unit, 1)?;
+        let first_text = r.GetText(-1)?.to_string();
+        let back = r.MoveEndpointByUnit(end, unit, -1)?;
+        let equal = r.Compare(&first)?.as_bool();
+        r.ExpandToEnclosingUnit(unit)?;
+        let expanded = r.GetText(-1)?.to_string();
+        let next = r.Move(unit, 1)?;
+        let next_text = r.GetText(-1)?.to_string();
+        units.push(json!([
+            unit.0, forward, first_text, back, equal, expanded, next, next_text
+        ]));
+    }
+    let mut blocks = Vec::new();
+    for child in children(&range)? {
+        let r = pattern.RangeFromChild(&child)?;
+        let style = i32::try_from(&r.GetAttributeValue(UIA_StyleIdAttributeId)?)?;
+        blocks.push(json!([
+            name(&child),
+            r.GetText(-1)?.to_string(),
+            name(&r.GetEnclosingElement()?),
+            style
+        ]));
+    }
+    Ok(json!({
+        "selected":selected,
+        "selection":selection.GetText(-1)?.to_string(),
+        "caret":caret.CompareEndpoints(start, &caret, end)?,
+        "active":active.as_bool(),
+        "visible":visible.GetText(-1)?.to_string(),
+        "units":units, "blocks":blocks,
+    }))
+}
+
 unsafe fn properties(e: &Element) -> Value {
     json!({
         "name": name(e),
+        "runtime":runtime_id(e).ok(),
         "type": e.CurrentControlType().unwrap_or_default().0,
         "id": e.CurrentAutomationId().unwrap_or_default().to_string(),
         "framework": e.CurrentFrameworkId().unwrap_or_default().to_string(),
@@ -20,7 +105,11 @@ struct Recorder;
 
 impl IUIAutomationFocusChangedEventHandler_Impl for Recorder_Impl {
     fn HandleFocusChangedEvent(&self, sender: Ref<Element>) -> Result<()> {
-        let event = unsafe { properties(sender.ok()?) };
+        let mut event = unsafe { properties(sender.ok()?) };
+        event["time"] = json!(std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64);
         println!("focus {event}");
         HISTORY.lock().unwrap().push(event);
         Ok(())
@@ -76,6 +165,10 @@ unsafe fn query(uia: &IUIAutomation, request: &Value, held: &mut Option<Held>) -
                         .as_ref()
                         .and_then(|r| r.GetText(-1).ok())
                         .map(|v| v.to_string()));
+                    if request["textProbe"] == true {
+                        row["probe"] =
+                            text_probe(e).unwrap_or_else(|err| json!({"error":format!("{err:?}")}));
+                    }
                     if request["hold"] == true {
                         *held = Some(Held {
                             doc: e.clone(),

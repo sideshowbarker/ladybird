@@ -18,7 +18,7 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageChops, ImageGrab
 
-from trial import RESULTS, ROOT, find_window, launch, press, window_text
+from trial import RESULTS, ROOT, find_window, launch, press, window_class, window_text
 from trial import user32 as win
 
 SCALE = float(os.environ["QT_SCALE_FACTOR"])
@@ -38,10 +38,15 @@ win.SystemParametersInfoW(0x2001, 0, None, 0)
 win.SetWinEventHook.restype = w.HANDLE
 tick = c.WinDLL("kernel32").GetTickCount
 tick.restype = w.DWORD
+win.GetParent.argtypes = [w.HWND]
+win.GetParent.restype = w.HWND
+win.WindowFromPoint.argtypes = [w.POINT]
+win.WindowFromPoint.restype = w.HWND
 win.GetKeyboardLayout.restype = w.HANDLE
 win.GetKeyboardLayoutList.argtypes = [c.c_int, c.POINTER(w.HANDLE)]
 imm = c.WinDLL("imm32")
 imm.ImmIsIME.argtypes = [w.HANDLE]
+imm.ImmGetDescriptionW.argtypes = [w.HANDLE, w.LPWSTR, w.UINT]
 
 
 class Fixture(http.server.SimpleHTTPRequestHandler):
@@ -87,6 +92,32 @@ def check(ok, label, evidence=""):
     return bool(ok)
 
 
+class MissingPrerequisite(Exception):
+    pass
+
+
+def require(ok, label, dependent, evidence=""):
+    if not check(ok, label, evidence):
+        raise MissingPrerequisite(dependent, label)
+
+
+def popups():
+    visible = []
+
+    @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def visit(hwnd, _):
+        if (
+            hwnd != window
+            and win.IsWindowVisible(hwnd)
+            and process_id(hwnd) == process.pid
+        ):
+            visible.append(hwnd)
+        return True
+
+    win.EnumWindows(visit, 0)
+    return visible
+
+
 def client(window):
     rect, point = w.RECT(), w.POINT()
     if not win.GetClientRect(window, c.byref(rect)) or not win.ClientToScreen(
@@ -104,6 +135,12 @@ def center(rect):
 def click(point, right=False):
     win.SetCursorPos(*point)
     time.sleep(0.12)
+    hwnd = win.WindowFromPoint(w.POINT(*point))
+    chain = []
+    while hwnd and hwnd not in [row[0] for row in chain]:
+        chain.append((hwnd, window_class(hwnd), process_id(hwnd)))
+        hwnd = win.GetParent(hwnd)
+    print(tick(), "WindowFromPoint", point, "right" if right else "left", chain)
     win.mouse_event(8 if right else 2, 0, 0, 0, 0)
     win.mouse_event(16 if right else 4, 0, 0, 0, 0)
     time.sleep(0.5)
@@ -120,34 +157,31 @@ def process_id(window):
     return pid.value
 
 
-def drawing(window):
+def windows(hwnd):
     children = []
 
     @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     def visit(child, _):
         if win.IsWindowVisible(child):
             children.append(
-                (child, win.GetParent(child), process_id(child), client(child))
+                (
+                    child,
+                    win.GetParent(child),
+                    process_id(child),
+                    client(child),
+                    window_class(child),
+                )
             )
         return True
 
-    win.EnumChildWindows(window, visit, 0)
-    remote = [child for child in children if child[2] != process_id(window)]
+    win.EnumChildWindows(hwnd, visit, 0)
+    return children
+
+
+def drawing(window):
+    children = windows(window)
     print("visible child windows", children)
-    if enabled:
-        for child, parent, pid, rect in children:
-            if (
-                pid == process.pid
-                and rect[2] - rect[0] > 350
-                and rect[3] - rect[1] > 200
-            ):
-                direct = tree(child)
-                print(
-                    "direct HWND",
-                    child,
-                    [(n["id"], n["type"], n["name"]) for n in direct[:10]],
-                )
-    return "layers" if remote else "Qt"
+    return "layers" if any(row[2] != process.pid for row in children) else "Qt"
 
 
 class Probe:
@@ -175,13 +209,20 @@ class Probe:
 
     def ask(self, op, **args):
         print(json.dumps(dict(op=op, **args)), file=self.process.stdin, flush=True)
-        result = self.answers.get(timeout=40)
+        try:
+            result = self.answers.get(timeout=15)
+        except queue.Empty:
+            self.process.kill()
+            self.process.wait(timeout=3)
+            raise
         if result and "error" in result:
             check(False, op, result)
             return {}
         return result
 
     def close(self):
+        if self.process.poll() is not None:
+            return
         self.process.stdin.close()
         try:
             check(
@@ -222,7 +263,8 @@ def shot(label, image=None):
     image.save(RESULTS / f"{prefix}-{label}.png")
     if enabled:
         baseline = RESULTS / f"{prefix.replace('on', 'off', 1)}-{label}.png"
-        if not check(baseline.exists(), label + " control image"):
+        if not baseline.exists():
+            record("NOT RUN", label + " pixels", "no matching control image")
             return image
         with Image.open(baseline) as ref:
             if check(
@@ -268,92 +310,245 @@ def tree(hwnd=None, **args):
     return probe.ask("tree", window=hwnd or window, **args).get("nodes", [])
 
 
-def document(label, heading="Garden", hwnd=None, hold=False, verify=True):
+def dump(label, nodes):
+    print("TREE", prefix, label, len(nodes))
+    for n in nodes:
+        print(
+            n["depth"],
+            n["runtime"],
+            hex(n["hwnd"]),
+            n["type"],
+            repr(n["name"]),
+            n["id"],
+            n["rect"],
+        )
+
+
+def direct(label, hwnd, heading, hold):
+    if not enabled:
+        return []
+    children = windows(hwnd)
+    print(label, "HWND, parent, PID, bounds, class", children)
+    surfaces = []
+    remote = [row for row in children if row[2] != process.pid]
+    if heading:
+        check(
+            bool(remote) == (not CPU) and all(row[1] == hwnd for row in remote),
+            label + " drawing path and parent",
+            remote,
+        )
+    for child, parent, pid, area, _ in children:
+        if pid != process.pid or area[2] - area[0] < 350 or area[3] - area[1] < 200:
+            continue
+        nodes = tree(child, textProbe=label == "position initial")
+        if nodes and nodes[0]["id"].startswith("page-"):
+            dump(f"{label} direct {child}", nodes)
+            surfaces.append((child, nodes))
+            check(
+                parent == hwnd
+                and not any(row[1] == child and row[2] != pid for row in children),
+                label + " separate page and Compositor windows",
+                (child, parent),
+            )
+        else:
+            dump(f"{label} unrecognized direct {child}", nodes)
+    if not check(len(surfaces) == 1, label + " direct page window", len(surfaces)):
+        return []
+    child, nodes = surfaces[0]
+    return tree(child, hold=True) if hold else nodes
+
+
+def positions(view, doc, descendants):
+    state = STATES["one"]
+    viewport = [
+        *origin,
+        origin[0] + round(state["width"] * SCALE),
+        origin[1] + round(state["height"] * SCALE),
+    ]
+
+    def close(a, b):
+        return a and max(abs(x - y) for x, y in zip(a, b)) <= 2
+
+    if not doc:
+        record("NOT RUN", view + " viewport bounds", "no document")
+    elif not enabled and doc["rect"] and not close(doc["rect"], viewport):
+        record("KNOWN", view + " Qt document size", (doc["rect"], viewport))
+    else:
+        check(close(doc["rect"], viewport), view + " viewport", (doc["rect"], viewport))
+
+    x, y = center(viewport)
+    under = next(
+        (
+            key
+            for key in NAMES
+            if rect(key)[0] <= x < rect(key)[2] and rect(key)[1] <= y < rect(key)[3]
+        ),
+        None,
+    )
+    hit = probe.ask("hit", x=x, y=y)
+    check(
+        hit.get("name") == NAMES[under] if under else hit.get("type") == 50030,
+        view + " viewport center",
+        hit,
+    )
+    for key, name in NAMES.items():
+        expected = rect(key)
+        x, y = center(expected)
+        hit = probe.ask("hit", x=x, y=y)
+        if not descendants:
+            record("NOT RUN", view + " bounds " + key, "no document subtree")
+            check(hit.get("name") == name, view + " hit " + key, hit)
+            continue
+        found = [n for n in descendants if n["name"] == name]
+        candidates = found
+        if not enabled and key == "paragraph" and len(found) == 2:
+            i = descendants.index(found[0])
+            if (
+                descendants[i + 1] == found[1]
+                and found[1]["depth"] == found[0]["depth"] + 1
+            ):
+                record(
+                    "KNOWN",
+                    view + " Qt paragraph and text share a name",
+                    [n["rect"] for n in found],
+                )
+                found = found[:1]
+        if check(len(found) == 1, view + " " + key, len(found)):
+            actual = found[0]["rect"]
+            check(close(actual, expected), view + " bounds " + key, (actual, expected))
+        else:
+            record("NOT RUN", view + " bounds " + key, "ambiguous or missing element")
+        check(
+            hit.get("name") == name
+            and any(
+                n["runtime"]
+                and n["runtime"] == hit.get("runtime")
+                and n["rect"] == hit.get("rect")
+                for n in candidates
+            ),
+            view + " hit " + key,
+            hit,
+        )
+
+
+def ranges(doc):
+    data = doc.get("probe", {})
+    if not check(
+        data and "error" not in data, "direct text probe", data.get("error", "")
+    ):
+        record("NOT RUN", "text range checks", "probe failed")
+        return
+    check(
+        data.get("selected")
+        and data.get("caret") == 0
+        and data.get("selection") == ""
+        and "Garden" in data.get("visible", ""),
+        "selection, caret and visible range",
+        data,
+    )
+    units = data.get("units", [])
+    check(
+        len(units) == 5
+        and all(
+            fwd == 1
+            and back == -1
+            and equal
+            and text
+            and expanded == text
+            and (unit == 6 or (moved == 1 and second != text))
+            for unit, fwd, text, back, equal, expanded, moved, second in units
+        ),
+        "move, expand and compare text ranges",
+        units,
+    )
+    blocks = data.get("blocks", [])
+    check(
+        len(blocks) >= 4
+        and blocks[0] == ["Garden", "Garden", "Garden", 70001]
+        and all(name == enclosing for name, _, enclosing, _ in blocks),
+        "heading style and child ranges",
+        blocks,
+    )
+
+
+def document(label, heading="Garden", hwnd=None, hold=False, initial=False):
+    hwnd = hwnd or window
+    before = len(FAILURES)
+    trees = {}
+    held = False
+    surface = direct(label, hwnd, heading, hold)
+    direct_docs = [n for n in surface if n["type"] == 50030]
+    if enabled and label == "position initial":
+        if len(direct_docs) == 1:
+            ranges(direct_docs[0])
+        else:
+            record("NOT RUN", "direct text probe", "ambiguous or missing document")
+    if surface:
+        check(
+            len(direct_docs) == int(bool(heading)),
+            label + " direct document count",
+            len(direct_docs),
+        )
     for control in (False, True):
         view = label + (" control" if control else " raw")
         result = probe.ask(
             "tree",
-            window=hwnd or window,
+            window=hwnd,
             control=control,
-            verify=verify,
-            hold=hold and not control,
+            verify=True,
+            hold=hold and not control and not surface,
         )
         nodes = result.get("nodes", [])
+        trees[view] = nodes
         docs = [n for n in nodes if n["type"] == 50030]
-        if verify:
-            check(
-                result.get("errors") == [],
-                view + " reverse edges",
-                result.get("errors", [])[:5],
-            )
-        if not check(len(docs) == 1, view + " document count", len(docs)):
-            continue
-        doc = docs[0]
-        descendants = []
-        for n in nodes[nodes.index(doc) + 1 :]:
-            if n["depth"] <= doc["depth"]:
-                break
-            descendants.append(n)
         check(
-            any(n["name"] == heading for n in descendants),
-            view + " active heading",
-            heading,
+            result.get("errors") == [],
+            view + " reverse edges",
+            result.get("errors", [])[:5],
         )
-        if enabled:
-            check(
-                doc["id"].startswith("page-") and heading in (doc["text"] or ""),
-                view + " range",
-                doc,
+        check(len(docs) == int(bool(heading)), view + " document count", len(docs))
+        if not heading:
+            continue
+        if not control:
+            held_docs = direct_docs if surface else docs
+            held = (
+                hold
+                and len(held_docs) == 1
+                and (not enabled or held_docs[0].get("text") is not None)
             )
+        if enabled and len(docs) == 1 and len(direct_docs) == 1:
+            check(
+                docs[0]["runtime"] and docs[0]["runtime"] == direct_docs[0]["runtime"],
+                view + " same direct document",
+                docs[0]["runtime"],
+            )
+        source = nodes if docs else surface
+        doc = next(iter(docs or direct_docs), None)
+        descendants = []
+        if doc:
+            for n in source[source.index(doc) + 1 :]:
+                if n["depth"] <= doc["depth"]:
+                    break
+                descendants.append(n)
+            check(
+                any(n["name"] == heading for n in descendants),
+                view + " active heading",
+                heading,
+            )
+            if enabled:
+                check(
+                    doc["id"].startswith("page-") and heading in (doc["text"] or ""),
+                    view + " range",
+                    doc["text"],
+                )
+        else:
+            record("NOT RUN", view + " contents", "document missing")
         if label.startswith("position"):
-            state = STATES["one"]
-            viewport = [
-                *origin,
-                origin[0] + round(state["width"] * SCALE),
-                origin[1] + round(state["height"] * SCALE),
-            ]
-            check(
-                doc["rect"]
-                and max(abs(a - b) for a, b in zip(doc["rect"], viewport)) <= 2,
-                view + " viewport",
-                (doc["rect"], viewport),
-            )
-            x, y = center(viewport)
-            under = next(
-                (
-                    key
-                    for key in NAMES
-                    if rect(key)[0] <= x < rect(key)[2]
-                    and rect(key)[1] <= y < rect(key)[3]
-                ),
-                None,
-            )
-            hit = probe.ask("hit", x=x, y=y)
-            check(
-                hit.get("name") == NAMES[under] if under else hit.get("type") == 50030,
-                view + " viewport center",
-                hit,
-            )
-            for key, name in NAMES.items():
-                found = [n for n in descendants if n["name"] == name]
-                if not check(len(found) == 1, view + " " + key, found):
-                    continue
-                actual = found[0]["rect"]
-                expected = rect(key)
-                check(
-                    actual and max(abs(a - b) for a, b in zip(actual, expected)) <= 2,
-                    view + " bounds " + key,
-                    (actual, expected),
-                )
-                x, y = center(expected)
-                hit = probe.ask("hit", x=x, y=y)
-                check(
-                    hit.get("name") == name
-                    and hit.get("id") == found[0]["id"]
-                    and hit.get("rect") == actual,
-                    view + " hit " + key,
-                    hit,
-                )
+            positions(view, doc, descendants)
+    if initial or len(FAILURES) > before:
+        for name, nodes in trees.items():
+            dump(name, nodes)
+    return held
 
 
 def focus(label, action, key):
@@ -378,13 +573,16 @@ def focus(label, action, key):
             not enabled or node["id"].startswith("page-")
         )
 
-    check(
+    ready = check(
         not state["active"]
         if key == "toolbar"
         else state["active"] and state["focus"] == key,
         label + " DOM",
         (state["active"], state["focus"]),
     )
+    if not ready:
+        record("NOT RUN", label + " focus checks", "DOM focus did not move")
+        return False
     check(matches(current), label + " GetFocusedElement", current)
     check(events and matches(events[-1]), label + " final event", events)
     check(
@@ -395,11 +593,17 @@ def focus(label, action, key):
             for e in events
         ),
         label + " no extra Qt pane",
-        len(events),
+        events,
     )
+    return True
 
 
-def stale(label):
+def stale(label, held):
+    if not held:
+        record(
+            "NOT RUN", label + " held element and range", "could not hold one document"
+        )
+        return
     result = probe.ask("stale")
     for kind in ["element", "range"]:
         if kind == "range" and not enabled and not result.get("hasRange"):
@@ -407,7 +611,7 @@ def stale(label):
             continue
         status = result.get(kind)
         ok = status and status not in {"80131505", "800705b4", "8001011f"}
-        if enabled and label == "tab close":
+        if enabled:
             ok = status == "80040201"
         check(ok, label + " held " + kind, status)
 
@@ -416,48 +620,86 @@ def composition():
     count = win.GetKeyboardLayoutList(0, None)
     layouts = (w.HANDLE * count)()
     win.GetKeyboardLayoutList(count, layouts)
-    available = [value for value in layouts if imm.ImmIsIME(value)]
+    available = []
+    for value in layouts:
+        description = c.create_unicode_buffer(256)
+        if (
+            value
+            and value & 0xFFFF == 0x0411
+            and imm.ImmIsIME(value)
+            and imm.ImmGetDescriptionW(value, description, 256)
+        ):
+            available.append((value, description.value))
     if not available:
-        record("NOT RUN", "Windows IME", f"no IME in loaded layouts {list(layouts)}")
+        record(
+            "NOT RUN",
+            "Windows IME",
+            f"no Japanese IME in loaded layouts {list(layouts)}",
+        )
         return
-    original = win.GetKeyboardLayout(win.GetWindowThreadProcessId(window, None))
-    win.PostMessageW(window, 0x50, 0, c.c_void_p(available[0]))
-    time.sleep(0.4)
     thread = win.GetWindowThreadProcessId(window, None)
-    previous = STATES["one"]["value"]
-    check(win.GetKeyboardLayout(thread) == available[0], "IME activated", available)
-    press("ime")
-    press("a")
-    press("space")
-    press("enter")
-    check(
-        wait(
-            lambda: (
-                STATES["one"]["compositions"] > 0 and STATES["one"]["value"] != previous
-            )
-        ),
-        "Windows IME commit",
-        STATES["one"],
-    )
-    win.PostMessageW(window, 0x50, 0, c.c_void_p(original))
+    original = win.GetKeyboardLayout(thread)
+    layout, name = available[0]
+    try:
+        win.PostMessageW(window, 0x50, 0, c.c_void_p(layout))
+        if not wait(lambda: win.GetKeyboardLayout(thread) == layout, 2):
+            record("NOT RUN", "Windows IME", f"could not activate {name}")
+            return
+        previous = STATES["one"]["value"]
+        press("ime")
+        press("a")
+        press("space")
+        press("enter")
+        check(
+            wait(
+                lambda: (
+                    STATES["one"]["compositions"] and STATES["one"]["value"] != previous
+                )
+            ),
+            "Windows IME commit",
+            (name, STATES["one"]),
+        )
+    finally:
+        win.PostMessageW(window, 0x50, 0, c.c_void_p(original))
+        check(
+            wait(lambda: win.GetKeyboardLayout(thread) == original, 2),
+            "restore keyboard layout",
+        )
 
 
 def inputs():
-    focus("click link", lambda: click(center(rect("link"))), "link")
+    link = focus("click link", lambda: click(center(rect("link"))), "link")
     check(STATES["one"]["clicks"] == 1, "link activated")
-    focus("Tab", lambda: press("tab"), "field")
-    focus("Shift+Tab", lambda: press("shift+tab"), "link")
-    focus("Ctrl+L", lambda: press("ctrl+l"), "toolbar")
-    focus("F6 to page", lambda: press("f6"), "link")
-    focus("F6 to toolbar", lambda: press("f6"), "toolbar")
-    focus("click field", lambda: click(center(rect("field"))), "field")
+    field = link and focus("Tab", lambda: press("tab"), "field")
+    if not link:
+        record("NOT RUN", "Tab", "link not focused")
+    if field:
+        link = focus("Shift+Tab", lambda: press("shift+tab"), "link")
+    else:
+        record("NOT RUN", "Shift+Tab", "field not focused")
+        link = False
+    toolbar = focus("Ctrl+L", lambda: press("ctrl+l"), "toolbar")
+    if toolbar and link and focus("F6 to page", lambda: press("f6"), "link"):
+        focus("F6 to toolbar", lambda: press("f6"), "toolbar")
+    else:
+        if not (link and toolbar):
+            record("NOT RUN", "F6 to page", "missing focus prerequisite")
+        record("NOT RUN", "F6 to toolbar", "link not focused")
+    if not focus("click field", lambda: click(center(rect("field"))), "field"):
+        record("NOT RUN", "typing and IME", "field not focused")
+        return
     type_text("garden")
-    check(
+    if check(
         wait(lambda: STATES["one"]["value"] == "garden"),
         "typing",
         STATES["one"]["value"],
-    )
-    composition()
+    ):
+        composition()
+    else:
+        record("NOT RUN", "Windows IME", "typing failed")
+
+
+def drag():
     left, top, right, bottom = rect("paragraph")
     y = (top + bottom) // 2
     win.SetCursorPos(left + 1, y)
@@ -472,24 +714,38 @@ def inputs():
         "drag selection",
         STATES["one"]["selected"],
     )
+
+
+def scroll():
     click(center(rect("heading")))
     win.SetCursorPos(*center(rect("paragraph")))
     win.mouse_event(0x800, 0, 0, -120, 0)
-    check(wait(lambda: STATES["one"]["scroll"] > 0), "wheel", STATES["one"]["scroll"])
+    require(
+        wait(lambda: STATES["one"]["scroll"] > 0),
+        "wheel",
+        "position scrolled",
+        STATES["one"]["scroll"],
+    )
     time.sleep(0.8)
     geometry()
     document("position scrolled")
     press("ctrl+home")
+    require(
+        wait(lambda: STATES["one"]["scroll"] == 0), "scroll back", "position restored"
+    )
     time.sleep(0.8)
+    geometry()
+    document("position restored")
 
 
-def find_control(text, kind=None, hwnd=None):
+def find_control(text, kind=None, hwnd=None, within=""):
     return next(
         (
             n
             for n in tree(hwnd)
             if (not kind or n["type"] == kind)
-            and text.lower() in n["name"].replace("&", "").lower()
+            and text == n["name"].replace("&", "")
+            and within in n["id"]
             and n["rect"]
             and n["rect"][2] > n["rect"][0]
         ),
@@ -497,55 +753,99 @@ def find_control(text, kind=None, hwnd=None):
     )
 
 
-def overlays():
-    win.SetCursorPos(1, 1)
-    time.sleep(0.7)
-    plain = ImageGrab.grab(client(window))
-    click(center(rect("paragraph")), right=True)
-    menu = shot("menu")
-    check(
-        STATES["one"]["menus"] and ImageChops.difference(plain, menu).getbbox(),
-        "context menu over page",
+def no_overlays():
+    nodes = tree()
+    return (
+        nodes
+        and not popups()
+        and not any(
+            "LadybirdFindInPageBar" in n["id"]
+            or "LadybirdJavaScriptDialogOverlay" in n["id"]
+            for n in nodes
+        )
     )
+
+
+def dismiss():
+    win.SetCursorPos(1, 1)
+    for _ in range(3):
+        if no_overlays():
+            return True
+        press("escape")
+        time.sleep(0.4)
+    return no_overlays()
+
+
+def context_menu():
+    old = STATES["one"]["token"]
+    click(center(rect("paragraph")), right=True)
+    require(
+        wait(lambda: STATES["one"]["menus"] and popups(), 3),
+        "context menu over page",
+        "menu Reload",
+    )
+    shot("menu")
     press("down")
-    time.sleep(0.3)
-    focused = probe.ask("focus").get("current") or {}
-    check(focused.get("type") == 50011, "menu takes input", focused)
-    press("escape")
+    press("enter")
+    require(
+        wait(lambda: STATES["one"]["token"] != old, 8),
+        "menu Reload",
+        "after menu reload",
+    )
+    time.sleep(0.8)
+    check(no_overlays(), "menu closed")
+    document("menu reload")
+
+
+def find():
     press("ctrl+f")
     time.sleep(0.6)
-    type_text("spring")
-    time.sleep(0.6)
-    find = shot("find")
     focused = probe.ask("focus").get("current") or {}
-    check(
+    require(
         focused.get("name") == "Find in page"
-        and ImageChops.difference(find, plain).getbbox(),
+        and "LadybirdFindInPageBar" in focused["id"],
         "find bar takes input",
+        "find text and dismiss",
         focused,
     )
-    press("escape")
+    type_text("spring")
     time.sleep(0.6)
+    shot("find")
+    press("escape")
+    check(wait(no_overlays, 3), "find bar closed")
+
+
+def alert():
     click(center(rect("alertButton")))
     win.SetCursorPos(1, 1)
     time.sleep(0.5)
-    dialog = shot("alert")
-    check(
-        not STATES["one"]["alerts"] and ImageChops.difference(dialog, plain).getbbox(),
-        "alert over page",
+    ok = wait(
+        lambda: find_control("OK", 50000, within="LadybirdJavaScriptDialogOverlay"), 3
     )
-    ok = find_control("OK", 50000)
-    if ok:
-        click(center(ok["rect"]))
-    else:
-        press("enter")
-    if not check(wait(lambda: STATES["one"]["alerts"]), "alert dismissed", ok):
-        press("enter")
+    require(ok and not STATES["one"]["alerts"], "alert over page", "dismiss alert", ok)
+    shot("alert")
+    click(center(ok["rect"]))
+    check(
+        wait(lambda: STATES["one"]["alerts"] == 1 and no_overlays()),
+        "alert dismissed",
+        ok,
+    )
+
+
+def select():
     click(center(rect("choice")))
+    require(wait(popups, 3), "select popup opened", "select May")
     shot("select")
-    press("down")
+    press("m")
     press("enter")
-    check(wait(lambda: STATES["one"]["choice"] == "May"), "selection popup")
+    check(
+        wait(lambda: STATES["one"]["choice"] == "May" and not popups()),
+        "selection popup",
+        STATES["one"]["choice"],
+    )
+
+
+def animation():
     click(center(rect("animate")))
     win.SetCursorPos(1, 1)
     time.sleep(0.4)
@@ -560,7 +860,9 @@ def overlays():
         if len(frames) == 2:
             break
         time.sleep(0.11)
-    check(len(frames) == 2, "CSS animation updates", list(frames))
+    if not check(len(frames) == 2, "CSS animation updates", list(frames)):
+        record("NOT RUN", "animation pixels", "incomplete animation")
+        return
     for color, frame in frames.items():
         shot("animation-" + color, frame)
     click(center(rect("animate")))
@@ -586,17 +888,37 @@ def open_second():
         "open second tab",
         window_text(window),
     ):
-        raise RuntimeError("second page not loaded")
+        raise MissingPrerequisite("second tab checks", "second page not loaded")
     time.sleep(1)
 
 
 def bookmarks():
     press("ctrl+d")
     time.sleep(0.7)
+    popup = wait(popups, 3)
+    require(popup, "bookmark popover opened", "popover click and bookmarks bar")
     shot("popover")
     type_text("trial")
-    press("enter")
-    time.sleep(0.7)
+    done = next(
+        (
+            node
+            for hwnd in popup
+            if (
+                node := find_control("Done", 50000, hwnd, "LadybirdBookmarkPopoverDone")
+            )
+        ),
+        None,
+    )
+    if not done:
+        done = find_control("Done", 50000, within="LadybirdBookmarkPopoverDone")
+    if check(done, "bookmark Done button", done):
+        click(center(done["rect"]))
+        check(wait(lambda: not popups(), 2), "popover Done click")
+    else:
+        record("NOT RUN", "popover Done click", "button missing")
+    if popups():
+        press("enter")
+    require(wait(no_overlays, 3), "bookmark popover closed", "bookmarks bar")
     win.SetCursorPos(1, 1)
     open_second()
     time.sleep(0.8)
@@ -606,20 +928,19 @@ def bookmarks():
     with_bar = shot("bookmarks")
     left, top, right, _ = client(window)
     strip = (0, origin[1] - top, right - left, origin[1] - top + round(26 * SCALE))
-    check(
+    require(
         ImageChops.difference(with_bar, without_bar).crop(strip).getbbox(),
         "bookmarks bar over page",
+        "bookmark click",
     )
     item = find_control("trial", 50000)
-    check(
+    require(
         item and center(item["rect"])[1] >= origin[1],
         "bookmark popover accepted name",
+        "bookmark click",
         item,
     )
-    if item:
-        click(center(item["rect"]))
-    else:
-        click((origin[0] + round(45 * SCALE), origin[1] + round(14 * SCALE)))
+    click(center(item["rect"]))
     check(
         wait(lambda: "Surface one" in window_text(window)),
         "bookmarks bar click",
@@ -631,11 +952,15 @@ def bookmarks():
 
 
 def blocked_page():
-    document("before blocking", hold=True)
+    held = document("before blocking", hold=True)
     release.clear()
     try:
         click(center(rect("hold")))
-        if not check(blocked.wait(3), "page blocked in synchronous request"):
+        require(
+            blocked.wait(3), "page blocked in synchronous request", "read while blocked"
+        )
+        if not held:
+            record("NOT RUN", "read while blocked", "could not hold one document")
             return
         status = probe.ask("stale")
         check(
@@ -658,45 +983,55 @@ def tabs(vertical):
         time.sleep(1.2)
         shot("vertical")
         tab = find_control("Surface one", 50019)
-        if tab:
-            check(
-                tab["rect"][0] < origin[0] < tab["rect"][2],
-                "sidebar expanded over page",
-                tab,
-            )
-            click(center(tab["rect"]))
-        else:
-            click((origin[0] // 2, origin[1] + round(20 * SCALE)))
+        require(
+            tab and tab["rect"][0] < origin[0] < center(tab["rect"])[0],
+            "sidebar expanded over page",
+            "sidebar click and tab close",
+            tab,
+        )
+        click(center(tab["rect"]))
     else:
         press("ctrl+shift+tab")
-    if not check(
+    require(
         wait(lambda: "Surface one" in window_text(window)),
         "switch to first",
+        "first again and close second",
         window_text(window),
-    ):
-        press("ctrl+1")
+    )
+    win.SetCursorPos(1, 1)
     time.sleep(0.8)
     document("first again")
     press("ctrl+tab")
-    time.sleep(1)
-    document("before tab close", "Orchard", hold=True)
+    require(
+        wait(lambda: "Surface two" in window_text(window)),
+        "switch back to second",
+        "close second",
+    )
+    time.sleep(0.8)
+    held = document("before tab close", "Orchard", hold=True)
     closing = threading.Thread(target=press, args=("ctrl+w",))
     closing.start()
-    during = [probe.ask("stale") for _ in range(6)]
+    if held:
+        print("Held calls during close", [probe.ask("stale") for _ in range(6)])
+    else:
+        record("NOT RUN", "calls during close", "could not hold one document")
     closing.join()
-    print("Held calls during close", during)
-    check(wait(lambda: "Surface one" in window_text(window)), "close second tab")
+    require(
+        wait(lambda: "Surface one" in window_text(window)),
+        "close second tab",
+        "after tab close",
+    )
     time.sleep(1)
-    stale("tab close")
+    stale("tab close", held)
     document("after tab close")
-    if vertical:
-        return
+
+
+def detach():
     open_second()
     target = find_control("Surface two", 50019)
-    if not check(target, "tab for detach", target):
-        press("ctrl+w")
-        return
+    require(target, "tab for detach", "move and close window", target)
     click(center(target["rect"]), right=True)
+    require(wait(popups, 2), "tab menu opened", "move and close window")
     shot("tab-menu")
     press("w")
     moved = (
@@ -704,26 +1039,28 @@ def tabs(vertical):
         if wait(lambda: "Surface one" in window_text(window))
         else None
     )
-    if not check(
+    require(
         moved and moved != window and process_id(moved) == process.pid,
         "move to new window",
+        "source, destination and window close",
         moved,
-    ):
-        press("escape")
-        press("ctrl+w")
-        return
+    )
     time.sleep(0.8)
     document("source after move")
-    document("destination", "Orchard", moved, hold=True)
+    held = document("destination", "Orchard", moved, hold=True)
     win.PostMessageW(moved, 0x10, 0, 0)
-    check(wait(lambda: not win.IsWindow(moved)), "second window closed")
-    stale("window close")
+    require(
+        wait(lambda: not win.IsWindow(moved)),
+        "second window closed",
+        "after window close",
+    )
+    stale("window close", held)
     win.SetForegroundWindow(window)
     document("after window close")
 
 
 def recovery():
-    document("before process exit", hold=True)
+    held = document("before process exit", hold=True)
     expected = ROOT / "runtime/bin/ladybird-render.exe"
     children = psutil.Process(process.pid).children(recursive=True)
     pages = [p for p in children if p.is_running() and Path(p.exe()) == expected]
@@ -732,7 +1069,7 @@ def recovery():
         "identify sole renderer by process list",
         [(p.pid, p.name()) for p in children],
     ):
-        return
+        raise MissingPrerequisite("renderer exit and replacement", "no sole renderer")
     old = STATES["one"]["token"]
     renderer = pages[0]
     print("Ending page process by PID", renderer.pid)
@@ -758,14 +1095,27 @@ def recovery():
         (label, button),
     )
     if enabled:
-        stale("renderer exit")
-    if button and button["rect"]:
-        click(center(button["rect"]))
+        stale("renderer exit", held)
+        document("renderer gone", heading=None)
     else:
-        press("enter")
-    if not wait(lambda: STATES["one"]["token"] != old, 8):
-        press("f5")
-    check(wait(lambda: STATES["one"]["token"] != old, 15), "replacement page loaded")
+        for control in (False, True):
+            nodes = tree(control=control)
+            print(
+                "Qt documents under crash overlay",
+                [n for n in nodes if n["type"] == 50030],
+            )
+    require(
+        button and button["rect"] and button["rect"][1] >= origin[1],
+        "crash Reload button",
+        "replacement checks",
+        button,
+    )
+    click(center(button["rect"]))
+    require(
+        wait(lambda: STATES["one"]["token"] != old, 15),
+        "replacement page loaded",
+        "replacement checks",
+    )
     time.sleep(1)
     document("replacement")
     shot("reloaded")
@@ -773,6 +1123,14 @@ def recovery():
 
 def threads():
     data = (RESULTS / f"{prefix}.log").read_text(errors="replace")
+    events = RESULTS / f"{prefix}-events.txt"
+    if events.exists():
+        print(prefix, "Win32 focus", events.read_text())
+    for line in data.splitlines():
+        if line.startswith(
+            ("snapshot ", "page hwnd=", "focus ", "click ", "Qt focus ")
+        ):
+            print(prefix, line)
     calls = re.findall(
         r"call (\d+) (\d+) (\d+) (\d+) (-?\d+) (\S+) raising=(\d+) live=(\w+)", data
     )
@@ -788,7 +1146,10 @@ def threads():
         len(requests),
     )
     check(calls and not bad, "provider calls on UI thread", (len(calls), bad[:5]))
-    check(any(v[5] == "range.GetText" for v in calls), "text range called")
+    if any(v[5] == "DocumentRange" for v in calls):
+        check(any(v[5] == "range.GetText" for v in calls), "text range called")
+    else:
+        record("NOT RUN", "text range called", "no document range available")
     print(
         "Calls during event delivery",
         sum(int(v[6]) > 0 for v in calls),
@@ -798,48 +1159,86 @@ def threads():
     check("closed " in data, "provider disconnected on close")
 
 
-def stage(label, fn):
-    try:
-        fn()
-    except Exception as error:
-        check(False, label, repr(error))
-        traceback.print_exc()
-        ImageGrab.grab().save(RESULTS / f"{prefix}-{label}-failure.png")
-        if (
-            process.poll() is not None
-            or probe.process.poll() is not None
-            or isinstance(error, queue.Empty)
-        ):
-            raise
-        press("escape")
-        time.sleep(0.5)
+def resize():
+    shot("plain")
+    initial = client(window)
+    win.MoveWindow(window, 42, 20, 964, 692, True)
+    time.sleep(0.9)
+    prior = geometry()
+    moved = client(window)
+    if check(moved[:2] != initial[:2], "window moved", (initial, moved)):
+        document("position moved")
+    else:
+        record("NOT RUN", "position moved", "move failed")
+    win.MoveWindow(window, 42, 20, 916, 660, True)
+    time.sleep(1)
+    require(
+        wait(
+            lambda: (
+                STATES["one"]["width"] != prior["width"]
+                and STATES["one"]["boxes"]["heading"][0] != prior["boxes"]["heading"][0]
+            )
+        ),
+        "fixture reflowed",
+        "position resized",
+    )
+    geometry()
+    resized = client(window)
+    require(
+        resized[2] - resized[0] != moved[2] - moved[0]
+        and resized[3] - resized[1] != moved[3] - moved[1],
+        "window resized",
+        "position resized",
+        (moved, resized),
+    )
+    shot("resized")
+    document("position resized")
 
 
-def run(on, vertical=False):
+def reload_page():
+    old = STATES["one"]["token"]
+    held = document("before reload", hold=True)
+    press("f5")
+    require(
+        wait(lambda: STATES["one"]["token"] != old, 10),
+        "F5 loads new page",
+        "after reload",
+    )
+    time.sleep(1)
+    if enabled:
+        stale("reload", held)
+    document("after reload")
+    shot("reload")
+
+
+def stage(label, action, on):
     global enabled, prefix, probe, process, window
     enabled = on
-    prefix = ("on" if on else "off") + ("-vertical" if vertical else "")
+    prefix = ("on-" if on else "off-") + label
+    vertical = label == "vertical"
     mode = ("native-cpu" if on else "cpu") if CPU else ("native" if on else "")
     STATES.clear()
+    window = None
+    before = len(FAILURES)
     probe = Probe()
     with (RESULTS / f"{prefix}.log").open("wb") as output:
         process = launch(prefix, url, mode, output, vertical)
-        window = None
         try:
-            window = find_window("Surface one", 50)
-            if (
-                not window
-                or process_id(window) != process.pid
-                or not wait(lambda: STATES.get("one"))
-            ):
-                raise RuntimeError(
-                    f"no fixture: window {window}, process {process.poll()}"
-                )
-            threading.Thread(
-                target=trace_focus,
-                args=(process.pid, RESULTS / f"{prefix}-events.txt"),
-                daemon=True,
-            ).start()
+            window = find_window("Surface one", 20)
+            require(
+                window
+                and process_id(window) == process.pid
+                and wait(lambda: STATES.get("one")),
+                "fixture opened",
+                label,
+                (window, process.poll()),
+            )
+            if label == "input":
+                threading.Thread(
+                    target=trace_focus,
+                    args=(process.pid, RESULTS / f"{prefix}-events.txt"),
+                    daemon=True,
+                ).start()
             win.ShowWindow(window, 9)
             win.SetForegroundWindow(window)
             win.SetCursorPos(1, 1)
@@ -847,62 +1246,83 @@ def run(on, vertical=False):
             time.sleep(1.6)
             path = drawing(window)
             paths[prefix] = path
-            check(not CPU or path == "Qt", "drawing path", path)
+            check(path == ("Qt" if CPU else "layers"), "drawing path", path)
             if on:
-                check(
-                    path == paths.get(prefix.replace("on", "off", 1)),
-                    "same drawing path",
-                    paths,
+                control = paths.get(prefix.replace("on-", "off-", 1))
+                if control:
+                    check(path == control, "same drawing path", control)
+                else:
+                    record("NOT RUN", "same drawing path", "control run missing")
+            require(dismiss(), "no dialogs, popups or find bar", label)
+            time.sleep(0.8)
+            state = geometry()
+            require(
+                not any(
+                    state[k]
+                    for k in (
+                        "scroll",
+                        "clicks",
+                        "alerts",
+                        "menus",
+                        "value",
+                        "selected",
+                    )
                 )
-            if path == "Qt" and not CPU:
-                record("NOT RUN", "layers", "no visible compositor child")
-            tree()
-            time.sleep(1)
-            geometry()
-            if vertical:
-                stage("sidebar", lambda: tabs(True))
-                return
-            shot("plain")
-            document("position initial")
-            initial = client(window)
-            win.MoveWindow(window, 42, 20, 964, 692, True)
-            time.sleep(0.9)
-            geometry()
-            moved = client(window)
-            check(moved[:2] != initial[:2], "window moved", (initial, moved))
-            document("position moved")
-            win.MoveWindow(window, 42, 20, 916, 660, True)
-            time.sleep(1)
-            geometry()
-            resized = client(window)
-            check(
-                resized[2] - resized[0] != moved[2] - moved[0]
-                and resized[3] - resized[1] != moved[3] - moved[1],
-                "window resized",
-                (moved, resized),
+                and state["choice"] == "April"
+                and win.GetForegroundWindow() == window,
+                "clean fixture",
+                label,
+                state["token"],
             )
-            shot("resized")
-            document("position resized")
-            stage("overlays", overlays)
-            stage("input", inputs)
-            stage("blocked", blocked_page)
-            stage("recovery", recovery)
-            stage("tabs", lambda: tabs(False))
-            stage("bookmarks", bookmarks)
-        finally:
-            if window and win.IsWindow(window):
-                win.PostMessageW(window, 0x10, 0, 0)
-            try:
-                check(process.wait(timeout=25) == 0, "normal exit", process.returncode)
-            except subprocess.TimeoutExpired:
-                check(False, "browser hung")
-                subprocess.run(
-                    ["taskkill", "/T", "/F", "/PID", str(process.pid)],
-                    timeout=12,
-                    check=False,
+            if label in ("resize", "vertical"):
+                document(
+                    "position initial" if not vertical else "vertical initial",
+                    initial=True,
                 )
-            probe.close()
-            threads()
+            action()
+        except MissingPrerequisite as error:
+            record("NOT RUN", *error.args)
+        except Exception as error:  # noqa: BLE001
+            check(False, label, repr(error))
+            record("NOT RUN", label + " remaining checks", "stage interrupted")
+            traceback.print_exc()
+        finally:
+            try:
+                if (
+                    window
+                    and win.IsWindow(window)
+                    and process_id(window) == process.pid
+                ):
+                    if len(FAILURES) > before:
+                        ImageGrab.grab().save(RESULTS / f"{prefix}-failure.png")
+                        if probe.process.poll() is None:
+                            dump("stage failure raw", tree())
+                            dump("stage failure control", tree(control=True))
+                            for hwnd in popups():
+                                dump(f"popup {hwnd}", tree(hwnd))
+                    if probe.process.poll() is None:
+                        check(dismiss(), "dialogs, popups and find bar closed")
+            finally:
+                if (
+                    window
+                    and win.IsWindow(window)
+                    and process_id(window) == process.pid
+                ):
+                    win.PostMessageW(window, 0x10, 0, 0)
+                try:
+                    check(
+                        process.wait(timeout=10) == 0, "normal exit", process.returncode
+                    )
+                except subprocess.TimeoutExpired:
+                    check(False, "browser hung")
+                    subprocess.run(
+                        ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                        timeout=12,
+                        check=False,
+                    )
+                    process.wait(timeout=5)
+                probe.close()
+                threads()
 
 
 RESULTS.mkdir(exist_ok=True)
@@ -913,13 +1333,30 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/surface.html"
 print(f"QT_SCALE_FACTOR={SCALE} (Qt scaling, not Windows display scaling)")
 paths = {}
-for sidebar in (False, True):
+stages = {
+    "resize": resize,
+    "reload": reload_page,
+    "menu": context_menu,
+    "find": find,
+    "alert": alert,
+    "select": select,
+    "animation": animation,
+    "input": inputs,
+    "drag": drag,
+    "scroll": scroll,
+    "blocked": blocked_page,
+    "recovery": recovery,
+    "tabs": lambda: tabs(False),
+    "move": detach,
+    "bookmarks": bookmarks,
+    "vertical": lambda: tabs(True),
+}
+for label, action in stages.items():
     for native in (False, True):
         try:
-            run(native, sidebar)
+            stage(label, action, native)
         except Exception as error:  # noqa: BLE001
-            check(False, "run", repr(error))
+            check(False, "stage", repr(error))
             traceback.print_exc()
-            ImageGrab.grab().save(RESULTS / f"{prefix}-failure.png")
 print("Paths", paths, "failures", len(FAILURES))
 sys.exit(int(bool(FAILURES)))

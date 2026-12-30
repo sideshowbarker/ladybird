@@ -49,15 +49,72 @@ STEPS = [
     ("toolbar", "ctrl+l", 2),
     ("page", "f6", 2),
     ("reload", "f5", 6),
-    ("start", "ctrl+home", 1),
+    ("before Say All", "ctrl+home", 2),
     ("Say All", "insert+down", 10),
-    ("start", "ctrl+home", 1),
-    *[("next heading", "h", 1)] * 4,
-    ("start", "ctrl+home", 1),
-    *[("next link", "k", 1)] * 4,
-    ("start", "ctrl+home", 1),
-    *[("next line", "down", 1)] * 24,
+    ("before heading", "ctrl+home", 2),
+    ("next heading", "h", 2),
+    ("before link", "ctrl+home", 2),
+    ("next link", "k", 2),
+    ("before lines", "ctrl+home", 2),
+    ("down to heading", "down", 2),
+    ("down to paragraph", "down", 2),
+    ("down to link", "down", 2),
+    ("down past link", "down", 2),
+    ("up to link", "up", 2),
 ]
+
+EXPECTED = {
+    "Say All": [
+        "Growing tips",
+        "Garden",
+        "Plant seeds in spring",
+        "Seed guide",
+        "Water daily",
+    ],
+    "next heading": ["Garden"],
+    "next link": ["Seed guide"],
+    "down to heading": ["Garden"],
+    "down to paragraph": ["Plant seeds in spring"],
+    "down to link": ["Seed guide"],
+    "down past link": ["Water daily"],
+    "up to link": ["Seed guide"],
+}
+
+
+def speech_checks(results):
+    by_command = {step["label"]: step["spoken"] for step in results}
+    passed = True
+    for label, phrases in EXPECTED.items():
+        speech = " ".join(by_command.get(label, [])).casefold()
+        missing = []
+        for phrase in phrases:
+            _, match, rest = speech.partition(phrase.casefold())
+            if not match:
+                missing.append(phrase)
+            else:
+                speech = rest
+        print(
+            "FAIL" if missing else "PASS",
+            label,
+            "expected in order",
+            phrases,
+            "missing",
+            missing,
+        )
+        passed &= not missing
+    return passed
+
+
+def diagnostics(path):
+    text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    for entry in re.split(r"(?m)(?=^[A-Z]+ - [^\n]+ \(\d\d:\d\d:)", text):
+        if (
+            entry.startswith(("ERROR -", "CRITICAL -"))
+            or "Traceback (" in entry
+            or "Trial: " in entry
+        ):
+            print(entry.rstrip())
+    return "Trial: web document" in text
 
 
 class KeyboardInput(ctypes.Structure):
@@ -277,19 +334,41 @@ def main():
         print("In front at the end:", window_text(user32.GetForegroundWindow()))
         screenshot(f"{results_name}-end")
         press("insert+f1")
-        print(log.collect(3)[:5000])
+        print(log.collect(3))
     finally:
         (RESULTS / "speech.json").write_text(
             json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8"
         )
-        subprocess.run([ROOT / "nvda" / "nvda.exe", "--quit"], timeout=30, check=False)
+        try:
+            subprocess.run(
+                [ROOT / "nvda" / "nvda.exe", "--quit"], timeout=30, check=False
+            )
+        finally:
+            recognized = diagnostics(log_path)
         if process.poll() is None and window:
             user32.PostMessageW(window, 0x10, 0, 0)
         process.wait(timeout=30)
         output.close()
     spoken = [line for step in results for line in step["spoken"]]
     recorded = bool(spoken) and "trialVoice" in started
-    provider = "WM_GETOBJECT" in (RESULTS / "output.txt").read_text(errors="replace")
+    trace = (RESULTS / "output.txt").read_text(errors="replace")
+    for line in trace.splitlines():
+        if line.startswith(("snapshot ", "Qt focus ", "focus ", "page hwnd=")):
+            print(line)
+    provider = "WM_GETOBJECT" in trace
+    calls = re.findall(r"call (\d+) (\d+) \d+ \d+ -?\d+ (\S+)", trace)
+    ui = re.search(r"ui (\d+) agile=false", trace)
+    on_ui = bool(
+        ui
+        and calls
+        and all(thread == expected == ui[1] for thread, expected, _ in calls)
+    )
+    print(
+        "Provider calls on UI thread",
+        on_ui,
+        "methods",
+        sorted({method for _, _, method in calls}),
+    )
     print(
         "Speech lines",
         len(spoken),
@@ -298,7 +377,12 @@ def main():
         "exit",
         process.returncode,
     )
-    return int(not recorded or not provider or process.returncode != 0)
+    passed = speech_checks(results)
+    print("Web document recognized", recognized)
+    return int(
+        not (recorded and recognized and provider and on_ui and passed)
+        or process.returncode != 0
+    )
 
 
 if __name__ == "__main__":
