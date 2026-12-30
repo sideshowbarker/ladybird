@@ -1,25 +1,3 @@
-diff --git a/Libraries/LibWeb/HTML/LocalNavigable.cpp b/Libraries/LibWeb/HTML/LocalNavigable.cpp
-index 4f78404bdbcefafc7dbd8ad1f94b419ae5ff927e..303fd8ec2afa0e6f21a8c6ee6a34c5c34f6bc286 100644
---- a/Libraries/LibWeb/HTML/LocalNavigable.cpp
-+++ b/Libraries/LibWeb/HTML/LocalNavigable.cpp
-@@ -2174,6 +2174,8 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList
-             document->invalidate_style_for_viewport_change(previous_viewport_size);
-         document->set_needs_media_query_evaluation_for_viewport_change();
-         document->set_needs_layout_update(DOM::SetNeedsLayoutReason::NavigableSetViewportSize);
-+        if (previous_viewport_size != size && page().accessibility_interested())
-+            page().client().page_did_change_accessibility_tree();
-     }
- 
-     if (auto document = active_document()) {
-@@ -2230,6 +2232,8 @@ bool LocalNavigable::store_viewport_scroll_offset(DOM::Document& document, CSSPi
-     if (m_viewport_scroll_offset == scroll_offset)
-         return false;
-     m_viewport_scroll_offset = scroll_offset;
-+    if (page().accessibility_interested())
-+        page().client().page_did_change_accessibility_tree();
-     // The viewport's row holds the offset, which is published next to the store it mirrors rather than by each
-     // caller. A document without a layout tree is handed it when it builds one.
-     if (auto* arena = document.layout_node_arena_if_created())
 diff --git a/UI/Qt/AccessibilityInterface.cpp b/UI/Qt/AccessibilityInterface.cpp
 index e03aef78bf292367eed977fa7ae7b5c82e2006aa..3a1f5d7e8e8a28a517dbfc1557a2e5e29893cffe 100644
 --- a/UI/Qt/AccessibilityInterface.cpp
@@ -62,30 +40,19 @@ index e03aef78bf292367eed977fa7ae7b5c82e2006aa..3a1f5d7e8e8a28a517dbfc1557a2e5e2
      return nullptr;
  }
 diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
-index f9f37b096c8f9fb473f0c2b69096a4e46ea28f35..358556a0d59ef46e74b9ef9c9e8e1dd02ecd8d0d 100644
+index f9f37b096c8f9fb473f0c2b69096a4e46ea28f35..e58e91826d7221b248f9f3e44fcd0b56ede2caec 100644
 --- a/UI/Qt/Application.cpp
 +++ b/UI/Qt/Application.cpp
-@@ -323,9 +323,18 @@ class NativeWindowsAccessibilityRequestEventFilter : public QAbstractNativeEvent
+@@ -323,6 +323,8 @@ class NativeWindowsAccessibilityRequestEventFilter : public QAbstractNativeEvent
  public:
      bool nativeEventFilter(QByteArray const& event_type, void* message, qintptr* result) override
      {
--        if (event_type != QByteArrayLiteral("windows_generic_MSG") || QAccessible::isActive())
-+        if (event_type != QByteArrayLiteral("windows_generic_MSG"))
++        if (PageHost::trial_enabled() && event_type == QByteArrayLiteral("windows_generic_MSG") && PageHost::answer_page_request(message, result))
++            return true;
+         if (event_type != QByteArrayLiteral("windows_generic_MSG") || QAccessible::isActive())
              return false;
          auto const* msg = static_cast<MSG const*>(message);
-+        if (msg->message == WM_LBUTTONDOWN || msg->message == WM_RBUTTONDOWN) {
-+            char name[256] {};
-+            GetClassNameA(msg->hwnd, name, 256);
-+            fprintf(stderr, "click hwnd=%p class=%s parent=%p time=%llu\n", static_cast<void*>(msg->hwnd), name, static_cast<void*>(GetAncestor(msg->hwnd, GA_PARENT)), GetTickCount64());
-+        }
-+        if (PageHost::trial_enabled() && PageHost::answer_page_request(message, result))
-+            return true;
-+        if (QAccessible::isActive())
-+            return false;
-         if (msg->message != WM_GETOBJECT || static_cast<LONG>(msg->lParam) == UiaRootObjectId)
-             return false;
-         if (result)
-@@ -370,6 +379,7 @@ public:
+@@ -370,6 +372,7 @@ public:
          installEventFilter(&m_plain_text_event_filter);
  #if defined(AK_OS_WINDOWS)
          installNativeEventFilter(&m_dispatcher_event_filter);
@@ -93,32 +60,8 @@ index f9f37b096c8f9fb473f0c2b69096a4e46ea28f35..358556a0d59ef46e74b9ef9c9e8e1dd0
          installNativeEventFilter(&m_accessibility_request_event_filter);
          if (!Core::Environment::has("TZ"sv))
              installNativeEventFilter(&m_time_change_event_filter);
-diff --git a/UI/Qt/BookmarksBar.cpp b/UI/Qt/BookmarksBar.cpp
-index 132459acaa2799cc1e598331b944cc41b55ee727..3940ae1fafecbff3ce0867f76741a24c46cc62a7 100644
---- a/UI/Qt/BookmarksBar.cpp
-+++ b/UI/Qt/BookmarksBar.cpp
-@@ -16,6 +16,7 @@
- #include <UI/Qt/ChromeStyle.h>
- #if defined(USE_DIRECTX)
- #    include <UI/Qt/FloatingSurfaceLayer.h>
-+#    include <UI/Qt/PageHost.h>
- #endif
- #include <UI/Qt/HubConnection.h>
- #include <UI/Qt/Icon.h>
-@@ -1448,7 +1449,10 @@ BookmarksBarContainer::BookmarksBarContainer(WindowToolbar& toolbar, QWidget& pa
-     setAttribute(Qt::WA_DontCreateNativeAncestors);
-     setAttribute(Qt::WA_NativeWindow);
- #elif defined(USE_DIRECTX)
--    // The bar can overlay the page, so it is shown in a layer above it.
-+    if (PageHost::trial_enabled()) {
-+        setAttribute(Qt::WA_DontCreateNativeAncestors);
-+        setAttribute(Qt::WA_NativeWindow);
-+    }
-     new FloatingSurfaceLayer(*this, nullptr, 0);
- #endif
- 
 diff --git a/UI/Qt/CMakeLists.txt b/UI/Qt/CMakeLists.txt
-index 7d95a65dbebb6463da08a2984b0f4c64ac552b2f..e76dff76516351c0de477d3b32329e77bfa744e2 100644
+index 7d95a65dbebb6463da08a2984b0f4c64ac552b2f..d2be6dc0a6ff60291dce67ef64979d9093b2940e 100644
 --- a/UI/Qt/CMakeLists.txt
 +++ b/UI/Qt/CMakeLists.txt
 @@ -312,6 +312,17 @@ if (NOT APPLE AND USE_VULKAN_DMABUF_IMAGES)
@@ -131,7 +74,7 @@ index 7d95a65dbebb6463da08a2984b0f4c64ac552b2f..e76dff76516351c0de477d3b32329e77
 +        COMMAND cargo build --release --locked --target-dir "${provider_dir}" -j 2
 +        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/PageProvider"
 +        JOB_POOL cargo
-+        DEPENDS PageProvider/provider.rs PageProvider/text.rs PageProvider/Cargo.toml PageProvider/Cargo.lock
++        DEPENDS PageProvider/provider.rs PageProvider/Cargo.toml PageProvider/Cargo.lock
 +        VERBATIM)
 +    add_custom_target(page_provider DEPENDS "${provider_dir}/release/page_provider.dll.lib")
 +    add_dependencies(ladybird_impl page_provider)
@@ -237,17 +180,16 @@ index 14af017396aa47d397b935d5037883bdc66b4c68..f4ecb1199ba4d73eb5fce0d08df72e3e
      Optional<QPoint> m_remote_layer_window_position;
      bool m_clip_page_window_to_widget { false };
 diff --git a/UI/Qt/PageHostWindows.cpp b/UI/Qt/PageHostWindows.cpp
-index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066511eb70e 100644
+index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..384cb1befb60bc1a6c00fdfc40b7406064327795 100644
 --- a/UI/Qt/PageHostWindows.cpp
 +++ b/UI/Qt/PageHostWindows.cpp
-@@ -6,14 +6,203 @@
+@@ -6,14 +6,177 @@
  
  #include <UI/Qt/FloatingSurfaceLayer.h>
  #include <UI/Qt/PageHost.h>
 +#include <UI/Qt/StringUtils.h>
  #include <UI/Qt/WebContentView.h>
  
-+#include <QAccessible>
 +#include <QApplication>
  #include <QEvent>
 +#include <QJsonArray>
@@ -279,18 +221,6 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +    s_without_layers = mode == "cpu" || mode == "native-cpu";
 +    if (s_native_stack)
 +        page_start();
-+    QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
-+        if (event->type() == QAccessible::Focus) {
-+            auto* view = qobject_cast<WebContentView*>(event->object());
-+            auto supplied_by_page = view && view->has_page_provider();
-+            fprintf(stderr, "Qt focus view=%d filtered=%d time=%llu\n", view != nullptr, supplied_by_page, GetTickCount64());
-+            if (supplied_by_page)
-+                return;
-+        }
-+        auto handler = QAccessible::installUpdateHandler(nullptr);
-+        QAccessible::updateAccessibility(event);
-+        QAccessible::installUpdateHandler(handler);
-+    });
 +}
 +
 +bool PageHost::trial_enabled() { return s_native_stack; }
@@ -298,13 +228,14 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +
 +WId PageHost::layer_parent() const
 +{
-+    return m_covered_widget->window()->internalWinId();
++    return (m_has_provider ? m_covered_widget.data() : m_covered_widget->window())->internalWinId();
 +}
 +
 +void PageHost::attach_provider()
 +{
 +    if (!qobject_cast<QStackedWidget*>(m_covered_widget.data()))
 +        return;
++    // The Compositor presents into one window per stack, so switching tabs never has to reparent that window.
 +    m_has_provider = true;
 +    m_covered_widget->setAttribute(Qt::WA_DontCreateNativeAncestors);
 +    m_covered_widget->setAttribute(Qt::WA_NativeWindow);
@@ -312,9 +243,9 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +    connect(timer, &QTimer::timeout, this, &PageHost::publish_page);
 +    timer->start(50);
 +    connect(qApp, &QApplication::focusChanged, this, [this](QWidget* from, QWidget* to) {
-+        if (!m_covered_widget || !m_shown_view || !m_covered_widget->internalWinId())
++        if (!m_covered_widget || !m_shown_view || !layer_parent())
 +            return;
-+        auto hwnd = reinterpret_cast<HWND>(m_covered_widget->internalWinId());
++        auto hwnd = reinterpret_cast<HWND>(layer_parent());
 +        if (to == m_shown_view)
 +            ::SetFocus(hwnd);
 +        else if (from == m_shown_view && to && to->window() == m_covered_widget->window() && ::GetFocus() == hwnd)
@@ -335,7 +266,7 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +        return false;
 +    PageHost* host = nullptr;
 +    for_each([&](PageHost& candidate) {
-+        if (candidate.m_has_provider && candidate.m_covered_widget && candidate.m_covered_widget->internalWinId() == reinterpret_cast<WId>(msg.hwnd))
++        if (candidate.m_has_provider && candidate.m_covered_widget && candidate.layer_parent() == reinterpret_cast<WId>(msg.hwnd))
 +            host = &candidate;
 +    });
 +    if (!host)
@@ -361,11 +292,11 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +
 +void PageHost::publish_page()
 +{
-+    if (!m_covered_widget || !m_covered_widget->internalWinId())
++    if (!m_covered_widget || !layer_parent())
 +        return;
-+    if (m_provider_window != m_covered_widget->internalWinId()) {
++    if (m_provider_window != layer_parent()) {
 +        detach_provider();
-+        m_provider_window = m_covered_widget->internalWinId();
++        m_provider_window = layer_parent();
 +    }
 +    auto hwnd = reinterpret_cast<HWND>(m_provider_window);
 +    POINT origin {};
@@ -374,7 +305,7 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +        return;
 +    QJsonArray viewport { int(origin.x), int(origin.y), int(client.right), int(client.bottom) };
 +    QJsonArray rows;
-+    rows.append(QJsonArray { -1, -1, "host", "Page surface", "", viewport, false, 0, -1, -1, -1 });
++    rows.append(QJsonArray { -1, -1, "host", "Page surface", "", viewport, false, 0 });
 +    QByteArray key;
 +    if (auto* view = m_shown_view; view && view->isVisible() && !view->crash_overlay_active() && !view->page_tree().is_empty()) {
 +        auto const& tree = view->page_tree();
@@ -396,24 +327,10 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +            if (include)
 +                rows.append(QJsonValue {});
 +            QString text;
-+            auto caret = node->caret_offset;
-+            auto start = node->selection_start;
-+            auto end = node->selection_end;
-+            for (auto child : node->child_ids) {
-+                if (auto const* leaf = tree.node(child); leaf && leaf->role.view() == "text leaf"sv && leaf->caret_offset >= 0) {
-+                    caret = leaf->caret_offset;
-+                    start = leaf->selection_start;
-+                    end = leaf->selection_end;
-+                }
++            for (auto child : node->child_ids)
 +                text += self(self, child, include ? id : parent);
-+            }
-+            if (field) {
++            if (field)
 +                text = qstring_from_ak_string(node->details->value);
-+                if (auto selection = node->details->text_control_selection_utf16; selection.has_value()) {
-+                    start = static_cast<i32>(selection->start);
-+                    end = static_cast<i32>(selection->end);
-+                }
-+            }
 +            if (!include)
 +                return text;
 +            if (name.isEmpty() && !document && !field)
@@ -427,7 +344,7 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +                kind = QStringLiteral("field");
 +            auto bounds = tree.bounds_in_viewport(*node);
 +            QJsonArray rect { origin.x + scale * bounds.x(), origin.y + scale * bounds.y(), scale * bounds.width(), scale * bounds.height() };
-+            rows[index] = QJsonArray { qint64(id), qint64(parent), kind, name, text, document ? viewport : rect, view->hasFocus() && id == focused, node->heading_level, caret, start, end };
++            rows[index] = QJsonArray { qint64(id), qint64(parent), kind, name, text, document ? viewport : rect, view->hasFocus() && id == focused, node->heading_level };
 +            return role == "link"sv ? text : text + '\n';
 +        };
 +        append(append, tree.root_id(), -1);
@@ -435,7 +352,7 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
 +    if (m_document_key != key) {
 +        m_document_key = key;
 +        ++m_document;
-+        fprintf(stderr, "snapshot host=%llu hwnd=%p generation=%llu key=[%s] rows=%lld layers=%d remote=%d\n", static_cast<unsigned long long>(m_id), static_cast<void*>(hwnd), static_cast<unsigned long long>(m_document), key.constData(), static_cast<long long>(rows.size()), FloatingSurfaceLayer::are_available(), m_shown_view && page_window_shows_page_of(*m_shown_view));
++        fprintf(stderr, "snapshot %s layers=%d remote=%d\n", key.constData(), FloatingSurfaceLayer::are_available(), m_shown_view && page_window_shows_page_of(*m_shown_view));
 +    }
 +    auto data = QJsonDocument(rows).toJson(QJsonDocument::Compact);
 +    page_publish(m_id, hwnd, m_document, data.constData(), static_cast<size_t>(data.size()));
@@ -444,7 +361,7 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
  // The host has a window for the page for as long as its widget is shown in a browser window, whichever of its views it
  // shows there. Surfaces that float over the page are in layers of the browser window's composition tree, which lie
  // above the page's window. Without layers, everything that floats over the page is painted by Qt, so the page is as
-@@ -34,12 +223,12 @@ void PageHost::update_whether_host_has_page_window()
+@@ -34,12 +197,12 @@ void PageHost::update_whether_host_has_page_window()
      // The page's window lies in the browser window, so a host whose widget moves to another window needs a page window
      // there. The old window still lies in the old browser window until the Compositor lets go of it, so it is not
      // moved.
@@ -459,7 +376,7 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
      if (has_page_window == m_exists_in_hub)
          return;
      if (has_page_window) {
-@@ -69,14 +258,14 @@ void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_hand
+@@ -69,14 +232,14 @@ void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_hand
      m_page_window_clip = {};
      // A window that arrives after the host stopped showing the page in one stays where the Compositor keeps it until it
      // goes.
@@ -477,25 +394,15 @@ index ee27b0a8421e9bd717fff5a45b3a38ed3567ae2c..18b95af0cc278f21d812853caa884066
              place_remote_layer_window(LayerUpdateStage::AfterLayers);
          }
      }
-@@ -131,8 +320,16 @@ void PageHost::place_remote_layer_window(LayerUpdateStage stage)
-     auto stage_to_move_in = moves_toward_chrome ? LayerUpdateStage::BeforeLayers : LayerUpdateStage::AfterLayers;
-     if (stage != stage_to_move_in)
+@@ -122,7 +285,7 @@ void PageHost::place_remote_layer_window(LayerUpdateStage stage)
+                 DeleteObject(region);
+         }
+     }
+-    auto position = m_covered_widget->mapTo(m_covered_widget->window(), QPoint { 0, 0 }) * device_pixel_ratio;
++    auto position = m_has_provider ? QPoint {} : m_covered_widget->mapTo(m_covered_widget->window(), QPoint { 0, 0 }) * device_pixel_ratio;
+     // Placing a window of another process waits for that process, so the page's window is only placed when it moves.
+     if (m_remote_layer_window_position == position)
          return;
--    // The page's window lies under the chrome's native windows, which overlay the page.
--    if (SetWindowPos(static_cast<HWND>(m_remote_layer_window), HWND_BOTTOM, position.x(), position.y(), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOCOPYBITS))
-+    // Keep native children out of the provider's fragment. The disabled, input-transparent Compositor window draws
-+    // just above the stack, below any native controls that the browser raises over it.
-+    HWND after = HWND_BOTTOM;
-+    UINT flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOCOPYBITS;
-+    if (m_has_provider && m_covered_widget->internalWinId()) {
-+        after = ::GetWindow(reinterpret_cast<HWND>(m_covered_widget->internalWinId()), GW_HWNDPREV);
-+        if (after == m_remote_layer_window)
-+            flags |= SWP_NOZORDER;
-+    }
-+    if (SetWindowPos(static_cast<HWND>(m_remote_layer_window), after, position.x(), position.y(), 0, 0, flags))
-         m_remote_layer_window_position = position;
- }
- 
 diff --git a/UI/Qt/PageProvider/Cargo.lock b/UI/Qt/PageProvider/Cargo.lock
 new file mode 100644
 index 0000000000000000000000000000000000000000..cecf16bedec525b4072e3d86115a4857ccea8572
@@ -756,10 +663,10 @@ index 0000000000000000000000000000000000000000..50cb3f1d9d9ac4e10656c601c8395b6c
 +] }
 diff --git a/UI/Qt/PageProvider/provider.rs b/UI/Qt/PageProvider/provider.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca0621a2ad9a
+index 0000000000000000000000000000000000000000..1b5b1f6c20eaad6799f3ddcedcbb2bb7768ac70d
 --- /dev/null
 +++ b/UI/Qt/PageProvider/provider.rs
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,444 @@
 +#![allow(non_snake_case, non_upper_case_globals)]
 +use std::{
 +    collections::HashMap,
@@ -777,9 +684,6 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +    core::*,
 +};
 +
-+mod text;
-+use text::Text;
-+
 +const HOST: i64 = -1;
 +struct Node {
 +    parent: i64,
@@ -787,11 +691,7 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +    control: UIA_CONTROLTYPE_ID,
 +    level: i32,
 +    name: String,
-+    text: Vec<char>,
-+    extent: std::ops::Range<usize>,
-+    caret: i32,
-+    selection: Mutex<std::ops::Range<usize>>,
-+    source_selection: std::ops::Range<usize>,
++    text: String,
 +    rect: [f64; 4],
 +}
 +struct Page {
@@ -852,7 +752,7 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +
 +#[no_mangle]
 +pub unsafe extern "C" fn page_publish(host: u64, hwnd: HWND, document: u64, data: *const u8, len: usize) {
-+    let rows: Vec<(i64, i64, String, String, String, [f64; 4], bool, i32, i32, i32, i32)> =
++    let rows: Vec<(i64, i64, String, String, String, [f64; 4], bool, i32)> =
 +        serde_json::from_slice(std::slice::from_raw_parts(data, len)).unwrap();
 +    let mut p = Page {
 +        hwnd: hwnd.0 as usize,
@@ -861,7 +761,7 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +        order: vec![],
 +        focus: None,
 +    };
-+    for (id, parent, role, name, text, rect, focused, level, caret, start, end) in rows {
++    for (id, parent, role, name, text, rect, focused, level) in rows {
 +        let control = match role.as_str() {
 +            "host" => UIA_PaneControlTypeId,
 +            "document" => UIA_DocumentControlTypeId,
@@ -877,13 +777,6 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +            node.children.push(id);
 +        }
 +        p.order.push(id);
-+        let text: Vec<_> = text.chars().collect();
-+        let offset = |i: i32| (i.max(0) as usize).min(text.len());
-+        let selection = if start >= 0 && end >= start {
-+            offset(start)..offset(end)
-+        } else {
-+            offset(caret)..offset(caret)
-+        };
 +        p.nodes.insert(
 +            id,
 +            Node {
@@ -892,10 +785,6 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +                control,
 +                level,
 +                name,
-+                extent: 0..text.len(),
-+                caret,
-+                selection: Mutex::new(selection.clone()),
-+                source_selection: selection,
 +                text,
 +                rect,
 +            },
@@ -907,11 +796,7 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +        node: HOST,
 +    };
 +    let focus = p.focus.map(|n| root.at(&p, n));
-+    let old = {
-+        let mut pages = PAGES.lock().unwrap();
-+        p.prepare_text(pages.get(&host).map(Arc::as_ref));
-+        pages.insert(host, Arc::new(p))
-+    };
++    let old = PAGES.lock().unwrap().insert(host, Arc::new(p));
 +    let previous = old.and_then(|p| p.focus.map(|n| root.at(&p, n)));
 +    if let Some(id) = focus.filter(|_| focus != previous) {
 +        let provider = element(id);
@@ -994,6 +879,10 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +struct Root(Id);
 +#[implement(IRawElementProviderSimple, IRawElementProviderFragment, Agile = false)]
 +struct Item(Id);
++#[implement(ITextProvider, Agile = false)]
++struct Text(Id);
++#[implement(ITextRangeProvider, Agile = false)]
++struct Span(Id);
 +fn element(id: Id) -> IRawElementProviderSimple {
 +    if id.node == HOST {
 +        Root(id).into()
@@ -1012,8 +901,8 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +            fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID) -> Result<IUnknown> {
 +                let p = self.0.read("GetPatternProvider")?;
 +                match (p.nodes[&self.0.node].control, pattern) {
-+                    (UIA_DocumentControlTypeId | UIA_EditControlTypeId, UIA_TextPatternId | UIA_TextPattern2Id) => {
-+                        ITextProvider2::from(Text(self.0)).cast()
++                    (UIA_DocumentControlTypeId | UIA_EditControlTypeId, UIA_TextPatternId) => {
++                        ITextProvider::from(Text(self.0)).cast()
 +                    }
 +                    _ => absent(),
 +                }
@@ -1027,18 +916,6 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +                    UIA_AutomationIdPropertyId => {
 +                        BSTR::from(format!("page-{}-{}-{n}", self.0.host, self.0.document).as_str()).into()
 +                    }
-+                    UIA_FrameworkIdPropertyId => "Ladybird".into(),
-+                    UIA_AriaPropertiesPropertyId => "".into(),
-+                    UIA_AriaRolePropertyId => match p.nodes[&n].control {
-+                        UIA_DocumentControlTypeId => "document",
-+                        UIA_EditControlTypeId => "textbox",
-+                        UIA_HyperlinkControlTypeId => "link",
-+                        UIA_TextControlTypeId => "heading",
-+                        UIA_GroupControlTypeId => "paragraph",
-+                        _ => "",
-+                    }
-+                    .into(),
-+                    UIA_LevelPropertyId if p.nodes[&n].level > 0 => p.nodes[&n].level.into(),
 +                    UIA_HeadingLevelPropertyId if p.nodes[&n].level > 0 => {
 +                        (HeadingLevel1.0 + p.nodes[&n].level - 1).into()
 +                    }
@@ -1048,7 +925,7 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +                    UIA_HasKeyboardFocusPropertyId => (p.focus == Some(n)).into(),
 +                    UIA_IsKeyboardFocusablePropertyId => matches!(
 +                        p.nodes[&n].control,
-+                        UIA_DocumentControlTypeId | UIA_HyperlinkControlTypeId | UIA_EditControlTypeId
++                        UIA_HyperlinkControlTypeId | UIA_EditControlTypeId
 +                    )
 +                    .into(),
 +                    _ => VARIANT::default(),
@@ -1145,514 +1022,97 @@ index 0000000000000000000000000000000000000000..ecd13a631494cd51d41c237d28f1ca06
 +        }
 +    }
 +}
-diff --git a/UI/Qt/PageProvider/text.rs b/UI/Qt/PageProvider/text.rs
-new file mode 100644
-index 0000000000000000000000000000000000000000..d718834b84e96605bbf177ca3a3935fbc1e08fe2
---- /dev/null
-+++ b/UI/Qt/PageProvider/text.rs
-@@ -0,0 +1,485 @@
-+use super::*;
-+use std::{cell::RefCell, ops::Range};
 +
-+type Extent = Range<usize>;
-+type Endpoint = TextPatternRangeEndpoint;
-+
-+impl Page {
-+    pub(super) fn prepare_text(&mut self, previous: Option<&Page>) {
-+        let Some(&doc) = self.nodes[&HOST].children.first() else {
-+            return;
-+        };
-+        // The fixture has one block per child. Empty edits still occupy one position in the document.
-+        let mut text = Vec::new();
-+        let mut selection = 0..0;
-+        let mut caret = 0;
-+        for id in self.nodes[&doc].children.clone() {
-+            if !text.is_empty() {
-+                text.push('\n');
-+            }
-+            let node = self.nodes.get_mut(&id).unwrap();
-+            let start = text.len();
-+            if node.text.is_empty() {
-+                text.push(char::from_u32(0xfffc).unwrap());
-+            } else {
-+                text.extend_from_slice(&node.text);
-+            }
-+            node.extent = start..text.len();
-+            if self.focus == Some(id) || node.caret >= 0 {
-+                caret = start.saturating_add((node.caret.max(0) as usize).min(node.text.len()));
-+                selection = start + node.source_selection.start..start + node.source_selection.end;
-+            }
-+        }
-+        let root = self.nodes.get_mut(&doc).unwrap();
-+        root.extent = 0..text.len();
-+        root.text = text;
-+        root.caret = caret as i32;
-+        root.source_selection = selection.clone();
-+        *root.selection.get_mut().unwrap() = selection;
-+        if let Some(old) = previous.filter(|p| p.document == self.document && p.focus == self.focus) {
-+            for (id, node) in &mut self.nodes {
-+                if let Some(last) = old.nodes.get(id) {
-+                    if node.text == last.text && node.source_selection == last.source_selection {
-+                        *node.selection.get_mut().unwrap() = last.selection.lock().unwrap().clone();
-+                    }
-+                }
-+            }
-+        }
-+    }
-+
-+    fn enclosing(&self, root: i64, r: &Extent) -> i64 {
-+        let n = &self.nodes[&root];
-+        n.children
-+            .iter()
-+            .copied()
-+            .find(|id| {
-+                let span = &self.nodes[id].extent;
-+                span.start <= r.start && r.end <= span.end
-+            })
-+            .unwrap_or(root)
-+    }
-+
-+    fn visible(&self, id: i64) -> bool {
-+        let [x, y, w, h] = self.nodes[&HOST].rect;
-+        let [a, b, c, d] = self.nodes[&id].rect;
-+        a < x + w && b < y + h && a + c > x && b + d > y
-+    }
++// Each range covers exactly one subtree.
++fn span(id: Id) -> ITextRangeProvider {
++    Span(id).into()
 +}
-+
-+#[implement(ITextProvider2, Agile = false)]
-+pub(super) struct Text(pub(super) Id);
-+
-+#[implement(ITextRangeProvider, Agile = false)]
-+struct Span(Id, RefCell<Extent>);
-+
-+fn span(id: Id, extent: Extent) -> ITextRangeProvider {
-+    Span(id, RefCell::new(extent)).into()
-+}
-+
 +impl ITextProvider_Impl for Text_Impl {
 +    fn DocumentRange(&self) -> Result<ITextRangeProvider> {
-+        let p = self.0.read("DocumentRange")?;
-+        Ok(span(self.0, 0..p.nodes[&self.0.node].text.len()))
++        self.0.read("DocumentRange")?;
++        Ok(span(self.0))
 +    }
-+
 +    fn RangeFromChild(&self, child: Ref<IRawElementProviderSimple>) -> Result<ITextRangeProvider> {
-+        let p = self.0.read("RangeFromChild")?;
++        self.0.read("RangeFromChild")?;
 +        let id = child.ok()?.cast_object_ref::<Item>()?.0;
-+        if id == self.0 {
-+            return self.DocumentRange();
-+        }
-+        if id.host != self.0.host
-+            || id.document != self.0.document
-+            || !p.nodes[&self.0.node].children.contains(&id.node)
-+        {
++        if id.host != self.0.host || id.document != self.0.document || id.node == self.0.node {
 +            return Err(E_INVALIDARG.into());
 +        }
-+        Ok(span(self.0, p.nodes[&id.node].extent.clone()))
++        Ok(span(id))
 +    }
-+
 +    fn RangeFromPoint(&self, point: &UiaPoint) -> Result<ITextRangeProvider> {
 +        let p = self.0.read("RangeFromPoint")?;
-+        let owner = &p.nodes[&self.0.node];
-+        let target = owner.children.iter().copied().min_by(|a, b| {
-+            let distance = |id: &i64| {
-+                let [_, y, _, h] = p.nodes[id].rect;
-+                (point.y - y - h / 2.0).abs()
-+            };
-+            distance(a).total_cmp(&distance(b))
-+        });
-+        let (node, r) = match target {
-+            Some(id) => (&p.nodes[&id], p.nodes[&id].extent.clone()),
-+            None => (owner, 0..owner.text.len()),
-+        };
-+        let [x, _, width, _] = node.rect;
-+        let fraction = ((point.x - x) / width.max(1.0)).clamp(0.0, 1.0);
-+        let pos = r.start + (fraction * r.len() as f64).round() as usize;
-+        Ok(span(self.0, pos..pos))
++        Ok(span(self.0.at(&p, hit(&p, point.x, point.y).unwrap_or(self.0.node))))
 +    }
-+
 +    fn SupportedTextSelection(&self) -> Result<SupportedTextSelection> {
 +        self.0.read("SupportedTextSelection")?;
-+        Ok(SupportedTextSelection_Single)
++        Ok(SupportedTextSelection_None)
 +    }
-+
 +    fn GetSelection(&self) -> Result<*mut SAFEARRAY> {
-+        let p = self.0.read("GetSelection")?;
-+        let r = p.nodes[&self.0.node].selection.lock().unwrap().clone();
-+        objects(&[span(self.0, r)])
++        self.0.read("GetSelection")?;
++        Ok(std::ptr::null_mut())
 +    }
-+
 +    fn GetVisibleRanges(&self) -> Result<*mut SAFEARRAY> {
-+        let p = self.0.read("GetVisibleRanges")?;
-+        let root = &p.nodes[&self.0.node];
-+        let mut ranges = Vec::new();
-+        if root.children.is_empty() && p.visible(self.0.node) {
-+            ranges.push(span(self.0, 0..root.text.len()));
-+        }
-+        let mut run: Option<Extent> = None;
-+        for &id in &root.children {
-+            if p.visible(id) {
-+                let r = &p.nodes[&id].extent;
-+                run.get_or_insert_with(|| r.clone()).end = r.end;
-+            } else if let Some(r) = run.take() {
-+                ranges.push(span(self.0, r));
-+            }
-+        }
-+        if let Some(r) = run {
-+            ranges.push(span(self.0, r));
-+        }
-+        objects(&ranges)
++        self.0.read("GetVisibleRanges")?;
++        objects(&[span(self.0)])
 +    }
 +}
 +
-+impl ITextProvider2_Impl for Text_Impl {
-+    fn GetCaretRange(&self, active: *mut BOOL) -> Result<ITextRangeProvider> {
-+        let p = self.0.read("GetCaretRange")?;
-+        let node = &p.nodes[&self.0.node];
-+        let r = node.selection.lock().unwrap().clone();
-+        let pos = if node.caret >= 0 && r == node.source_selection {
-+            (node.caret as usize).min(node.text.len())
-+        } else {
-+            r.end
-+        };
-+        if active.is_null() {
-+            return Err(E_POINTER.into());
++macro_rules! unsupported {
++    ($($name:ident($($arg:ty),*) -> $ty:ty;)*) => {$(
++        fn $name(&self, $(_: $arg),*) -> Result<$ty> {
++            self.0.read(concat!("range.",stringify!($name)))?;
++            Err(E_NOTIMPL.into())
 +        }
-+        unsafe {
-+            *active = (p.focus == Some(self.0.node) || p.focus.is_some_and(|id| node.children.contains(&id))).into()
-+        };
-+        Ok(span(self.0, pos..pos))
-+    }
-+
-+    fn RangeFromAnnotation(&self, _: Ref<IRawElementProviderSimple>) -> Result<ITextRangeProvider> {
-+        self.0.read("RangeFromAnnotation")?;
-+        absent()
-+    }
-+}
-+
-+fn boundaries(text: &[char], unit: TextUnit) -> Vec<usize> {
-+    let mut stops = vec![0];
-+    for i in 1..text.len() {
-+        let split = match unit {
-+            TextUnit_Character => true,
-+            TextUnit_Word => text[i - 1].is_whitespace() && !text[i].is_whitespace(),
-+            TextUnit_Line | TextUnit_Paragraph | TextUnit_Format => text[i - 1] == '\n',
-+            _ => false,
-+        };
-+        if split {
-+            stops.push(i);
-+        }
-+    }
-+    if !text.is_empty() {
-+        stops.push(text.len());
-+    }
-+    stops
-+}
-+
-+fn advance(stops: &[usize], pos: usize, count: i32) -> (usize, i32) {
-+    if count == 0 {
-+        return (pos, 0);
-+    }
-+    let from = if count > 0 {
-+        stops.partition_point(|&x| x <= pos) - 1
-+    } else {
-+        stops.partition_point(|&x| x < pos)
-+    };
-+    let to = from.saturating_add_signed(count as isize).min(stops.len() - 1);
-+    (stops[to], (to as isize - from as isize) as i32)
-+}
-+
-+fn endpoint(r: &Extent, side: Endpoint) -> usize {
-+    if side == TextPatternRangeEndpoint_Start {
-+        r.start
-+    } else {
-+        r.end
-+    }
-+}
-+
-+impl Span_Impl {
-+    fn read(&self, method: &str) -> Result<(Arc<Page>, Extent)> {
-+        let p = self.0.read(method)?;
-+        let mut r = self.1.borrow().clone();
-+        r.end = r.end.min(p.nodes[&self.0.node].text.len());
-+        r.start = r.start.min(r.end);
-+        Ok((p, r))
-+    }
-+
-+    fn other(&self, other: Ref<ITextRangeProvider>) -> Result<Extent> {
-+        let other = other.ok()?.cast_object_ref::<Span>()?;
-+        if self.0 != other.0 {
-+            return Err(E_INVALIDARG.into());
-+        }
-+        Ok(other.1.borrow().clone())
-+    }
-+
-+    fn set_endpoint(&self, r: Extent, side: Endpoint, pos: usize) {
-+        self.1.replace(if side == TextPatternRangeEndpoint_Start {
-+            pos..r.end.max(pos)
-+        } else {
-+            r.start.min(pos)..pos
-+        });
-+    }
++    )*};
 +}
 +
 +impl ITextRangeProvider_Impl for Span_Impl {
 +    fn Clone(&self) -> Result<ITextRangeProvider> {
-+        Ok(span(self.0, self.read("range.Clone")?.1))
++        self.0.read("range.Clone")?;
++        Ok(span(self.0))
 +    }
-+
 +    fn Compare(&self, other: Ref<ITextRangeProvider>) -> Result<BOOL> {
-+        let (_, r) = self.read("range.Compare")?;
-+        Ok((r == self.other(other)?).into())
++        self.0.read("range.Compare")?;
++        let id = other.ok()?.cast_object_ref::<Span>()?.0;
++        Ok((self.0 == id).into())
 +    }
-+
-+    fn CompareEndpoints(&self, side: Endpoint, other: Ref<ITextRangeProvider>, target: Endpoint) -> Result<i32> {
-+        let (_, r) = self.read("range.CompareEndpoints")?;
-+        Ok(endpoint(&r, side).cmp(&endpoint(&self.other(other)?, target)) as i32)
-+    }
-+
-+    fn MoveEndpointByRange(&self, side: Endpoint, other: Ref<ITextRangeProvider>, target: Endpoint) -> Result<()> {
-+        let (p, r) = self.read("range.MoveEndpointByRange")?;
-+        let pos = endpoint(&self.other(other)?, target).min(p.nodes[&self.0.node].text.len());
-+        self.set_endpoint(r, side, pos);
-+        Ok(())
-+    }
-+
-+    fn MoveEndpointByUnit(&self, side: Endpoint, unit: TextUnit, count: i32) -> Result<i32> {
-+        let (p, r) = self.read("range.MoveEndpointByUnit")?;
-+        let stops = boundaries(&p.nodes[&self.0.node].text, unit);
-+        let (pos, moved) = advance(&stops, endpoint(&r, side), count);
-+        self.set_endpoint(r, side, pos);
-+        Ok(moved)
-+    }
-+
-+    fn Move(&self, unit: TextUnit, count: i32) -> Result<i32> {
-+        let (p, r) = self.read("range.Move")?;
-+        let stops = boundaries(&p.nodes[&self.0.node].text, unit);
-+        if r.is_empty() {
-+            let (pos, moved) = advance(&stops, r.start, count);
-+            self.1.replace(pos..pos);
-+            return Ok(moved);
-+        }
-+        if count == 0 {
-+            return Ok(0);
-+        }
-+        let from = stops.partition_point(|&x| x <= r.start) - 1;
-+        let to = from.saturating_add_signed(count as isize).min(stops.len() - 2);
-+        self.1.replace(stops[to]..stops[to + 1]);
-+        Ok((to as isize - from as isize) as i32)
-+    }
-+
-+    fn ExpandToEnclosingUnit(&self, unit: TextUnit) -> Result<()> {
-+        let (p, r) = self.read("range.ExpandToEnclosingUnit")?;
-+        let stops = boundaries(&p.nodes[&self.0.node].text, unit);
-+        if stops.len() > 1 {
-+            let end = stops.partition_point(|&x| x <= r.start).min(stops.len() - 1);
-+            self.1.replace(stops[end - 1]..stops[end]);
-+        }
-+        Ok(())
-+    }
-+
 +    fn GetEnclosingElement(&self) -> Result<IRawElementProviderSimple> {
-+        let (p, r) = self.read("range.GetEnclosingElement")?;
-+        Ok(element(self.0.at(&p, p.enclosing(self.0.node, &r))))
++        self.0.read("range.GetEnclosingElement")?;
++        Ok(element(self.0))
 +    }
-+
++    fn GetText(&self, max: i32) -> Result<BSTR> {
++        let p = self.0.read("range.GetText")?;
++        let text = &p.nodes[&self.0.node].text;
++        Ok(text.chars().take(max as usize).collect::<String>().as_str().into())
++    }
 +    fn GetChildren(&self) -> Result<*mut SAFEARRAY> {
-+        let (p, r) = self.read("range.GetChildren")?;
-+        let parent = p.enclosing(self.0.node, &r);
-+        let children: Vec<_> = p.nodes[&parent]
++        let p = self.0.read("range.GetChildren")?;
++        let items: Vec<_> = p.nodes[&self.0.node]
 +            .children
 +            .iter()
-+            .copied()
-+            .filter(|id| {
-+                let e = &p.nodes[id].extent;
-+                e.start < r.end && e.end > r.start
-+            })
-+            .map(|id| element(self.0.at(&p, id)))
++            .map(|&n| element(self.0.at(&p, n)))
 +            .collect();
-+        objects(&children)
++        objects(&items)
 +    }
-+
-+    fn GetBoundingRectangles(&self) -> Result<*mut SAFEARRAY> {
-+        let (p, r) = self.read("range.GetBoundingRectangles")?;
-+        let root = &p.nodes[&self.0.node];
-+        let mut rects = vec![];
-+        if root.children.is_empty() && p.visible(self.0.node) {
-+            rects.extend(root.rect);
-+        }
-+        for &id in &root.children {
-+            let n = &p.nodes[&id];
-+            if p.visible(id) && n.extent.start <= r.end && n.extent.end >= r.start {
-+                rects.extend(n.rect);
-+            }
-+        }
-+        array(VT_R8, rects.len(), |a, i| unsafe {
-+            SafeArrayPutElement(a, &i, std::ptr::from_ref(&rects[i as usize]).cast())
-+        })
-+    }
-+
-+    fn GetText(&self, max: i32) -> Result<BSTR> {
-+        let (p, r) = self.read("range.GetText")?;
-+        let text: String = p.nodes[&self.0.node].text[r].iter().take(max as usize).collect();
-+        Ok(text.as_str().into())
-+    }
-+
-+    fn GetAttributeValue(&self, key: UIA_TEXTATTRIBUTE_ID) -> Result<VARIANT> {
-+        let (p, r) = self.read("range.GetAttributeValue")?;
-+        let root = &p.nodes[&self.0.node];
-+        if key == UIA_LinkAttributeId {
-+            let id = p.enclosing(self.0.node, &r);
-+            if p.nodes[&id].control == UIA_HyperlinkControlTypeId {
-+                return Ok(span(self.0, p.nodes[&id].extent.clone()).cast::<IUnknown>()?.into());
-+            }
-+        }
-+        let mut result = None;
-+        for run in runs(&p, self.0.node, &r) {
-+            let value = attribute(&p.nodes[&run.0], root, key)?;
-+            if result.as_ref().is_some_and(|v| !same_attribute(v, &value)) {
-+                return unsafe { Ok(UiaGetReservedMixedAttributeValue()?.into()) };
-+            }
-+            result = Some(value);
-+        }
-+        match result {
-+            Some(v) => Ok(v),
-+            None => attribute(root, root, key),
-+        }
-+    }
-+
-+    fn FindAttribute(&self, key: UIA_TEXTATTRIBUTE_ID, value: &VARIANT, backward: BOOL) -> Result<ITextRangeProvider> {
-+        let (p, r) = self.read("range.FindAttribute")?;
-+        let root = &p.nodes[&self.0.node];
-+        let mut found = None;
-+        for (id, extent) in runs(&p, self.0.node, &r) {
-+            if same_attribute(&attribute(&p.nodes[&id], root, key)?, value) {
-+                found = Some(extent);
-+                if !backward.as_bool() {
-+                    break;
-+                }
-+            }
-+        }
-+        match found {
-+            Some(extent) => Ok(span(self.0, extent)),
-+            None => absent(),
-+        }
-+    }
-+
-+    fn FindText(&self, needle: &BSTR, backward: BOOL, ignore_case: BOOL) -> Result<ITextRangeProvider> {
-+        let (p, r) = self.read("range.FindText")?;
-+        let needle: Vec<_> = needle.to_string().chars().collect();
-+        if needle.is_empty() {
-+            return Err(E_INVALIDARG.into());
-+        }
-+        let mut windows = p.nodes[&self.0.node].text[r.clone()].windows(needle.len());
-+        let matches = |s: &[char]| {
-+            s.iter()
-+                .zip(&needle)
-+                .all(|(a, b)| a == b || (ignore_case.as_bool() && a.eq_ignore_ascii_case(b)))
-+        };
-+        let index = if backward.as_bool() {
-+            windows.rposition(matches)
-+        } else {
-+            windows.position(matches)
-+        };
-+        match index {
-+            Some(i) => Ok(span(self.0, r.start + i..r.start + i + needle.len())),
-+            None => absent(),
-+        }
-+    }
-+
-+    fn Select(&self) -> Result<()> {
-+        let (p, r) = self.read("range.Select")?;
-+        *p.nodes[&self.0.node].selection.lock().unwrap() = r;
-+        Ok(())
-+    }
-+
-+    fn AddToSelection(&self) -> Result<()> {
-+        self.0.read("range.AddToSelection")?;
-+        Err(HRESULT(UIA_E_INVALIDOPERATION as i32).into())
-+    }
-+
-+    fn RemoveFromSelection(&self) -> Result<()> {
-+        self.0.read("range.RemoveFromSelection")?;
-+        Err(HRESULT(UIA_E_INVALIDOPERATION as i32).into())
-+    }
-+
-+    fn ScrollIntoView(&self, _: BOOL) -> Result<()> {
-+        let (p, r) = self.read("range.ScrollIntoView")?;
-+        if p.visible(p.enclosing(self.0.node, &r)) {
-+            Ok(())
-+        } else {
-+            Err(E_NOTIMPL.into())
-+        }
++    unsupported! {
++        CompareEndpoints(TextPatternRangeEndpoint, Ref<ITextRangeProvider>, TextPatternRangeEndpoint) -> i32;
++        ExpandToEnclosingUnit(TextUnit) -> ();
++        FindAttribute(UIA_TEXTATTRIBUTE_ID, &VARIANT, BOOL) -> ITextRangeProvider;
++        FindText(&BSTR, BOOL, BOOL) -> ITextRangeProvider;
++        GetAttributeValue(UIA_TEXTATTRIBUTE_ID) -> VARIANT;
++        GetBoundingRectangles() -> *mut SAFEARRAY;
++        Move(TextUnit, i32) -> i32;
++        MoveEndpointByUnit(TextPatternRangeEndpoint, TextUnit, i32) -> i32;
++        MoveEndpointByRange(TextPatternRangeEndpoint, Ref<ITextRangeProvider>, TextPatternRangeEndpoint) -> ();
++        Select() -> ();
++        AddToSelection() -> ();
++        RemoveFromSelection() -> ();
++        ScrollIntoView(BOOL) -> ();
 +    }
 +}
-+
-+fn runs(p: &Page, owner: i64, r: &Extent) -> Vec<(i64, Extent)> {
-+    let root = &p.nodes[&owner];
-+    if root.children.is_empty() {
-+        return vec![(owner, r.clone())];
-+    }
-+    let mut runs = Vec::new();
-+    for &id in &root.children {
-+        let e = &p.nodes[&id].extent;
-+        let end = (e.end + 1).min(root.text.len());
-+        if r.is_empty() && (e.start..=e.end).contains(&r.start) {
-+            return vec![(id, r.clone())];
-+        }
-+        if e.start < r.end && end > r.start {
-+            runs.push((id, e.start.max(r.start)..end.min(r.end)));
-+        }
-+    }
-+    runs
-+}
-+
-+fn same_attribute(a: &VARIANT, b: &VARIANT) -> bool {
-+    if a.vt() == VT_UNKNOWN {
-+        return IUnknown::try_from(a).ok() == IUnknown::try_from(b).ok();
-+    }
-+    a.vt() == b.vt() && unsafe { VarCmp(a, b, 0, 0) == VARCMP_EQ }
-+}
-+
-+fn attribute(node: &Node, owner: &Node, key: UIA_TEXTATTRIBUTE_ID) -> Result<VARIANT> {
-+    let heading = (1..=6).contains(&node.level);
-+    Ok(match key {
-+        UIA_StyleIdAttributeId => if heading {
-+            StyleId_Heading1.0 + node.level - 1
-+        } else {
-+            StyleId_Normal.0
-+        }
-+        .into(),
-+        UIA_StyleNameAttributeId if heading => BSTR::from(format!("Heading {}", node.level).as_str()).into(),
-+        UIA_StyleNameAttributeId => "Normal".into(),
-+        UIA_FontWeightAttributeId => if heading { 700i32 } else { 400i32 }.into(),
-+        UIA_IsReadOnlyAttributeId => (owner.control != UIA_EditControlTypeId).into(),
-+        UIA_IsHiddenAttributeId
-+        | UIA_IsItalicAttributeId
-+        | UIA_IsSuperscriptAttributeId
-+        | UIA_IsSubscriptAttributeId => false.into(),
-+        UIA_CultureAttributeId => 1033i32.into(),
-+        UIA_UnderlineStyleAttributeId => i32::from(node.control == UIA_HyperlinkControlTypeId).into(),
-+        UIA_StrikethroughStyleAttributeId => 0i32.into(),
-+        _ => unsafe { UiaGetReservedNotSupportedValue()?.into() },
-+    })
-+}
-diff --git a/UI/Qt/TabBar.cpp b/UI/Qt/TabBar.cpp
-index bfa3a1d4c7d5b1596d05bed4153d19a943cde0b0..80cea4aa35a9f705873e9e5fe85063ea10e9c4b3 100644
---- a/UI/Qt/TabBar.cpp
-+++ b/UI/Qt/TabBar.cpp
-@@ -3638,6 +3638,10 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
-     m_vertical_tab_bar_column->setProperty(VERTICAL_TABS_RESIZE_HANDLE_ACTIVE_PROPERTY, false);
-     m_vertical_tab_bar_column->installEventFilter(this);
- #if defined(USE_DIRECTX)
-+    if (PageHost::trial_enabled()) {
-+        m_vertical_tab_bar_column->setAttribute(Qt::WA_DontCreateNativeAncestors);
-+        m_vertical_tab_bar_column->setAttribute(Qt::WA_NativeWindow);
-+    }
-     // The sidebar expands over the page on hover. The layer comes after the filter that paints the column, so that it
-     // sees the column's paints first.
-     new FloatingSurfaceLayer(*m_vertical_tab_bar_column, nullptr, 0);
 diff --git a/UI/Qt/WebContentView.cpp b/UI/Qt/WebContentView.cpp
-index 51b728c7f5fa0bf7555fadba384cdd7e27e49003..63f26ccbc6e7d619a443b4fd303413907ba2cfd2 100644
+index 51b728c7f5fa0bf7555fadba384cdd7e27e49003..b2c1e2fdbf7093a0cb2d15af9dedf87d8a11f55d 100644
 --- a/UI/Qt/WebContentView.cpp
 +++ b/UI/Qt/WebContentView.cpp
 @@ -75,6 +75,7 @@
@@ -1673,21 +1133,22 @@ index 51b728c7f5fa0bf7555fadba384cdd7e27e49003..63f26ccbc6e7d619a443b4fd30341390
      setAttribute(Qt::WA_InputMethodEnabled, true);
  
      // Push-based IME state (ViewImplementation::set_input_method_state) must nudge Qt to re-query inputMethodQuery().
-@@ -255,6 +259,13 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
+@@ -255,6 +259,14 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
      // after constructing it, which would replace one set here and leave the accessibility tree never requested.
      NavigationListener navigation_listener;
      navigation_listener.on_load_finish = [this](auto const&) {
 +#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
 +        if (has_page_provider()) {
 +            ++m_document_number;
-+            fetch_accessibility_tree();
++            if (!m_requested_accessibility_tree)
++                fetch_accessibility_tree();
 +            return;
 +        }
 +#endif
          // Reset the document-root focus gate so that *each* page navigation posts a fresh accessibility focus event on
          // the newly-loaded document. Otherwise, without this reset, only the *first* page load (often an empty default
          // page) would trigger the gate — and subsequent user-initiated navigations (type URL, Enter) would never let
-@@ -331,6 +342,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
+@@ -331,6 +343,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
          if (m_accessibility_manager->is_empty())
              return;
          m_accessibility_manager->set_focused_node(node_id);
@@ -1698,18 +1159,7 @@ index 51b728c7f5fa0bf7555fadba384cdd7e27e49003..63f26ccbc6e7d619a443b4fd30341390
  #if defined(Q_OS_MACOS)
          Ladybird::post_accessibility_focus_changed(this, node_id);
  #else
-@@ -2482,6 +2497,10 @@ void WebContentView::did_open_view()
-     emit crash_overlay_changed();
-     update_palette();
-     update_screen_rects();
-+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-+    if (has_page_provider())
-+        m_accessibility_manager->update_tree({}, 0);
-+#endif
-     // An accessibility tree requested while the tab had no view was never asked of a page.
-     m_requested_accessibility_tree = false;
-     m_accessibility_whole_tree_pending = false;
-@@ -3006,6 +3025,10 @@ void WebContentView::announce_accessibility_objects_arriving()
+@@ -3006,6 +3022,10 @@ void WebContentView::announce_accessibility_objects_arriving()
  // Tell Orca where the focus is: on the DOM element that holds it, or else on the document root.
  void WebContentView::announce_accessibility_focus()
  {
@@ -1720,7 +1170,7 @@ index 51b728c7f5fa0bf7555fadba384cdd7e27e49003..63f26ccbc6e7d619a443b4fd30341390
      // When a DOM element already holds the focus (an input the user was typing in before switching windows, e.g.),
      // that element is what regains it — so re-announce it. Moving the tree's focus to the document root instead would
      // have the input report focused=false and Orca's locus of focus leave the field: no typing echo and no field
-@@ -3025,6 +3048,10 @@ void WebContentView::announce_accessibility_focus()
+@@ -3025,6 +3045,10 @@ void WebContentView::announce_accessibility_focus()
  
  void WebContentView::did_update_accessibility_tree([[maybe_unused]] Optional<Vector<i64>> removed_ids)
  {
@@ -1731,7 +1181,7 @@ index 51b728c7f5fa0bf7555fadba384cdd7e27e49003..63f26ccbc6e7d619a443b4fd30341390
  #if defined(Q_OS_MACOS)
      // Only the first tree for a page announces the load. WebContent rebuilds the tree on DOM mutations too, and
      // announcing each of those would move VoiceOver's cursor back to the top of the page while the user is reading
-@@ -3743,6 +3770,10 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
+@@ -3743,6 +3767,10 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
  #if !defined(Q_OS_MACOS)
  QAccessibleInterface* WebContentView::accessibility_interface_for_node(i64 node_id)
  {
