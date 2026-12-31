@@ -1,7 +1,6 @@
 name: Certificates
 on:
-  push:
-    branches: [windows-screen-reader-trial]
+  workflow_dispatch:
 
 permissions:
   contents: read

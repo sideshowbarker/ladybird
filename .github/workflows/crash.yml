@@ -1,0 +1,121 @@
+name: Crash page
+on:
+  push:
+    branches: [windows-screen-reader-trial]
+
+permissions:
+  contents: read
+
+env:
+  BASE: 05bf0adb75d97876fca29f380bc0c6c8d9c4ee11
+  PYTHONUTF8: "1"
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 360
+    env:
+      SCCACHE_DIR: ${{ github.workspace }}\compiler
+      SCCACHE_CACHE_SIZE: 4G
+      SCCACHE_IDLE_TIMEOUT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: ready
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: runtime.zip
+          key: crash-${{ env.BASE }}-${{ hashFiles('crash.patch') }}
+      - name: Prepare source checkout
+        if: steps.ready.outputs.cache-hit != 'true'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - if: steps.ready.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: LadybirdBrowser/ladybird
+          ref: ${{ env.BASE }}
+          path: source
+          persist-credentials: false
+      - if: steps.ready.outputs.cache-hit != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - id: partial
+        if: steps.ready.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            source/Build/caches/vcpkg-binary-cache
+            compiler
+          key: partial-x64-${{ env.BASE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            partial-x64-${{ env.BASE }}-
+            partial-x64-
+      - name: Build the release runtime
+        id: compile
+        if: steps.ready.outputs.cache-hit != 'true'
+        timeout-minutes: 315
+        run: |
+          $build = Start-Process pwsh -ArgumentList '-NoProfile','-File','./build-crash.ps1' -NoNewWindow -PassThru
+          if (!$build.WaitForExit(305 * 60 * 1000)) {
+            taskkill /PID $build.Id /T /F
+            throw 'Build stopped after 305 minutes to save the caches'
+          }
+          exit $build.ExitCode
+      - name: Save completed packages and objects
+        if: always() && steps.compile.outcome != 'skipped' && steps.partial.outputs.cache-primary-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            source/Build/caches/vcpkg-binary-cache
+            compiler
+          key: ${{ steps.partial.outputs.cache-primary-key }}
+      - if: steps.ready.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: runtime.zip
+          key: ${{ steps.ready.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: runtime
+          path: runtime.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  check:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: ['1', '1.5']
+        path: [auto, cpu]
+    env:
+      QT_SCALE_FACTOR: ${{ matrix.scale }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}\target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: runtime
+      - name: Unpack and build the client
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          7z x -oruntime runtime.zip | Out-Null
+          New-Item -ItemType Directory results | Out-Null
+          python -m pip install pillow psutil
+          cargo build --locked --bin check -j 2
+      - name: Crash and recover
+        run: python -u crash.py ${{ matrix.path }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: results-${{ matrix.path }}-${{ matrix.scale }}
+          path: results

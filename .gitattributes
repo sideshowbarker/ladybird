@@ -1,3 +1,4 @@
 page.patch text eol=lf whitespace=-blank-at-eol
 certificates.patch text eol=lf whitespace=-blank-at-eol
 roots/*.cer binary
+crash.patch text eol=lf whitespace=-blank-at-eol
