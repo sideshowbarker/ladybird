@@ -1,6 +1,7 @@
 name: Certificates in the browser
 on:
-  workflow_dispatch:
+  push:
+    branches: [windows-screen-reader-trial]
 
 permissions:
   contents: read
@@ -109,9 +110,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           7z x -oruntime runtime.zip | Out-Null
           New-Item -ItemType Directory results | Out-Null
-          python -m pip install pillow psutil
+          python -m pip install pillow psutil cryptography
           cargo build --locked --bin check -j 2
-      - name: Load five sites
+      - name: Load the sites
         run: python -u certs.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
