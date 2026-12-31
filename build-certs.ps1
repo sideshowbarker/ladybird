@@ -11,7 +11,7 @@ choco install sccache pkgconfiglite -y --no-progress
 clang-cl --version
 if (!(clang-cl --version | Select-String 'clang version 22\.1\.8')) { throw 'Wrong compiler' }
 Set-Location source
-git apply --whitespace=nowarn ../crash.patch
+git apply --whitespace=nowarn ../certs.patch
 $env:LADYBIRD_SOURCE_DIR = "$PWD"
 $env:VCPKG_ROOT = "$PWD\Build\vcpkg-release"
 $env:VCPKG_MAX_CONCURRENCY = '4'

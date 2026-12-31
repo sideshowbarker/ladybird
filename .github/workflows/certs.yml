@@ -1,4 +1,4 @@
-name: Crash page
+name: Certificates in the browser
 on:
   push:
     branches: [windows-screen-reader-trial]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 env:
-  BASE: 05bf0adb75d97876fca29f380bc0c6c8d9c4ee11
+  BASE: 17b1a6d74e0ec4fe892fd7e7d7fcd90090b1f3bf
   PYTHONUTF8: "1"
 
 jobs:
@@ -26,7 +26,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: runtime.zip
-          key: crash-${{ env.BASE }}-${{ hashFiles('crash.patch') }}
+          key: certs-${{ env.BASE }}-${{ hashFiles('certs.patch') }}
       - name: Prepare source checkout
         if: steps.ready.outputs.cache-hit != 'true'
         run: |
@@ -59,7 +59,7 @@ jobs:
         if: steps.ready.outputs.cache-hit != 'true'
         timeout-minutes: 315
         run: |
-          $build = Start-Process pwsh -ArgumentList '-NoProfile','-File','./build-crash.ps1' -NoNewWindow -PassThru
+          $build = Start-Process pwsh -ArgumentList '-NoProfile','-File','./build-certs.ps1' -NoNewWindow -PassThru
           if (!$build.WaitForExit(305 * 60 * 1000)) {
             taskkill /PID $build.Id /T /F
             throw 'Build stopped after 305 minutes to save the caches'
@@ -93,8 +93,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scale: ['1', '1.5']
-        path: [auto, cpu]
+        scale: ['1']
+        path: [auto]
     env:
       QT_SCALE_FACTOR: ${{ matrix.scale }}
       CARGO_TARGET_DIR: ${{ github.workspace }}\target
@@ -112,8 +112,8 @@ jobs:
           New-Item -ItemType Directory results | Out-Null
           python -m pip install pillow psutil
           cargo build --locked --bin check -j 2
-      - name: Crash and recover
-        run: python -u crash.py ${{ matrix.path }}
+      - name: Load five sites
+        run: python -u certs.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
