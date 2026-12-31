@@ -1,0 +1,578 @@
+diff --git a/Libraries/LibWebView/Rust/src/reports/crash_report.rs b/Libraries/LibWebView/Rust/src/reports/crash_report.rs
+index 98b0bd90d51..3cf3cf86ff1 100644
+--- a/Libraries/LibWebView/Rust/src/reports/crash_report.rs
++++ b/Libraries/LibWebView/Rust/src/reports/crash_report.rs
+@@ -400,6 +400,22 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_failed_allocation_identifies_the_failure_in_the_review() {
++        let mut crash = crash();
++        crash.captured = Some(CapturedCrash {
++            failure_kind: 7,
++            failure_message: b"4096 bytes",
++            ..Default::default()
++        });
++        let text = crash.write_report();
++        let diagnostics = CrashReportDiagnostics::parse(&text);
++        assert_eq!(
++            diagnostics.failure(),
++            Some(("Last failed Rust allocation", "4096 bytes"))
++        );
++    }
++
+     #[test]
+     fn a_recorded_crash_reads_back_as_it_was_written() {
+         let mut crash = crash();
+diff --git a/Tests/LibCore/CMakeLists.txt b/Tests/LibCore/CMakeLists.txt
+index 1230d9c5951..e66bafa83ae 100644
+--- a/Tests/LibCore/CMakeLists.txt
++++ b/Tests/LibCore/CMakeLists.txt
+@@ -57,9 +57,11 @@ if (WIN32)
+         add_custom_command(OUTPUT "${rust_test_library}"
+             COMMAND ${CMAKE_COMMAND} -E env "CARGO_PKG_NAME=${crate_name}"
+                 ${RUST_RUSTC} --edition=2024 --crate-type=staticlib --crate-name=${crate_name}
+-                -Cpanic=${panic_strategy} -Cdebuginfo=1
++                -Cpanic=${panic_strategy} -Cdebuginfo=1 --cfg ladybird_links_ak
+                 "${rust_crash_report_source}" -o "${rust_test_library}"
+             DEPENDS "${rust_crash_report_source}" "${LADYBIRD_SOURCE_DIR}/Libraries/RustPanic.rs"
++                "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/domain.rs"
++                "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/runtime.rs"
+             VERBATIM)
+         add_custom_target(TestLibCoreCrashHandlerRust_${panic_strategy} DEPENDS "${rust_test_library}")
+ 
+diff --git a/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp b/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp
+index 1a6e020674f..26bf4dd40dd 100644
+--- a/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp
++++ b/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp
+@@ -157,9 +157,8 @@ TEST_CASE(breakpoint_is_recorded)
+     expect_frame_in_crash_function(crash, 0);
+ }
+ 
+-TEST_CASE(abort_is_recorded)
++static void expect_abort(ChildCrash const& crash)
+ {
+-    auto crash = run_child("abort"sv);
+     EXPECT_EQ(crash.exit_code, abort_exit_code);
+     if (!crash.header.has_value()) {
+         FAIL("The child left no crash record");
+@@ -171,6 +170,38 @@ TEST_CASE(abort_is_recorded)
+     expect_no_paths(crash);
+ }
+ 
++TEST_CASE(abort_is_recorded)
++{
++    expect_abort(run_child("abort"sv));
++}
++
++TEST_CASE(rust_abort_is_recorded)
++{
++    expect_abort(run_child("rust-abort"sv, "TestLibCoreCrashHandlerChild_abort"sv));
++}
++
++TEST_CASE(rust_allocation_failure_records_the_worker_stack)
++{
++    auto crash = run_child("rust-allocation"sv, "TestLibCoreCrashHandlerChild_abort"sv);
++    EXPECT_EQ(crash.exit_code, fast_fail_exit_code);
++    if (!crash.header.has_value()) {
++        FAIL("The child left no crash record");
++        return;
++    }
++    EXPECT_EQ(crash.header->signal, 0);
++    EXPECT(any_of(crash.frames, [&](auto const& frame) { return is_in_executable(crash, frame); }));
++    expect_no_paths(crash);
++}
++
++TEST_CASE(a_trap_replaces_a_recovered_allocation_failure)
++{
++    auto crash = run_child("rust-recovered-trap"sv, "TestLibCoreCrashHandlerChild_abort"sv);
++    if (!expect_exception(crash, static_cast<u32>(EXCEPTION_ILLEGAL_INSTRUCTION)))
++        return;
++    EXPECT_EQ(crash.header->assertion.kind, FailureKind::None);
++    expect_frame_in_crash_function(crash, 0);
++}
++
+ TEST_CASE(verification_failure_keeps_its_text_and_location)
+ {
+     auto crash = run_child("verify"sv);
+diff --git a/Tests/LibCore/WindowsCrashHandlerChild.cpp b/Tests/LibCore/WindowsCrashHandlerChild.cpp
+index a12fae1fe32..2486eece018 100644
+--- a/Tests/LibCore/WindowsCrashHandlerChild.cpp
++++ b/Tests/LibCore/WindowsCrashHandlerChild.cpp
+@@ -76,6 +76,20 @@ int main(int argc, char** argv)
+         test_rust_panic(5);
+     else if (mode == "rust-cannot-unwind"sv)
+         test_rust_panic(7);
++    else if (mode == "rust-abort"sv)
++        test_rust_panic(8);
++    else if (mode == "rust-allocation"sv)
++        test_rust_panic(9);
++    else if (mode == "rust-reallocation"sv)
++        test_rust_panic(11);
++    else if (mode == "rust-recovered"sv || mode == "rust-recovered-trap"sv) {
++        test_rust_panic(10);
++        if (mode == "rust-recovered-trap"sv) {
++            print_relative_address(reinterpret_cast<void const*>(&trap));
++            trap();
++        }
++        return 0;
++    }
+ #endif
+     return 1;
+ }
+diff --git a/Tests/LibWebView/CMakeLists.txt b/Tests/LibWebView/CMakeLists.txt
+index 59d22eb023a..2c2baa11161 100644
+--- a/Tests/LibWebView/CMakeLists.txt
++++ b/Tests/LibWebView/CMakeLists.txt
+@@ -167,7 +167,7 @@ endif()
+ if (WIN32)
+     list(APPEND TEST_SOURCES TestCrashReportStore.cpp TestCrashReportWindows.cpp)
+ 
+-    add_dependencies(TestLibWebView TestLibCoreCrashHandlerChild)
++    add_dependencies(TestLibWebView TestLibCoreCrashHandlerChild TestLibCoreCrashHandlerChild_abort)
+ endif()
+ 
+ if ((APPLE AND NOT IOS) OR LINUX)
+@@ -316,9 +316,11 @@ if (APPLE OR LINUX)
+         add_custom_command(OUTPUT "${rust_test_library}"
+             COMMAND ${CMAKE_COMMAND} -E env "CARGO_PKG_NAME=${ARG_CRATE_NAME}"
+                 ${RUST_RUSTC} --edition=2024 --crate-type=staticlib --crate-name=${ARG_CRATE_NAME}
+-                -Cpanic=${panic_strategy} -Cdebuginfo=1
++                -Cpanic=${panic_strategy} -Cdebuginfo=1 --cfg ladybird_links_ak
+                 "${CMAKE_CURRENT_SOURCE_DIR}/RustCrashReport.rs" -o "${rust_test_library}"
+             DEPENDS RustCrashReport.rs "${LADYBIRD_SOURCE_DIR}/Libraries/RustPanic.rs"
++                "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/domain.rs"
++                "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/runtime.rs"
+             VERBATIM)
+         add_custom_target(${ARG_CRATE_NAME}_build DEPENDS "${rust_test_library}")
+         ladybird_test(TestRustCrashReport.cpp LibWebView NAME TestRustCrashReport_${panic_strategy}
+@@ -330,6 +332,9 @@ if (APPLE OR LINUX)
+             target_link_options(TestRustCrashReport_${panic_strategy} PRIVATE "LINKER:--exclude-libs,${rust_test_library_name}")
+         endif()
+         set_tests_properties(TestRustCrashReport_${panic_strategy} PROPERTIES TIMEOUT 60)
++        if (ENABLE_ADDRESS_SANITIZER)
++            set_property(TEST TestRustCrashReport_${panic_strategy} APPEND PROPERTY ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::allocator_may_return_null=1")
++        endif()
+         add_dependencies(TestRustCrashReport_${panic_strategy} ${ARG_CRATE_NAME}_build)
+         if (panic_strategy STREQUAL "unwind")
+             target_compile_definitions(TestRustCrashReport_${panic_strategy} PRIVATE TEST_RUST_UNWIND=1)
+diff --git a/Tests/LibWebView/RustCrashReport.rs b/Tests/LibWebView/RustCrashReport.rs
+index 6515e21846a..f5361ac8110 100644
+--- a/Tests/LibWebView/RustCrashReport.rs
++++ b/Tests/LibWebView/RustCrashReport.rs
+@@ -4,6 +4,15 @@
+  * SPDX-License-Identifier: BSD-2-Clause
+  */
+ 
++#[path = "../../Libraries/LibAllocator/src/domain.rs"]
++mod domain;
++#[path = "../../Libraries/LibAllocator/src/runtime.rs"]
++mod runtime;
++use domain::Domain;
++
++#[global_allocator]
++static ALLOCATOR: runtime::Global = runtime::Global;
++
+ #[path = "../../Libraries/RustPanic.rs"]
+ mod rust_panic;
+ 
+@@ -35,6 +44,26 @@ pub extern "C" fn test_rust_panic(mode: u8) {
+             }
+             cannot_unwind();
+         }
++        8 => std::process::abort(),
++        9 => {
++            let _ = std::thread::spawn(|| {
++                std::hint::black_box(Vec::<u8>::with_capacity(std::hint::black_box(1 << 60)));
++            })
++            .join();
++        }
++        10 => {
++            let mut bytes = Vec::<u8>::new();
++            assert!(std::hint::black_box(bytes.try_reserve_exact(1 << 60)).is_err());
++            std::hint::black_box(bytes);
++        }
++        11 => {
++            let mut bytes = Vec::<u8>::with_capacity(16);
++            for _ in 0..64 {
++                assert!(std::hint::black_box(bytes.try_reserve_exact(1 << 60)).is_err());
++            }
++            bytes.reserve_exact(std::hint::black_box(1 << 59));
++            std::hint::black_box(bytes);
++        }
+         _ => unreachable!(),
+     }
+ }
+diff --git a/Tests/LibWebView/TestCrashReportWindows.cpp b/Tests/LibWebView/TestCrashReportWindows.cpp
+index 5248413998e..9dbdeec7342 100644
+--- a/Tests/LibWebView/TestCrashReportWindows.cpp
++++ b/Tests/LibWebView/TestCrashReportWindows.cpp
+@@ -9,6 +9,7 @@
+ #include <AK/CharacterTypes.h>
+ #include <AK/LexicalPath.h>
+ #include <AK/ScopeGuard.h>
++#include <LibCore/CrashReportData.h>
+ #include <LibCore/DirIterator.h>
+ #include <LibCore/File.h>
+ #include <LibCore/Process.h>
+@@ -43,17 +44,18 @@ static Vector<ByteString> report_paths()
+     return paths;
+ }
+ 
+-static ByteString child_path()
++static ByteString child_path(StringView mode)
+ {
+     auto directory = LexicalPath::dirname(MUST(Core::System::current_executable_path()));
+-    return LexicalPath::join(directory, "TestLibCoreCrashHandlerChild.exe"sv).string();
++    auto executable = mode.starts_with("rust-"sv) ? "TestLibCoreCrashHandlerChild_abort.exe"sv : "TestLibCoreCrashHandlerChild.exe"sv;
++    return LexicalPath::join(directory, executable).string();
+ }
+ 
+ static u32 crash_child(WebView::CrashReport& report, StringView mode)
+ {
+     Vector<ByteString> arguments { ByteString { mode } };
+     Core::ProcessSpawnOptions options {
+-        .executable = child_path(),
++        .executable = child_path(mode),
+         .arguments = arguments,
+         .standard_output = Core::StandardStream::null_device(),
+         .standard_error = Core::StandardStream::null_device(),
+@@ -120,6 +122,38 @@ TEST_CASE(an_abort_is_reported_with_its_signal)
+     expect_no_paths(text);
+ }
+ 
++TEST_CASE(rust_allocation_failures_include_the_requested_size)
++{
++    for (auto mode : { "rust-allocation"sv, "rust-reallocation"sv }) {
++        cleanup();
++        ScopeGuard guard = cleanup;
++        auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
++        auto exit_code = crash_child(*report, mode);
++        EXPECT_EQ(exit_code, static_cast<u32>(STATUS_STACK_BUFFER_OVERRUN));
++        auto text = saved_report_text(*report, exit_code);
++        EXPECT(text.contains(mode == "rust-allocation"sv ? "Last failed Rust allocation: 1152921504606846976 bytes"sv : "Last failed Rust allocation: 576460752303423488 bytes"sv));
++        EXPECT(has_identified_frame(text));
++        expect_no_paths(text);
++    }
++}
++
++TEST_CASE(recovering_from_a_failed_allocation_is_not_a_crash)
++{
++    cleanup();
++    ScopeGuard guard = cleanup;
++    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
++    auto exit_code = crash_child(*report, "rust-recovered"sv);
++    EXPECT_EQ(exit_code, 0u);
++    Core::CrashReportData::ReportHeader header;
++    OVERLAPPED offset {};
++    DWORD read = 0;
++    VERIFY(ReadFile(report->handle().native(), &header, sizeof(header), &read, &offset));
++    EXPECT_EQ(read, sizeof(header));
++    EXPECT_EQ(header.magic, Core::CrashReportData::report_magic);
++    MUST(report->save(static_cast<int>(exit_code), test_directory()));
++    EXPECT(report_paths().is_empty());
++}
++
+ TEST_CASE(a_failed_verification_is_reported_with_its_text)
+ {
+     cleanup();
+diff --git a/Tests/LibWebView/TestRustCrashReport.cpp b/Tests/LibWebView/TestRustCrashReport.cpp
+index 897cdbb6671..c288b3b64f2 100644
+--- a/Tests/LibWebView/TestRustCrashReport.cpp
++++ b/Tests/LibWebView/TestRustCrashReport.cpp
+@@ -20,6 +20,11 @@ enum class PanicMode : u8 {
+     RecoveredThenFatal,
+     WorkerFatal,
+     NonStringPayload,
++    CannotUnwind,
++    Abort,
++    AllocationFailure,
++    RecoveredAllocation,
++    ReallocationFailure,
+ };
+ 
+ enum class NativeCrash {
+@@ -47,6 +52,40 @@ static ByteString run_panic(PanicMode mode, NativeCrash native_crash = NativeCra
+     return text.release_value();
+ }
+ 
++TEST_CASE(rust_abort_has_a_native_stack)
++{
++    auto text = run_panic(PanicMode::Abort);
++    EXPECT(text.contains("Captured signal: SIGABRT"sv));
++    EXPECT(text.contains("#1 "sv));
++}
++
++TEST_CASE(rust_allocation_failure_on_a_worker_includes_the_size)
++{
++    auto text = run_panic(PanicMode::AllocationFailure);
++    EXPECT(text.contains("Last failed Rust allocation: 1152921504606846976 bytes"sv));
++    EXPECT(text.contains("#1 "sv));
++}
++
++TEST_CASE(rust_reallocation_failure_replaces_recovered_failures)
++{
++    auto text = run_panic(PanicMode::ReallocationFailure);
++    EXPECT(text.contains("Last failed Rust allocation: 576460752303423488 bytes"sv));
++    EXPECT(text.contains("#1 "sv));
++}
++
++TEST_CASE(recovered_rust_allocation_failure_is_not_a_crash)
++{
++    EXPECT(run_panic(PanicMode::RecoveredAllocation).is_empty());
++}
++
++TEST_CASE(recovered_rust_allocation_failure_does_not_contaminate_a_native_crash)
++{
++    auto text = run_panic(PanicMode::RecoveredAllocation, NativeCrash::Yes);
++    EXPECT(text.contains("Captured signal: SIGSEGV"sv));
++    EXPECT(!text.contains("Last failed Rust allocation"sv));
++    EXPECT(text.contains("#1 "sv));
++}
++
+ TEST_CASE(rust_panic_message_and_source_location)
+ {
+     auto text = run_panic(PanicMode::Fatal);
+diff --git a/Tests/UI/Qt/CMakeLists.txt b/Tests/UI/Qt/CMakeLists.txt
+index f8a4a46dd8e..422f49a1c21 100644
+--- a/Tests/UI/Qt/CMakeLists.txt
++++ b/Tests/UI/Qt/CMakeLists.txt
+@@ -27,6 +27,10 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
+ )
+ 
+ if (WIN32)
++    ladybird_test("TestHyperlinkLabelWindows.cpp" UI/Qt LIBS ladybird_impl user32)
++    add_dependencies(TestHyperlinkLabelWindows ladybird)
++    set_tests_properties(TestHyperlinkLabelWindows PROPERTIES TIMEOUT 30)
++
+     add_executable(ExternalURLHandlerHelper ExternalURLHandlerHelper.cpp)
+     target_link_libraries(ExternalURLHandlerHelper PRIVATE Qt::Core)
+     ladybird_windows_bin(ExternalURLHandlerHelper CONSOLE)
+diff --git a/Tests/UI/Qt/TestBrowserUI.cpp b/Tests/UI/Qt/TestBrowserUI.cpp
+index 405a61fad5e..a58ccf46a57 100644
+--- a/Tests/UI/Qt/TestBrowserUI.cpp
++++ b/Tests/UI/Qt/TestBrowserUI.cpp
+@@ -273,6 +273,33 @@ static void expect_override_cursor(Qt::CursorShape shape)
+     EXPECT(cursor && cursor->shape() == shape);
+ }
+ 
++TEST_CASE(hovered_link_follows_the_page_and_disappears_with_it)
++{
++    auto& window = Application::the().new_window({ URL::about_blank() });
++    auto& view = window.view();
++    VERIFY(QTest::qWaitFor([&] { return view.isVisible() && !view.is_loading(); }));
++    auto url = URL::Parser::basic_parse("https://example.com/link"sv).release_value();
++    view.on_link_hover(url);
++    QLabel* label = nullptr;
++    for (auto* candidate : window.findChildren<QLabel*>()) {
++        if (candidate->text() == "https://example.com/link")
++            label = candidate;
++    }
++    VERIFY(label && label->isVisible());
++    auto bottom = [](QWidget& widget) { return widget.mapToGlobal(widget.rect().bottomLeft()).y(); };
++    EXPECT_EQ(bottom(*label), bottom(view));
++    view.resize(view.width(), view.height() - 50);
++    EXPECT_EQ(bottom(*label), bottom(view));
++    view.on_link_unhover();
++    EXPECT(!label->isVisible());
++    view.on_link_hover(url);
++    EXPECT(label->isVisible());
++    window.hide();
++    EXPECT(!label->isVisible());
++    view.on_link_hover(url);
++    EXPECT(!label->isVisible());
++}
++
+ TEST_CASE(resize_cursor_follows_the_pointer_between_windows)
+ {
+     move_real_pointer_off_windows();
+diff --git a/Tests/UI/Qt/TestHyperlinkLabelWindows.cpp b/Tests/UI/Qt/TestHyperlinkLabelWindows.cpp
+new file mode 100644
+index 00000000000..0ecbd7d0663
+--- /dev/null
++++ b/Tests/UI/Qt/TestHyperlinkLabelWindows.cpp
+@@ -0,0 +1,61 @@
++/*
++ * Copyright (c) 2027-present, the Ladybird developers.
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#include <LibTest/TestCase.h>
++#include <UI/Qt/Tab.h>
++
++#include <QApplication>
++#include <QSet>
++#include <QWidget>
++
++#include <AK/Windows.h>
++
++static bool is_above(QWidget& front, QWidget& back)
++{
++    auto target = reinterpret_cast<HWND>(back.winId());
++    QSet<HWND> visited;
++    for (auto window = reinterpret_cast<HWND>(front.winId()); window && !visited.contains(window); window = GetWindow(window, GW_HWNDNEXT)) {
++        if (window == target)
++            return true;
++        visited.insert(window);
++    }
++    return false;
++}
++
++TEST_CASE(showing_a_hovered_link_leaves_the_windows_in_order)
++{
++    qputenv("QT_QPA_PLATFORM", "windows");
++    int argc = 1;
++    char name[] = "TestHyperlinkLabelWindows";
++    char* argv[] = { name, nullptr };
++    QApplication application(argc, argv);
++
++    QWidget back;
++    back.setGeometry(50, 50, 400, 300);
++    Ladybird::HyperlinkLabel label(&back);
++    label.hide();
++    label.setText("https://example.com/");
++    label.setGeometry(0, 270, 200, 30);
++    back.show();
++    QWidget front;
++    front.setGeometry(100, 150, 400, 300);
++    front.show();
++    front.raise();
++    application.processEvents();
++    VERIFY(is_above(front, back));
++    auto* active = application.activeWindow();
++
++    label.raise();
++    label.show();
++    application.processEvents();
++    EXPECT(is_above(front, back));
++    EXPECT_EQ(application.activeWindow(), active);
++    EXPECT(label.isVisible());
++    EXPECT_EQ(label.window(), &back);
++    EXPECT(!back.childAt(label.geometry().center()));
++    back.hide();
++    EXPECT(!label.isVisible());
++}
+diff --git a/Tests/UI/Qt/TestWebCompatReportReview.cpp b/Tests/UI/Qt/TestWebCompatReportReview.cpp
+index fe29c0b2003..2f216b29fc7 100644
+--- a/Tests/UI/Qt/TestWebCompatReportReview.cpp
++++ b/Tests/UI/Qt/TestWebCompatReportReview.cpp
+@@ -4,19 +4,24 @@
+  * SPDX-License-Identifier: BSD-2-Clause
+  */
+ 
++#include <AK/ScopeGuard.h>
+ #include <AK/Vector.h>
+ #include <LibTest/TestCase.h>
+ #include <LibURL/Parser.h>
+ #include <LibWebView/Settings.h>
++#include <UI/Qt/CrashReportReviewWidget.h>
+ #include <UI/Qt/Theme.h>
+ #include <UI/Qt/WebCompatReportReview.h>
+ 
+ #include <QAbstractButton>
++#include <QApplication>
+ #include <QCheckBox>
+ #include <QCoreApplication>
+ #include <QLabel>
+ #include <QPlainTextEdit>
+ #include <QPushButton>
++#include <QStyle>
++#include <QStyleOptionButton>
+ 
+ using Ladybird::WebCompatReportReview;
+ using WebView::ReportSubmission;
+@@ -48,6 +53,92 @@ static T& child(QWidget& widget, char const* name)
+     return *child;
+ }
+ 
++static void for_each_report_check_box(auto check)
++{
++    ScopeGuard restore_theme = [] { Ladybird::Theme::set_interface_theme(WebView::ThemePreference::System); };
++    for (auto theme : { WebView::ThemePreference::Light, WebView::ThemePreference::Dark }) {
++        Ladybird::Theme::set_interface_theme(theme);
++        QWidget overlay;
++        auto palette = Ladybird::Theme::interface_palette(overlay.palette());
++        palette.setColor(QPalette::Accent, QColor(0, 120, 215));
++        overlay.setPalette(palette);
++        WebCompatReportReview review { test_page(), {}, &overlay };
++        review.set_page_dumps("Layout tree"_string);
++        review.set_platform_features("Graphics");
++        Ladybird::CrashReportReviewWidget crash { QStringLiteral("Reload page"), &overlay };
++        QCheckBox* boxes[] = {
++            &child<QCheckBox>(review, "WebCompatReportIncludePageDumps"),
++            &child<QCheckBox>(review, "WebCompatReportIncludePlatformFeatures"),
++            &child<QCheckBox>(crash, "CrashReportIncludeWebsite"),
++        };
++        // The Windows 11 style animates the check if it has already painted the unchecked box.
++        for (auto* box : boxes)
++            box->setChecked(true);
++        overlay.show();
++        for (auto* box : boxes)
++            check(*box);
++    }
++}
++
++TEST_CASE(report_check_boxes_keep_the_theme_and_leave_the_indicator_to_the_style)
++{
++    for_each_report_check_box([](QCheckBox& box) {
++        for (auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled }) {
++            EXPECT(!box.palette().isBrushSet(group, QPalette::Button));
++            EXPECT_EQ(box.palette().color(group, QPalette::Window).lightness() < 128, Ladybird::Theme::is_dark());
++            EXPECT_EQ(box.palette().color(group, QPalette::WindowText), box.parentWidget()->palette().color(group, QPalette::WindowText));
++        }
++    });
++}
++
++#if defined(AK_OS_WINDOWS)
++TEST_CASE(windows11_draws_a_visible_check_in_report_check_boxes)
++{
++    auto previous_style = QApplication::style()->name();
++    if (!QApplication::setStyle("windows11")) {
++        warnln("Skipping report checkbox rendering because the windows11 style isn't available.");
++        return;
++    }
++    ScopeGuard restore_style = [&] { VERIFY(QApplication::setStyle(previous_style)); };
++
++    for_each_report_check_box([](QCheckBox& box) {
++        auto render = [&] {
++            QImage image(box.size(), QImage::Format_RGB32);
++            image.fill(Qt::transparent);
++            box.render(&image);
++            return image;
++        };
++        auto checked = render();
++        box.setChecked(false);
++        auto unchecked = render();
++        QStyleOptionButton option;
++        option.initFrom(&box);
++        auto indicator = box.style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, &box);
++        auto inside = indicator.adjusted(4, 4, -4, -4);
++        VERIFY(!inside.isEmpty() && checked.rect().contains(inside));
++        auto const fill = box.palette().color(QPalette::Accent);
++        auto const mark = box.palette().color(QPalette::Window);
++        auto is_mark = [&](QColor pixel) {
++            return qAbs(pixel.red() - mark.red()) < 40 && qAbs(pixel.green() - mark.green()) < 40 && qAbs(pixel.blue() - mark.blue()) < 40;
++        };
++        int fill_pixels = 0;
++        int mark_pixels = 0;
++        for (int y = inside.top(); y <= inside.bottom(); ++y) {
++            for (int x = inside.left(); x <= inside.right(); ++x) {
++                EXPECT_EQ(unchecked.pixelColor(x, y), mark);
++                auto pixel = checked.pixelColor(x, y);
++                if (pixel == fill)
++                    ++fill_pixels;
++                if (is_mark(pixel))
++                    ++mark_pixels;
++            }
++        }
++        EXPECT(fill_pixels > 0);
++        EXPECT(mark_pixels > 0);
++    });
++}
++#endif
++
+ TEST_CASE(the_review_shows_the_website_and_the_selected_screenshot)
+ {
+     WebCompatReportReview review { test_page(), test_screenshot(), nullptr };

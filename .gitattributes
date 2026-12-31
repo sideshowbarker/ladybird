@@ -3,3 +3,5 @@ certificates.patch text eol=lf whitespace=-blank-at-eol
 roots/*.cer binary
 crash.patch text eol=lf whitespace=-blank-at-eol
 certs.patch text eol=lf whitespace=-blank-at-eol
+fixes-tests.patch text eol=lf whitespace=-blank-at-eol
+fixes.patch text eol=lf whitespace=-blank-at-eol

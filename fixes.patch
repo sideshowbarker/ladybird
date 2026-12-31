@@ -1,0 +1,1097 @@
+diff --git a/AK/AssertionFailure.h b/AK/AssertionFailure.h
+index 12f272c2c3b..843231cb076 100644
+--- a/AK/AssertionFailure.h
++++ b/AK/AssertionFailure.h
+@@ -53,9 +53,13 @@ using RustPanicCallback = void (*)(char const* message);
+ 
+ void set_rust_panic_callback(RustPanicCallback);
+ 
++using RustAllocationFailureCallback = void (*)(size_t);
++void set_rust_allocation_failure_callback(RustAllocationFailureCallback);
++
+ }
+ 
+ extern "C" void ladybird_rust_panic(u8 const*, size_t, u8 const*, size_t, u32, u32, bool (*)());
+ extern "C" void ladybird_rust_panic_hook_returned();
+ extern "C" void ladybird_rust_panic_may_abort();
+ extern "C" void ladybird_rust_panic_will_abort();
++extern "C" void ladybird_rust_allocation_failed(size_t);
+diff --git a/AK/Rust/src/abort.rs b/AK/Rust/src/abort.rs
+new file mode 100644
+index 00000000000..2ac2a53315b
+--- /dev/null
++++ b/AK/Rust/src/abort.rs
+@@ -0,0 +1,26 @@
++/*
++ * Copyright (c) 2027-present, the Ladybird developers.
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#[cfg(all(ladybird_links_ak, unix))]
++unsafe extern "C" {
++    fn ladybird_rust_allocation_failed(size: usize);
++}
++
++/// On Windows, only the C runtime's abort raises SIGABRT for the crash handler.
++#[cold]
++pub fn abort() -> ! {
++    unsafe extern "C" {
++        #[link_name = "abort"]
++        fn c_abort() -> !;
++    }
++    #[cfg(all(ladybird_links_ak, unix))]
++    // SAFETY: Zero clears a recovered failure so SIGABRT reports only this abort.
++    unsafe {
++        ladybird_rust_allocation_failed(0);
++    }
++    // SAFETY: abort has no preconditions.
++    unsafe { c_abort() }
++}
+diff --git a/AK/Rust/src/lib.rs b/AK/Rust/src/lib.rs
+index bca06820c14..42734bd9b4f 100644
+--- a/AK/Rust/src/lib.rs
++++ b/AK/Rust/src/lib.rs
+@@ -6,6 +6,7 @@
+ 
+ //! Rust views of shared AK data structures.
+ 
++mod abort;
+ pub mod base64;
+ pub mod character_types;
+ mod column;
+@@ -59,6 +60,7 @@ mod zone;
+ mod zone_bit_set;
+ mod zone_map;
+ 
++pub use abort::abort;
+ pub use column::{Column, ColumnFull};
+ pub use fast_hash::FastHasher;
+ pub use generic_lexer::GenericLexer;
+@@ -1821,7 +1823,7 @@ pub unsafe fn reference_utf16_string(raw: usize) {
+     // after an invalid increment.
+     let old_count = header.reference_count.fetch_add(1, Ordering::Relaxed);
+     if old_count == 0 || old_count > i32::MAX as u32 {
+-        std::process::abort();
++        abort();
+     }
+ }
+ 
+diff --git a/AK/kmalloc.cpp b/AK/kmalloc.cpp
+index d2854e803a1..0eb0dc27c2d 100644
+--- a/AK/kmalloc.cpp
++++ b/AK/kmalloc.cpp
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <AK/AllocationTrace.h>
++#include <AK/AssertionFailure.h>
+ #include <AK/Checked.h>
+ #include <AK/FFIHelpers.h>
+ #include <AK/Platform.h>
+@@ -20,6 +21,7 @@ void ladybird_allocator_free(void*);
+ size_t ladybird_allocator_usable_size(void const*);
+ void ladybird_allocator_collect(bool force);
+ void ladybird_allocator_did_fork();
++void ladybird_allocator_set_rust_allocation_failure_callback(AK::RustAllocationFailureCallback);
+ }
+ 
+ // Linux packages can run on a kernel with a different page size from
+@@ -51,7 +53,30 @@ namespace Trace = AK::AllocationTrace;
+ // alignof(max_align_t).
+ static constexpr size_t default_alignment = max(alignof(max_align_t), static_cast<size_t>(__STDCPP_DEFAULT_NEW_ALIGNMENT__));
+ 
+-static void* allocate([[maybe_unused]] HeapPartition partition, size_t size, size_t alignment)
++static AK::RustAllocationFailureCallback s_rust_allocation_failure_callback;
++
++void AK::set_rust_allocation_failure_callback(RustAllocationFailureCallback callback)
++{
++#ifdef ENABLE_LADYBIRD_ALLOCATOR
++    ladybird_allocator_set_rust_allocation_failure_callback(callback);
++#endif
++    __atomic_store_n(&s_rust_allocation_failure_callback, callback, __ATOMIC_RELEASE);
++}
++
++void ladybird_rust_allocation_failed(size_t size)
++{
++    if (auto callback = __atomic_load_n(&s_rust_allocation_failure_callback, __ATOMIC_ACQUIRE))
++        callback(size);
++}
++
++static void* system_allocation_result(HeapPartition partition, size_t size, void* pointer)
++{
++    if (!pointer && (partition == HeapPartition::Rust || partition == HeapPartition::RustUnaligned))
++        ladybird_rust_allocation_failed(size);
++    return pointer;
++}
++
++static void* allocate(HeapPartition partition, size_t size, size_t alignment)
+ {
+ #ifdef ENABLE_LADYBIRD_ALLOCATOR
+     // NB: This checks the alignment itself.
+@@ -63,18 +88,18 @@ static void* allocate([[maybe_unused]] HeapPartition partition, size_t size, siz
+ #if defined(AK_OS_WINDOWS)
+     // The CRT requires _aligned_realloc to use the original alignment.
+     // Callers resize over-aligned storage by allocating and copying.
+-    return _aligned_malloc(max(size, 1uz), max(alignment, default_alignment));
++    return system_allocation_result(partition, size, _aligned_malloc(max(size, 1uz), max(alignment, default_alignment)));
+ #else
+     if (alignment <= alignof(max_align_t))
+-        return malloc(max(size, alignment));
++        return system_allocation_result(partition, size, malloc(max(size, alignment)));
+     void* pointer = nullptr;
+     if (posix_memalign(&pointer, alignment, size) != 0)
+-        return nullptr;
++        return system_allocation_result(partition, size, nullptr);
+     return pointer;
+ #endif
+ }
+ 
+-static void* resize([[maybe_unused]] HeapPartition partition, void* pointer, size_t size)
++static void* resize(HeapPartition partition, void* pointer, size_t size)
+ {
+     // A null result must leave the old allocation intact, even for a zero-size request.
+ #ifdef ENABLE_LADYBIRD_ALLOCATOR
+@@ -82,9 +107,9 @@ static void* resize([[maybe_unused]] HeapPartition partition, void* pointer, siz
+         return ladybird_allocator_realloc(to_underlying(partition), pointer, size);
+ #endif
+ #if defined(AK_OS_WINDOWS)
+-    return _aligned_realloc(pointer, max(size, 1uz), default_alignment);
++    return system_allocation_result(partition, size, _aligned_realloc(pointer, max(size, 1uz), default_alignment));
+ #else
+-    return realloc(pointer, max(size, 1uz));
++    return system_allocation_result(partition, size, realloc(pointer, max(size, 1uz)));
+ #endif
+ }
+ 
+diff --git a/Libraries/LibAllocator/FFI/src/lib.rs b/Libraries/LibAllocator/FFI/src/lib.rs
+index 5508aec153e..126e64cd4ce 100644
+--- a/Libraries/LibAllocator/FFI/src/lib.rs
++++ b/Libraries/LibAllocator/FFI/src/lib.rs
+@@ -17,6 +17,11 @@
+ use liballocator::{Domain, process};
+ use std::ptr::null_mut;
+ 
++#[unsafe(no_mangle)]
++extern "C" fn ladybird_allocator_set_rust_allocation_failure_callback(callback: extern "C" fn(usize)) {
++    process::set_rust_allocation_failure_callback(callback);
++}
++
+ #[unsafe(no_mangle)]
+ unsafe extern "C" fn ladybird_allocator_alloc(id: u8, size: usize, alignment: usize) -> *mut u8 {
+     let Ok(domain) = Domain::try_from(id) else {
+diff --git a/Libraries/LibAllocator/src/collections/mod.rs b/Libraries/LibAllocator/src/collections/mod.rs
+index ca402c62a65..5a78b82c68d 100644
+--- a/Libraries/LibAllocator/src/collections/mod.rs
++++ b/Libraries/LibAllocator/src/collections/mod.rs
+@@ -18,6 +18,22 @@ use core::alloc::Layout;
+ use core::marker::PhantomData;
+ use core::ptr::NonNull;
+ 
++#[cold]
++fn allocation_failed(layout: Layout) -> AllocError {
++    #[cfg(ladybird_links_ak)]
++    unsafe extern "C" {
++        fn ladybird_rust_allocation_failed(size: usize);
++    }
++    #[cfg(ladybird_links_ak)]
++    // SAFETY: Typed allocations share their domains with C++, so only the caller knows this was a Rust request.
++    unsafe {
++        ladybird_rust_allocation_failed(layout.size());
++    }
++    #[cfg(not(ladybird_links_ak))]
++    let _ = layout;
++    AllocError
++}
++
+ // These markers can only be named within the private collections module.
+ // Each role specifies which types are eligible and how to classify them.
+ pub enum Object {}
+@@ -64,7 +80,7 @@ impl<T, R: Role<T>> Heap<T, R> {
+         // SAFETY: Both sizes are nonzero and the client owns the old
+         // allocation. The policy cannot change between grow and shrink.
+         let ptr = unsafe { runtime::resize(R::DOMAIN, pointer.as_ptr(), old, new) };
+-        let ptr = NonNull::new(ptr).ok_or(AllocError)?;
++        let ptr = NonNull::new(ptr).ok_or_else(|| allocation_failed(new))?;
+         Ok(NonNull::slice_from_raw_parts(ptr, new.size()))
+     }
+ }
+@@ -75,7 +91,7 @@ impl<T, R: Role<T>> Heap<T, R> {
+ unsafe impl<T, R: Role<T>> Allocator for Heap<T, R> {
+     #[inline]
+     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+-        let ptr = NonNull::new(runtime::allocate(R::DOMAIN, layout)).ok_or(AllocError)?;
++        let ptr = NonNull::new(runtime::allocate(R::DOMAIN, layout)).ok_or_else(|| allocation_failed(layout))?;
+         Ok(NonNull::slice_from_raw_parts(ptr, layout.size()))
+     }
+ 
+diff --git a/Libraries/LibAllocator/src/heap.rs b/Libraries/LibAllocator/src/heap.rs
+index b0f9ad2101c..28e44dd64f4 100644
+--- a/Libraries/LibAllocator/src/heap.rs
++++ b/Libraries/LibAllocator/src/heap.rs
+@@ -25,6 +25,19 @@ use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+ use crate::{Domain, PARTITIONS};
+ pub(crate) use cache::Cache;
+ 
++#[cold]
++fn allocation_failed(partition: usize, size: usize) -> *mut u8 {
++    #[cfg(feature = "ffi")]
++    if (partition == Domain::Opaque as usize || partition == Domain::OpaqueLowAlignment as usize)
++        && let Some(callback) = crate::process::ALLOCATION_FAILURE.get()
++    {
++        callback(size);
++    }
++    #[cfg(not(feature = "ffi"))]
++    let _ = (partition, size);
++    null_mut()
++}
++
+ // All regions in a heap shrink together. Once published, this layout is
+ // immutable, including when a region is exhausted or its pages discarded.
+ #[derive(Clone, Copy)]
+@@ -439,8 +452,13 @@ impl Shared {
+     fn large(&self, partition: usize, size: usize, alignment: usize) -> *mut u8 {
+         // A failed request must never fall back to a different partition
+         // or to an address the OS could later hand to another partition.
+-        self.runs(partition, |runs, r| runs.allocate(r, size, alignment))
+-            .unwrap_or(null_mut())
++        let p = self
++            .runs(partition, |runs, r| runs.allocate(r, size, alignment))
++            .unwrap_or(null_mut());
++        if p.is_null() {
++            return allocation_failed(partition, size);
++        }
++        p
+     }
+ 
+     // Threads allocate buffers of moderate size from their own shard, so
+@@ -873,7 +891,7 @@ impl Local<'_> {
+             return null_mut();
+         }
+         let Some(state) = self.owner.state() else {
+-            return null_mut();
++            return allocation_failed(domain as usize, size);
+         };
+         let partition = domain as usize;
+         let Some(i) = classes::index(partition, size, alignment) else {
+diff --git a/Libraries/LibAllocator/src/process.rs b/Libraries/LibAllocator/src/process.rs
+index 1f6826fbb61..e62c5249e6b 100644
+--- a/Libraries/LibAllocator/src/process.rs
++++ b/Libraries/LibAllocator/src/process.rs
+@@ -20,6 +20,15 @@ use std::ptr::null_mut;
+ 
+ static HEAP: Allocator = Allocator::new();
+ 
++#[cfg(feature = "ffi")]
++pub(crate) static ALLOCATION_FAILURE: std::sync::OnceLock<extern "C" fn(usize)> = std::sync::OnceLock::new();
++
++/// The callback must not allocate from this heap, which has just failed to serve a request.
++#[cfg(feature = "ffi")]
++pub fn set_rust_allocation_failure_callback(callback: extern "C" fn(usize)) {
++    let _ = ALLOCATION_FAILURE.set(callback);
++}
++
+ struct Owner(Local<'static>);
+ 
+ std::thread_local! {
+diff --git a/Libraries/LibCore/CrashHandler.cpp b/Libraries/LibCore/CrashHandler.cpp
+index ba6f6dd8f51..392c880883d 100644
+--- a/Libraries/LibCore/CrashHandler.cpp
++++ b/Libraries/LibCore/CrashHandler.cpp
+@@ -7,6 +7,10 @@
+ #include <AK/AssertionFailure.h>
+ #include <LibCore/CrashHandler.h>
+ #include <LibCore/CrashHandlerPlatform.h>
++#include <charconv>
++#if !defined(AK_OS_WINDOWS)
++#    include <pthread.h>
++#endif
+ 
+ namespace Core::CrashHandler {
+ 
+@@ -78,30 +82,125 @@ static void capture_assertion(AK::AssertionFailureKind kind, char const* message
+     __atomic_store_n(&s_assertion_state, 2, __ATOMIC_RELEASE);
+ }
+ 
++static Assertion allocation_failure(size_t size)
++{
++    Assertion assertion;
++    assertion.kind = FailureKind::RustAllocationFailure;
++    auto* start = assertion.message.data();
++    auto* end = std::to_chars(start, start + assertion.message.size(), size).ptr;
++    assertion.length = static_cast<u32>(end - start);
++    for (auto ch : " bytes"sv)
++        assertion.message[assertion.length++] = ch;
++    return assertion;
++}
++
++static bool claim_backtrace()
++{
++    int expected = 0;
++    if (!__atomic_compare_exchange_n(&s_backtrace_state, &expected, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
++        expected = 3;
++        if (!__atomic_compare_exchange_n(&s_backtrace_state, &expected, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
++            return false;
++    }
++    return true;
++}
++
+ #if defined(AK_OS_WINDOWS)
+ static thread_local bool s_writing_provisional_header;
++static size_t s_last_allocation_size;
+ 
+-static void write_provisional_rust_panic_header(char const* message, u32 frame_count)
++static bool claim_provisional_header()
+ {
+     int expected = 0;
+     if (!__atomic_compare_exchange_n(&s_assertion_state, &expected, provisional_header_state, false, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED))
+-        return;
++        return false;
+     s_writing_provisional_header = true;
++    return true;
++}
++
++static void release_provisional_header()
++{
++    s_writing_provisional_header = false;
++    __atomic_store_n(&s_assertion_state, 0, __ATOMIC_RELEASE);
++}
++
++static void write_provisional_rust_panic_header(char const* message, u32 frame_count)
++{
++    if (!claim_provisional_header())
++        return;
+     if (!crash_has_begun()) {
+         ReportHeader header;
+         header.executable = s_executable;
+         header.assertion = sanitize_assertion(AK::AssertionFailureKind::RustPanic, message);
++        s_last_allocation_size = 0;
+         header.frame_count = frame_count;
+         write_record(&header, sizeof(header), 0);
+     }
+-    s_writing_provisional_header = false;
+-    __atomic_store_n(&s_assertion_state, 0, __ATOMIC_RELEASE);
++    release_provisional_header();
+ }
+ 
+ static void capture_rust_panic(char const* message)
+ {
+     write_provisional_rust_panic_header(message, 0);
+ }
++
++static void write_allocation_failure(size_t size)
++{
++    static Array<void*, maximum_frames> previous_stack;
++    static size_t previous_count;
++    Array<void*, maximum_frames> stack;
++    auto count = capture_allocation_stack(stack);
++    // A loop can try the same reservation repeatedly. Only resolve addresses and write frames when the stack changes.
++    auto same_stack = s_last_allocation_size && count == previous_count && !__builtin_memcmp(stack.data(), previous_stack.data(), count * sizeof(void*));
++    if (same_stack && size == s_last_allocation_size)
++        return;
++
++    ReportHeader header;
++    header.executable = s_executable;
++    header.assertion = allocation_failure(size);
++    if (!same_stack) {
++        s_last_allocation_size = 0;
++        write_record(&header, sizeof(header), 0);
++        for (size_t i = 0; i < count; ++i) {
++            auto frame = frame_for_address(reinterpret_cast<FlatPtr>(stack[i]) - 1);
++            if (!write_record(&frame, sizeof(frame), sizeof(ReportHeader) + i * sizeof(frame)))
++                return;
++            previous_stack[i] = stack[i];
++        }
++        previous_count = count;
++    }
++    header.frame_count = count;
++    if (write_record(&header, sizeof(header), 0))
++        s_last_allocation_size = size;
++}
++
++static void capture_rust_allocation_failure(size_t size)
++{
++    if (!claim_provisional_header())
++        return;
++    if (!crash_has_begun() && claim_backtrace()) {
++        s_writing_backtrace = true;
++        write_allocation_failure(size);
++        s_writing_backtrace = false;
++        __atomic_store_n(&s_backtrace_state, 0, __ATOMIC_RELEASE);
++    }
++    release_provisional_header();
++}
++#else
++// The SIGABRT handler records the stack, so only the size is kept until then: The caller may recover from the failure. It's
++// in a pthread key, since the first use of a thread_local variable on a thread can allocate.
++static pthread_key_t s_allocation_size_key;
++static bool s_have_allocation_size_key;
++
++static void capture_rust_allocation_failure(size_t size)
++{
++    pthread_setspecific(s_allocation_size_key, reinterpret_cast<void*>(size));
++}
++
++static size_t failed_allocation_size()
++{
++    return s_have_allocation_size_key ? reinterpret_cast<size_t>(pthread_getspecific(s_allocation_size_key)) : 0;
++}
+ #endif
+ 
+ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame> frames)
+@@ -111,12 +210,8 @@ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame
+     bool provisional = !s_owns_assertion;
+     if (frames.is_empty() || (provisional && !AK::current_rust_panic_message()))
+         return;
+-    int expected = 0;
+-    if (!__atomic_compare_exchange_n(&s_backtrace_state, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+-        expected = 3;
+-        if (!__atomic_compare_exchange_n(&s_backtrace_state, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+-            return;
+-    }
++    if (!claim_backtrace())
++        return;
+     s_writing_backtrace = true;
+     auto count = min(frames.size(), maximum_frames);
+     for (size_t i = 0; i < count; ++i) {
+@@ -164,7 +259,12 @@ void install_assertion_callbacks()
+     AK::set_assertion_backtrace_callback(capture_assertion_backtrace);
+ #if defined(AK_OS_WINDOWS)
+     AK::set_rust_panic_callback(capture_rust_panic);
++#else
++    if (pthread_key_create(&s_allocation_size_key, nullptr) != 0)
++        return;
++    s_have_allocation_size_key = true;
+ #endif
++    AK::set_rust_allocation_failure_callback(capture_rust_allocation_failure);
+ }
+ 
+ bool begin_crash()
+@@ -194,6 +294,12 @@ void record_crash(i32 signal, i32 code, NativeContext* context, char const* sand
+         header.assertion = sanitize_sandbox_violation(sandbox_violation);
+     else if (auto const* message = AK::current_rust_panic_message())
+         header.assertion = sanitize_assertion(AK::AssertionFailureKind::RustPanic, message);
++#if !defined(AK_OS_WINDOWS)
++    else if (signal == SIGABRT) {
++        if (auto size = failed_allocation_size())
++            header.assertion = allocation_failure(size);
++    }
++#endif
+     // Persist the reason first, even if unwinding is impossible or interrupted.
+     write_record(&header, sizeof(header), 0);
+ 
+diff --git a/Libraries/LibCore/CrashHandlerPlatform.h b/Libraries/LibCore/CrashHandlerPlatform.h
+index c80b434e8b0..1a569f09936 100644
+--- a/Libraries/LibCore/CrashHandlerPlatform.h
++++ b/Libraries/LibCore/CrashHandlerPlatform.h
+@@ -15,6 +15,7 @@ bool write_record(void const* data, size_t size, u64 offset);
+ CrashReportData::ReportFrame frame_for_address(FlatPtr address);
+ #if defined(AK_OS_WINDOWS)
+ using NativeContext = void;
++u32 capture_allocation_stack(Span<void*>);
+ #else
+ struct NativeContext;
+ void record_signal_context(NativeContext const&);
+diff --git a/Libraries/LibCore/CrashHandlerWindows.cpp b/Libraries/LibCore/CrashHandlerWindows.cpp
+index 9a6db3871aa..16907e397c6 100644
+--- a/Libraries/LibCore/CrashHandlerWindows.cpp
++++ b/Libraries/LibCore/CrashHandlerWindows.cpp
+@@ -145,6 +145,11 @@ static u32 walk_stack(CONTEXT& context, bool first_frame_follows_a_call)
+     return frame_count;
+ }
+ 
++u32 CrashHandler::capture_allocation_stack(Span<void*> stack)
++{
++    return CaptureStackBackTrace(0, static_cast<DWORD>(stack.size()), stack.data(), nullptr);
++}
++
+ u32 CrashHandler::capture_native_stack(void* context)
+ {
+     s_unwind_context = *static_cast<CONTEXT const*>(context);
+diff --git a/Libraries/LibCore/CrashReportData.h b/Libraries/LibCore/CrashReportData.h
+index 290cbe5d20c..8ffc1d68ff4 100644
+--- a/Libraries/LibCore/CrashReportData.h
++++ b/Libraries/LibCore/CrashReportData.h
+@@ -36,6 +36,7 @@ enum class FailureKind : u32 {
+     SandboxViolation = 4,
+     MainReturnedError = 5,
+     UnexpectedError = 6,
++    RustAllocationFailure = 7,
+ };
+ 
+ struct Assertion {
+diff --git a/Libraries/LibJS/Rust/src/gc/gc_ref_cell.rs b/Libraries/LibJS/Rust/src/gc/gc_ref_cell.rs
+index 7d8e54ded54..bfbfc8527bf 100644
+--- a/Libraries/LibJS/Rust/src/gc/gc_ref_cell.rs
++++ b/Libraries/LibJS/Rust/src/gc/gc_ref_cell.rs
+@@ -98,7 +98,7 @@ impl<T> GcRefCell<T> {
+         //         which this checks, so nothing changes the value while it is traced.
+         let Ok(value) = (unsafe { self.0.try_borrow_unguarded() }) else {
+             ak::warnln!("libjs_rust: garbage collection while a GcRefCell is mutably borrowed");
+-            std::process::abort();
++            ak::abort();
+         };
+         value
+     }
+@@ -114,7 +114,7 @@ pub unsafe fn ref_cell_for_trace<T>(cell: &core::cell::RefCell<T>) -> &T {
+     // SAFETY: See GcRefCell::borrow_for_trace().
+     let Ok(value) = (unsafe { cell.try_borrow_unguarded() }) else {
+         ak::warnln!("libjs_rust: garbage collection while a RefCell it traces is mutably borrowed");
+-        std::process::abort();
++        ak::abort();
+     };
+     value
+ }
+diff --git a/Libraries/LibJS/Rust/src/interpreter/interpreter_stack.rs b/Libraries/LibJS/Rust/src/interpreter/interpreter_stack.rs
+index 3cc592a045c..e829f69f162 100644
+--- a/Libraries/LibJS/Rust/src/interpreter/interpreter_stack.rs
++++ b/Libraries/LibJS/Rust/src/interpreter/interpreter_stack.rs
+@@ -63,7 +63,7 @@ impl InterpreterStackMemory {
+             // SAFETY: The layout has a non-zero size.
+             let memory = unsafe { alloc(Self::LAYOUT) };
+             Self {
+-                memory: NonNull::new(memory).expect("allocate the interpreter stack"),
++                memory: NonNull::new(memory).unwrap_or_else(|| std::alloc::handle_alloc_error(Self::LAYOUT)),
+             }
+         }
+     }
+diff --git a/Libraries/LibTest/Rust/src/javascript_test_runner_main.rs b/Libraries/LibTest/Rust/src/javascript_test_runner_main.rs
+index a67fbfe91e9..5dc3b6dcb83 100644
+--- a/Libraries/LibTest/Rust/src/javascript_test_runner_main.rs
++++ b/Libraries/LibTest/Rust/src/javascript_test_runner_main.rs
+@@ -176,7 +176,7 @@ extern "C" fn handle_sigabrt(_: c_int) {
+     if !set_abort_action(libc::SIG_DFL) {
+         std::process::exit(1);
+     }
+-    std::process::abort();
++    ak::abort();
+ }
+ 
+ #[cfg(unix)]
+diff --git a/Libraries/LibWasm/Engine/src/runtime/jit.rs b/Libraries/LibWasm/Engine/src/runtime/jit.rs
+index 3849b828528..85b86b83050 100644
+--- a/Libraries/LibWasm/Engine/src/runtime/jit.rs
++++ b/Libraries/LibWasm/Engine/src/runtime/jit.rs
+@@ -966,7 +966,7 @@ mod native {
+                         "LibWasm JIT: making compiled code executable again failed: {}",
+                         std::io::Error::last_os_error()
+                     );
+-                    std::process::abort();
++                    ak::abort();
+                 }
+             }
+             #[cfg(not(any(target_os = "macos", windows)))]
+@@ -986,7 +986,7 @@ mod native {
+                         "LibWasm JIT: making compiled code executable again failed: {}",
+                         std::io::Error::last_os_error()
+                     );
+-                    std::process::abort();
++                    ak::abort();
+                 }
+                 libwasm_jit::runtime::flush_instruction_cache(self.base as usize + start, code.len());
+             }
+diff --git a/Libraries/LibWeb/CSS/Parser/Rust/src/css/declaration_block.rs b/Libraries/LibWeb/CSS/Parser/Rust/src/css/declaration_block.rs
+index 32d0c3ecd29..717d5f2342d 100644
+--- a/Libraries/LibWeb/CSS/Parser/Rust/src/css/declaration_block.rs
++++ b/Libraries/LibWeb/CSS/Parser/Rust/src/css/declaration_block.rs
+@@ -527,7 +527,7 @@ impl SharedDeclarationBlock {
+         }
+         let previous = references.fetch_add(1, Ordering::Relaxed);
+         if previous > MAXIMUM_BLOCK_REFERENCES {
+-            std::process::abort();
++            ak::abort();
+         }
+     }
+ 
+diff --git a/Libraries/LibWeb/CSS/Parser/Rust/src/css/static_data.rs b/Libraries/LibWeb/CSS/Parser/Rust/src/css/static_data.rs
+index f90875d1420..23769dd9545 100644
+--- a/Libraries/LibWeb/CSS/Parser/Rust/src/css/static_data.rs
++++ b/Libraries/LibWeb/CSS/Parser/Rust/src/css/static_data.rs
+@@ -310,7 +310,7 @@ impl<T: 'static> Clone for StaticArc<T> {
+         if references.load(Ordering::Relaxed) != IMMORTAL_ARC_REFERENCES {
+             let previous = references.fetch_add(1, Ordering::Relaxed);
+             if previous > isize::MAX as usize {
+-                std::process::abort();
++                ak::abort();
+             }
+         }
+         Self { inner: self.inner }
+diff --git a/Libraries/LibWeb/CSS/Parser/Rust/src/css/style_value_arc.rs b/Libraries/LibWeb/CSS/Parser/Rust/src/css/style_value_arc.rs
+index a7eee40fef9..6ae0f6a4eb7 100644
+--- a/Libraries/LibWeb/CSS/Parser/Rust/src/css/style_value_arc.rs
++++ b/Libraries/LibWeb/CSS/Parser/Rust/src/css/style_value_arc.rs
+@@ -139,7 +139,7 @@ impl StyleValueArc {
+         }
+         let previous = references.fetch_add(1, Ordering::Relaxed);
+         if previous > MAXIMUM_REFERENCES {
+-            std::process::abort();
++            ak::abort();
+         }
+     }
+ 
+diff --git a/Libraries/LibWeb/Rust/src/css/computed_values.rs b/Libraries/LibWeb/Rust/src/css/computed_values.rs
+index df5ba8d6943..26024ff54f5 100644
+--- a/Libraries/LibWeb/Rust/src/css/computed_values.rs
++++ b/Libraries/LibWeb/Rust/src/css/computed_values.rs
+@@ -1050,9 +1050,10 @@ fn refcount_of(payload: *const c_void, align: usize) -> &'static AtomicUsize {
+ fn allocate_payload(group: usize, initial_refcount: usize) -> *mut c_void {
+     // SAFETY: The layout is never zero-sized (the header is at least a usize).
+     unsafe {
+-        let allocation = alloc(allocation_layout(group));
++        let layout = allocation_layout(group);
++        let allocation = alloc(layout);
+         if allocation.is_null() {
+-            std::process::abort();
++            std::alloc::handle_alloc_error(layout);
+         }
+         let header = allocation as *mut AtomicUsize;
+         (*header).store(initial_refcount, Ordering::Relaxed);
+diff --git a/Libraries/LibWeb/Rust/src/css/style/pipeline/compute.rs b/Libraries/LibWeb/Rust/src/css/style/pipeline/compute.rs
+index 24d9578d3e1..de9fa68bfc0 100644
+--- a/Libraries/LibWeb/Rust/src/css/style/pipeline/compute.rs
++++ b/Libraries/LibWeb/Rust/src/css/style/pipeline/compute.rs
+@@ -1389,7 +1389,7 @@ impl RetainedState {
+                     ak::warnln!(
+                         "style group {group} holds another value of longhand {property} than the element computed"
+                     );
+-                    std::process::abort();
++                    ak::abort();
+                 }
+             }
+             // NB: The font group builds from platform font resources besides the values.
+@@ -1413,7 +1413,7 @@ impl RetainedState {
+             crate::css::computed_values::release_group_payload(group, built);
+             if !equal {
+                 ak::warnln!("style group {group} as the element takes it differs from the one its values build");
+-                std::process::abort();
++                ak::abort();
+             }
+         }
+     }
+diff --git a/Libraries/LibWeb/Rust/src/css/style/style_invalidation.rs b/Libraries/LibWeb/Rust/src/css/style/style_invalidation.rs
+index 9fe0be6d3a3..aff799f8c52 100644
+--- a/Libraries/LibWeb/Rust/src/css/style/style_invalidation.rs
++++ b/Libraries/LibWeb/Rust/src/css/style/style_invalidation.rs
+@@ -1430,7 +1430,7 @@ fn compare_record_views(
+             })
+         {
+             ak::warnln!("the engine records that share a group read different values of a longhand it holds");
+-            std::process::abort();
++            ak::abort();
+         }
+     }
+     packed
+diff --git a/Libraries/LibWeb/Rust/src/css/style/style_job.rs b/Libraries/LibWeb/Rust/src/css/style/style_job.rs
+index 20df70bd6dc..479d693b09a 100644
+--- a/Libraries/LibWeb/Rust/src/css/style/style_job.rs
++++ b/Libraries/LibWeb/Rust/src/css/style/style_job.rs
+@@ -292,7 +292,7 @@ fn verify_installed_styles(
+                 row.pseudo_kind,
+                 row.new_style_record
+             );
+-            std::process::abort();
++            ak::abort();
+         }
+     }
+ }
+diff --git a/Libraries/LibWeb/Rust/src/css/table_group_builder.rs b/Libraries/LibWeb/Rust/src/css/table_group_builder.rs
+index 5e2821414f7..90231444064 100644
+--- a/Libraries/LibWeb/Rust/src/css/table_group_builder.rs
++++ b/Libraries/LibWeb/Rust/src/css/table_group_builder.rs
+@@ -152,7 +152,7 @@ impl<'a> LonghandSource<'a> {
+                     && !GroupValueLayout::reads(reads, GroupValueLayout::get().place(LonghandID::new(property_id)))
+                 {
+                     ak::warnln!("a style group build reads longhand {property_id}, which its key does not cover");
+-                    std::process::abort();
++                    ak::abort();
+                 }
+                 values.effective_value(property_id)
+             }
+diff --git a/Libraries/LibWeb/Rust/src/stage_thread.rs b/Libraries/LibWeb/Rust/src/stage_thread.rs
+index 5eb71ddac9f..b03d7c71519 100644
+--- a/Libraries/LibWeb/Rust/src/stage_thread.rs
++++ b/Libraries/LibWeb/Rust/src/stage_thread.rs
+@@ -562,9 +562,7 @@ impl<F: FnOnce() + Send> PostedJob<F> {
+         // SAFETY: Guaranteed by the caller: the posting thread gave the job up.
+         let job = unsafe { Box::from_raw(header.cast::<Self>().as_ptr()) };
+         let Self { header, job } = *job;
+-        if std::panic::catch_unwind(AssertUnwindSafe(job)).is_err() {
+-            std::process::abort();
+-        }
++        crate::abort_on_panic(job);
+         shared.note_ran(header.unfinished.take());
+     }
+ }
+diff --git a/Libraries/LibWebView/CrashReport.cpp b/Libraries/LibWebView/CrashReport.cpp
+index 690938fc2ac..00b1a4bb072 100644
+--- a/Libraries/LibWebView/CrashReport.cpp
++++ b/Libraries/LibWebView/CrashReport.cpp
+@@ -97,7 +97,7 @@ Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& hea
+         return Core::CrashHandler::abort_exit_code;
+     if (header.signal)
+         return header.signal;
+-    if (header.assertion.kind == FailureKind::RustPanic)
++    if (header.assertion.kind == FailureKind::RustPanic || header.assertion.kind == FailureKind::RustAllocationFailure)
+         return static_cast<int>(STATUS_STACK_BUFFER_OVERRUN);
+     return {};
+ }
+@@ -317,6 +317,10 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
+ {
+     ReportHeader header;
+     auto has_header = read_record(*m_file, &header, sizeof(header), 0) && header.magic == report_magic;
++#if defined(AK_OS_WINDOWS)
++    if (has_header && header.assertion.kind == FailureKind::RustAllocationFailure && static_cast<u32>(exit_status) != static_cast<u32>(STATUS_STACK_BUFFER_OVERRUN))
++        has_header = false;
++#endif
+     if (!is_crash(exit_status, has_header ? header.assertion.kind : FailureKind::None))
+         return {};
+ 
+diff --git a/Libraries/LibWebView/Rust/src/reports/crash_report.rs b/Libraries/LibWebView/Rust/src/reports/crash_report.rs
+index 3cf3cf86ff1..3812a37875a 100644
+--- a/Libraries/LibWebView/Rust/src/reports/crash_report.rs
++++ b/Libraries/LibWebView/Rust/src/reports/crash_report.rs
+@@ -153,6 +153,7 @@ fn failure_name(kind: u32) -> Option<&'static str> {
+         4 => Some("Sandbox violation"),
+         5 => Some("Main returned error"),
+         6 => Some("Unexpected error"),
++        7 => Some("Last failed Rust allocation"),
+         _ => None,
+     }
+ }
+diff --git a/Libraries/LibWebView/Rust/src/reports/diagnostics.rs b/Libraries/LibWebView/Rust/src/reports/diagnostics.rs
+index 660ea667097..6637242d62d 100644
+--- a/Libraries/LibWebView/Rust/src/reports/diagnostics.rs
++++ b/Libraries/LibWebView/Rust/src/reports/diagnostics.rs
+@@ -16,7 +16,13 @@ use crate::system_description::{REPORTED_SYSTEM_FIELDS, trim_whitespace};
+ const STACK_HEADING: &str = "Native stack (binary build ID, object address):\n";
+ const PARTIAL_STACK_NOTE: &str = "Stacks may be partial.";
+ 
+-const FAILURE_HEADERS: [&str; 4] = ["Verification failed", "Assertion failed", "Rust panic", "Exit code"];
++const FAILURE_HEADERS: [&str; 5] = [
++    "Verification failed",
++    "Assertion failed",
++    "Rust panic",
++    "Last failed Rust allocation",
++    "Exit code",
++];
+ 
+ /// A signal with its number, or an exception with its code.
+ #[derive(Debug, Default)]
+diff --git a/Libraries/RustPanic.rs b/Libraries/RustPanic.rs
+index 501b97afad9..e236207f2c2 100644
+--- a/Libraries/RustPanic.rs
++++ b/Libraries/RustPanic.rs
+@@ -81,7 +81,7 @@ pub fn abort_on_panic<F: FnOnce() -> R, R>(f: F) -> R {
+             unsafe {
+                 ladybird_rust_panic_will_abort();
+             }
+-            std::process::abort();
++            ak::abort();
+         }
+     }
+ }
+diff --git a/Services/Compositor/Rust/src/raster_host.rs b/Services/Compositor/Rust/src/raster_host.rs
+index 9832caba614..5707593ea19 100644
+--- a/Services/Compositor/Rust/src/raster_host.rs
++++ b/Services/Compositor/Rust/src/raster_host.rs
+@@ -494,7 +494,7 @@ impl FfiRasterHost {
+ #[cfg(test)]
+ fn entry_point_never_called<F: Copy>() -> F {
+     extern "C" fn abort() {
+-        std::process::abort();
++        ak::abort();
+     }
+     assert_eq!(size_of::<F>(), size_of::<extern "C" fn()>());
+     // SAFETY: F is a function pointer, which the tests that use this never call.
+diff --git a/Tests/LibCore/CMakeLists.txt b/Tests/LibCore/CMakeLists.txt
+index e66bafa83ae..845e26befa7 100644
+--- a/Tests/LibCore/CMakeLists.txt
++++ b/Tests/LibCore/CMakeLists.txt
+@@ -60,6 +60,7 @@ if (WIN32)
+                 -Cpanic=${panic_strategy} -Cdebuginfo=1 --cfg ladybird_links_ak
+                 "${rust_crash_report_source}" -o "${rust_test_library}"
+             DEPENDS "${rust_crash_report_source}" "${LADYBIRD_SOURCE_DIR}/Libraries/RustPanic.rs"
++                "${LADYBIRD_SOURCE_DIR}/AK/Rust/src/abort.rs"
+                 "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/domain.rs"
+                 "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/runtime.rs"
+             VERBATIM)
+diff --git a/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp b/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp
+index 26bf4dd40dd..0272659afd1 100644
+--- a/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp
++++ b/Tests/LibCore/TestLibCoreCrashHandlerWindows.cpp
+@@ -215,15 +215,15 @@ TEST_CASE(verification_failure_keeps_its_text_and_location)
+         EXPECT_NE(crash.frames[0].description_length, 0u);
+ }
+ 
+-static void expect_fatal_rust_panic(StringView child, StringView mode)
++static void expect_fatal_rust_panic(StringView child, StringView mode, u32 exit_code = fast_fail_exit_code)
+ {
+     auto crash = run_child(mode, child);
+-    EXPECT_EQ(crash.exit_code, fast_fail_exit_code);
++    EXPECT_EQ(crash.exit_code, exit_code);
+     if (!crash.header.has_value()) {
+         FAIL("The child left no crash record");
+         return;
+     }
+-    EXPECT_EQ(crash.header->signal, 0);
++    EXPECT_EQ(crash.header->signal, exit_code == abort_exit_code ? SIGABRT : 0);
+     auto const& assertion = crash.header->assertion;
+     EXPECT_EQ(assertion.kind, FailureKind::RustPanic);
+     EXPECT((StringView { assertion.message.data(), assertion.length }).starts_with("expected Rust panic at Tests/LibWebView/RustCrashReport.rs:"sv));
+@@ -244,7 +244,7 @@ TEST_CASE(fatal_rust_panic_on_a_worker_thread_is_recorded_when_panics_abort)
+ 
+ TEST_CASE(fatal_rust_panic_is_recorded_when_panics_unwind)
+ {
+-    expect_fatal_rust_panic("TestLibCoreCrashHandlerChild_unwind"sv, "rust-panic"sv);
++    expect_fatal_rust_panic("TestLibCoreCrashHandlerChild_unwind"sv, "rust-panic"sv, abort_exit_code);
+ }
+ 
+ TEST_CASE(rust_panic_that_cannot_unwind_is_recorded_without_a_backtrace)
+diff --git a/Tests/LibWebView/CMakeLists.txt b/Tests/LibWebView/CMakeLists.txt
+index 2c2baa11161..461eaf7c27e 100644
+--- a/Tests/LibWebView/CMakeLists.txt
++++ b/Tests/LibWebView/CMakeLists.txt
+@@ -319,6 +319,7 @@ if (APPLE OR LINUX)
+                 -Cpanic=${panic_strategy} -Cdebuginfo=1 --cfg ladybird_links_ak
+                 "${CMAKE_CURRENT_SOURCE_DIR}/RustCrashReport.rs" -o "${rust_test_library}"
+             DEPENDS RustCrashReport.rs "${LADYBIRD_SOURCE_DIR}/Libraries/RustPanic.rs"
++                "${LADYBIRD_SOURCE_DIR}/AK/Rust/src/abort.rs"
+                 "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/domain.rs"
+                 "${LADYBIRD_SOURCE_DIR}/Libraries/LibAllocator/src/runtime.rs"
+             VERBATIM)
+diff --git a/Tests/LibWebView/RustCrashReport.rs b/Tests/LibWebView/RustCrashReport.rs
+index f5361ac8110..0afd1aaf1c0 100644
+--- a/Tests/LibWebView/RustCrashReport.rs
++++ b/Tests/LibWebView/RustCrashReport.rs
+@@ -4,6 +4,11 @@
+  * SPDX-License-Identifier: BSD-2-Clause
+  */
+ 
++extern crate self as ak;
++#[path = "../../AK/Rust/src/abort.rs"]
++mod abort;
++pub use abort::abort;
++
+ #[path = "../../Libraries/LibAllocator/src/domain.rs"]
+ mod domain;
+ #[path = "../../Libraries/LibAllocator/src/runtime.rs"]
+@@ -44,7 +49,7 @@ pub extern "C" fn test_rust_panic(mode: u8) {
+             }
+             cannot_unwind();
+         }
+-        8 => std::process::abort(),
++        8 => ak::abort(),
+         9 => {
+             let _ = std::thread::spawn(|| {
+                 std::hint::black_box(Vec::<u8>::with_capacity(std::hint::black_box(1 << 60)));
+@@ -64,6 +69,10 @@ pub extern "C" fn test_rust_panic(mode: u8) {
+             bytes.reserve_exact(std::hint::black_box(1 << 59));
+             std::hint::black_box(bytes);
+         }
++        12 => {
++            test_rust_panic(10);
++            ak::abort();
++        }
+         _ => unreachable!(),
+     }
+ }
+diff --git a/Tests/LibWebView/TestCrashReportStore.cpp b/Tests/LibWebView/TestCrashReportStore.cpp
+index 33e60e81bc1..7a76b306581 100644
+--- a/Tests/LibWebView/TestCrashReportStore.cpp
++++ b/Tests/LibWebView/TestCrashReportStore.cpp
+@@ -584,6 +584,19 @@ TEST_CASE(a_recovered_browser_rust_panic_ended_the_process_by_fast_fail)
+     EXPECT(text.contains("Rust panic: "sv));
+ }
+ 
++TEST_CASE(a_browser_that_ended_after_a_failed_rust_allocation_crashed)
++{
++    cleanup();
++    ScopeGuard guard = cleanup;
++
++    write_pending_report(0, 1772000767, {}, Core::CrashReportData::FailureKind::RustAllocationFailure);
++    EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
++
++    auto text = recovered_report_text();
++    EXPECT(text.contains("Termination exception: STATUS_STACK_BUFFER_OVERRUN\nTermination exception code: 0xc0000409\n"sv));
++    EXPECT(text.contains("Last failed Rust allocation: "sv));
++}
++
+ TEST_CASE(a_pending_report_with_a_failed_verification_but_no_exception_is_discarded)
+ {
+     cleanup();
+diff --git a/Tests/LibWebView/TestRustCrashReport.cpp b/Tests/LibWebView/TestRustCrashReport.cpp
+index c288b3b64f2..99891745844 100644
+--- a/Tests/LibWebView/TestRustCrashReport.cpp
++++ b/Tests/LibWebView/TestRustCrashReport.cpp
+@@ -25,6 +25,7 @@ enum class PanicMode : u8 {
+     AllocationFailure,
+     RecoveredAllocation,
+     ReallocationFailure,
++    RecoveredThenAbort,
+ };
+ 
+ enum class NativeCrash {
+@@ -86,6 +87,13 @@ TEST_CASE(recovered_rust_allocation_failure_does_not_contaminate_a_native_crash)
+     EXPECT(text.contains("#1 "sv));
+ }
+ 
++TEST_CASE(recovered_rust_allocation_failure_does_not_contaminate_an_explicit_abort)
++{
++    auto text = run_panic(PanicMode::RecoveredThenAbort);
++    EXPECT(text.contains("Captured signal: SIGABRT"sv));
++    EXPECT(!text.contains("Last failed Rust allocation"sv));
++}
++
+ TEST_CASE(rust_panic_message_and_source_location)
+ {
+     auto text = run_panic(PanicMode::Fatal);
+diff --git a/clippy.toml b/clippy.toml
+index 318fc4ad04b..a1ba6e2b3e6 100644
+--- a/clippy.toml
++++ b/clippy.toml
+@@ -1,4 +1,5 @@
+ disallowed-methods = [
++    { path = "std::process::abort", reason = "on Windows this bypasses the crash handler: use ak::abort" },
+     { path = "std::slice::from_raw_parts", reason = "a null pointer is undefined behavior even for an empty slice, and an empty AK container lends one: use ak::slice_from_raw_parts" },
+     { path = "std::slice::from_raw_parts_mut", reason = "a null pointer is undefined behavior even for an empty slice, and an empty AK container lends one: use ak::slice_from_raw_parts_mut" },
+     { path = "f32::acos", reason = "the C library of each platform computes this differently: use ak::math::acos" },
+diff --git a/UI/Qt/ReportReview.cpp b/UI/Qt/ReportReview.cpp
+index 15e7e954b2e..63cc1034994 100644
+--- a/UI/Qt/ReportReview.cpp
++++ b/UI/Qt/ReportReview.cpp
+@@ -11,6 +11,7 @@
+ #include <UI/Qt/Theme.h>
+ 
+ #include <QApplication>
++#include <QCheckBox>
+ #include <QFontDatabase>
+ #include <QFormLayout>
+ #include <QFrame>
+@@ -171,9 +172,17 @@ void apply_style(QWidget& review, ReadonlySpan<QWidget*> fields)
+     // application's palette, which may have the other appearance.
+     auto palette = Theme::interface_palette(review.palette());
+     palette.setResolveMask(~QPalette::ResolveMask { 0 });
++    // The Windows 11 style fills a checked box with the accent color only if Button isn't set.
++    QPalette button_role;
++    button_role.setBrush(QPalette::Button, palette.button());
++    auto check_box_palette = palette;
++    check_box_palette.setResolveMask(~button_role.resolveMask());
++    auto set_palette = [&](QWidget* widget) {
++        widget->setPalette(qobject_cast<QCheckBox*>(widget) ? check_box_palette : palette);
++    };
+     review.setPalette(palette);
+     for (auto* widget : review.findChildren<QWidget*>())
+-        widget->setPalette(palette);
++        set_palette(widget);
+ 
+     for (auto* field : fields) {
+         auto field_palette = field->palette();
+@@ -186,7 +195,7 @@ void apply_style(QWidget& review, ReadonlySpan<QWidget*> fields)
+     // styled, and gets that back as the review's style sheet is applied.
+     for (auto* widget : review.findChildren<QWidget*>()) {
+         if (!widget->styleSheet().isEmpty())
+-            widget->setPalette(palette);
++            set_palette(widget);
+     }
+ }
+ 
+diff --git a/UI/Qt/Tab.cpp b/UI/Qt/Tab.cpp
+index b684b372544..7a2fd198d0d 100644
+--- a/UI/Qt/Tab.cpp
++++ b/UI/Qt/Tab.cpp
+@@ -25,6 +25,9 @@
+ #include <UI/Qt/BrowserWindow.h>
+ #include <UI/Qt/ChromeStyle.h>
+ #include <UI/Qt/ContextMenus.h>
++#if defined(USE_DIRECTX)
++#    include <UI/Qt/FloatingSurfaceLayer.h>
++#endif
+ #include <UI/Qt/HubConnection.h>
+ #include <UI/Qt/Icon.h>
+ #include <UI/Qt/LadybirdButton.h>
+@@ -71,6 +74,21 @@ static constexpr int PRIVATE_SESSION_POPOVER_WIDTH = 320;
+ // How long a tab that was not loaded keeps its favicon shrunk while it waits for its first load to start.
+ static constexpr int LOAD_START_WAIT_FOR_SHRUNK_FAVICON_MS = 1000;
+ 
++HyperlinkLabel::HyperlinkLabel(QWidget* parent)
++    : QLabel(parent)
++{
++#if defined(AK_OS_WINDOWS)
++    // Showing an owned tooltip can raise its owner even when the tooltip doesn't take focus.
++    setAttribute(Qt::WA_TransparentForMouseEvents);
++#    if defined(USE_DIRECTX)
++    new FloatingSurfaceLayer(*this, nullptr, 0);
++#    endif
++#else
++    setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowTransparentForInput);
++    setAttribute(Qt::WA_ShowWithoutActivating);
++#endif
++}
++
+ // The page's zoom, with buttons to change it and a way back to the default.
+ class ZoomPopover final : public Popover {
+ public:
+@@ -226,7 +244,7 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
+ 
+     m_view->installEventFilter(this);
+ 
+-    m_hover_label = new HyperlinkLabel(this);
++    m_hover_label = new HyperlinkLabel(m_view);
+     m_hover_label->hide();
+     m_hover_label->setContentsMargins(4, 2, 4, 2);
+     m_hover_label->setAutoFillBackground(true);
+@@ -1075,11 +1093,6 @@ void Tab::resizeEvent(QResizeEvent* event)
+     QWidget::resizeEvent(event);
+     if (isVisible())
+         did_get_real_size();
+-    if (!is_loaded())
+-        return;
+-
+-    if (!m_hover_text.isEmpty())
+-        update_hover_label();
+ }
+ 
+ void Tab::hideEvent(QHideEvent* event)
+@@ -1104,7 +1117,7 @@ void Tab::update_hover_label()
+     if (m_hover_text.isEmpty())
+         return;
+     m_hover_text_is_on_right = hover_text_belongs_on_right(m_view->mapFromGlobal(QCursor::pos()));
+-    auto text = QFontMetrics(m_hover_label->font()).elidedText(m_hover_text, Qt::ElideRight, width() / 2 - 10);
++    auto text = QFontMetrics(m_hover_label->font()).elidedText(m_hover_text, Qt::ElideRight, m_view->width() / 2 - 10);
+ 
+     // NB: Where the view can stack the text above the page itself, it stays inside the window and costs the page
+     //     nothing. A tooltip is a window of its own instead, which can stick out of the browser window.
+@@ -1127,7 +1140,7 @@ void Tab::update_hover_label()
+     size = m_hover_label->sizeHint();
+     position = { m_hover_text_is_on_right ? m_view->width() - size.width() : 0, m_view->height() - size.height() };
+     m_hover_label->resize(size);
+-    m_hover_label->move(m_view->mapToGlobal(position));
++    m_hover_label->move(m_hover_label->isWindow() ? m_view->mapToGlobal(position) : position);
+     m_hover_label->raise();
+     m_hover_label->show();
+ }
+@@ -1218,6 +1231,7 @@ bool Tab::eventFilter(QObject* watched, QEvent* event)
+         && hover_text_belongs_on_right(static_cast<QMouseEvent*>(event)->position().toPoint()) != m_hover_text_is_on_right)
+         update_hover_label();
+     if (watched == m_view && (event->type() == QEvent::Resize || event->type() == QEvent::Move)) {
++        update_hover_label();
+         if (m_find_in_page && m_find_in_page->isVisible())
+             m_find_in_page->reposition();
+     }
+diff --git a/UI/Qt/Tab.h b/UI/Qt/Tab.h
+index b401aae504e..4b4d82de452 100644
+--- a/UI/Qt/Tab.h
++++ b/UI/Qt/Tab.h
+@@ -55,11 +55,7 @@ class HyperlinkLabel final : public QLabel {
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+ 
+-    explicit HyperlinkLabel(QWidget* parent = nullptr)
+-        : QLabel(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowTransparentForInput)
+-    {
+-        setAttribute(Qt::WA_ShowWithoutActivating);
+-    }
++    explicit HyperlinkLabel(QWidget* parent);
+ };
+ 
+ // What a tab that waits to load shows until it loads, such as a restored tab, or one of many tabs that the user opened
