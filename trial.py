@@ -274,6 +274,7 @@ def launch(profile, url, mode, output, vertical=False):
         [
             ROOT / "runtime/bin/ladybird.exe",
             f"--profile-path={settings.parent.parent}",
+            *(["--force-cpu-painting"] if mode == "cpu" else []),
             url,
         ],
         env=env,
