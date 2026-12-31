@@ -29,7 +29,7 @@ rustc -V
 $venv = python Meta/Utils/python_environment.py --print-bin
 $env:PATH = "$venv;$env:PATH"
 python Meta/ladybird.py vcpkg --preset Release -j 4
-$cache = (Get-Command sccache.exe).Source
+$cache = (Get-Command sccache.exe).Source.Replace('\', '/')
 sccache --start-server
 cmake --preset Release -B Build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `
     -DLADYBIRD_ENABLE_LTO=OFF -DLADYBIRD_BASELINE_CPU_TARGET=ON -DINCLUDE_WASM_SPEC_TESTS=OFF `
