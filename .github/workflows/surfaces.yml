@@ -1,0 +1,34 @@
+name: Surfaces
+on:
+  push:
+    branches: [windows-surfaces-check]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2025, windows-11-arm]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: The system
+        shell: pwsh
+        run: |
+          $v = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          "$($v.ProductName) $($v.CurrentBuild).$($v.UBR)"
+          Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution
+      - run: rustup toolchain install 1.98.0 --profile minimal
+      - run: cargo +1.98.0 build --release
+      - name: Each way to show a texture
+        run: .\target\release\surfaces.exe
+      - name: The released browser
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: .\browser.ps1

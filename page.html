@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Slides</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #10141c; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; }
+.slide { position: absolute; inset: 0; visibility: hidden; color: #e8ecf4; font: 32px sans-serif;
+    background: linear-gradient(160deg, #1b2435, #2a3b58); }
+.slide.current { visibility: visible; }
+.grid { position: absolute; inset: 200px 80px 120px; display: grid; grid-template-columns: repeat(13, 1fr); gap: 12px; }
+.bar { position: absolute; right: 60px; bottom: 30px; padding: 12px 20px; border-radius: 12px;
+    background: rgba(255, 255, 255, .12); will-change: transform; }
+h1 { margin: 60px 80px; }
+</style>
+<div id="stage"></div>
+<script>
+const stage = document.getElementById("stage");
+for (let n = 0; n < 6; ++n) {
+    const slide = document.createElement("section");
+    slide.className = "slide" + (n ? "" : " current");
+    let icons = "";
+    for (let i = 0; i < 39; ++i)
+        icons += `<svg viewBox="0 0 100 100"><defs><linearGradient id="g${n}-${i}"><stop stop-color="hsl(${i * 9} 70% 60%)"/><stop offset="1" stop-color="hsl(${i * 9 + 90} 70% 40%)"/></linearGradient></defs><circle cx="50" cy="50" r="40" fill="url(#g${n}-${i})"/><path d="M20 ${30 + i} L50 20 L80 70 Z" fill="none" stroke="#fff" stroke-width="4"/></svg>`;
+    slide.innerHTML = `<h1>Slide ${n + 1}</h1><div class="grid">${icons}</div><div class="bar">00:00</div>`;
+    stage.append(slide);
+}
+function fit() {
+    const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+    stage.style.transform = `scale(${scale}) translate(-50%, -50%)`;
+}
+addEventListener("resize", fit);
+fit();
+let count = 0;
+setInterval(() => {
+    ++count;
+    for (const bar of document.querySelectorAll(".bar"))
+        bar.textContent = `${count} half seconds`;
+    document.querySelector(".current h1").textContent = `Slide 1, ${count}`;
+}, 500);
+</script>
