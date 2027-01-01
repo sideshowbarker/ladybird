@@ -25,6 +25,14 @@ asyncTest(async done => {
         println(`malformed description: ${outcome}`);
         println(`signaling state after it: ${other.signalingState}`);
         other.close();
+
+        const rejecting = new RTCPeerConnection();
+        const transceiver = rejecting.addTransceiver("audio");
+        rejecting.addTransceiver("video");
+        const { sdp: unmodified } = await rejecting.createOffer();
+        await rejecting.setLocalDescription({ type: "offer", sdp: unmodified.replace("m=audio 9 ", "m=audio 0 ") });
+        println(`offer with port 0: direction ${transceiver.direction}, track ${transceiver.receiver.track.readyState}`);
+        rejecting.close();
     } catch (error) {
         println(`error: ${error}`);
     }
