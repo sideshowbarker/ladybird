@@ -22,6 +22,10 @@ pub struct PropertyAttributes {
 }
 
 impl PropertyAttributes {
+    // Window rebuilds the attributes from the JS descriptor on every definition, even an assignment of the same
+    // value. The extra bit lets the console distinguish its own properties from ones the input wrote.
+    pub const CONSOLE_HELPER: Self = Self::new(Attribute::WRITABLE | Attribute::CONFIGURABLE | (1 << 3));
+
     pub const fn new(bits: u8) -> Self {
         Self { bits }
     }

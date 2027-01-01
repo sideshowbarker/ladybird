@@ -6,17 +6,16 @@
 
 //! The console of a document that DevTools shows, which HTML/Scripting/DevToolsConsole.h describes for C++: the client
 //! of the console of the realm of the document's relevant settings object, which hands what the page logs to the client
-//! of the document's page, and the $0, $_, $ and $$ helpers that console input sees through a with-scope.
+//! of the document's page, and the $0, $_, $ and $$ helpers available during console input.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Span, Utf16String, Utf16StringBuilder};
 use libjs_rust::api::{
-    Array, ConsoleClient, ConsoleClientMethods, ConsoleLogLevel, ConsolePrinterArguments, ConsoleTrace,
-    DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind, ErrorType, Gc, MarkedVec,
-    NativeClosure, NativeFunction, Object, PropertyAttributes, PropertyKey, Realm, RecordedCell, ThrowCompletionOr,
-    Trace, Utf16View, Value, Vm, new_object_environment,
+    Array, ConsoleClient, ConsoleClientMethods, ConsoleLogLevel, ConsolePrinterArguments, ConsoleTrace, EmbedderCell,
+    EmbedderClass, EmbedderValue, ErrorData, ErrorKind, ErrorType, Gc, MarkedVec, NativeClosure, NativeFunction,
+    PropertyAttributes, PropertyKey, Realm, RecordedCell, ThrowCompletionOr, Trace, Utf16View, Value, Vm,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, InvalidSelectors};
 use libweb_rust::dom::node::NodeCell;
@@ -100,8 +99,8 @@ pub(crate) struct DevToolsConsole {
     document: CppDocument,
     /// The client of the console of the realm of the document's relevant settings object.
     client: Gc<ConsoleClient>,
-    /// The object whose properties are the helpers, which console input sees through a with-scope over it.
-    binding_object: Gc<Object>,
+    query_selector: Gc<NativeFunction>,
+    query_selector_all: Gc<NativeFunction>,
     /// $_, the value of the most recent expression entered into the console.
     most_recent_result: RecordedCell<Value>,
     /// The objects that the console's results hold, which DevTools may expand for as long as the document is shown.
@@ -546,25 +545,12 @@ fn end_group(client: &ConsoleClient) {
     }
 }
 
-/// The console whose helpers the this value is the object of, or a TypeError.
-fn this_console(vm: &Vm, console: DevToolsConsoleRef) -> ThrowCompletionOr<DevToolsConsoleRef> {
-    let this_value = vm.this_value();
-    if this_value.is_object() && this_value.as_object() == console.binding_object {
-        return Ok(console);
-    }
-    vm.throw_completion(
-        ErrorKind::TypeError,
-        ErrorType::NotAnObjectOfType,
-        &[&"ConsoleGlobalEnvironmentExtensions"],
-    )
-}
-
 /// The node that the second argument of $ and $$ is, which they query instead of the document, if it is given.
-fn parent_node_argument(vm: &Vm, console: &DevToolsConsole) -> ThrowCompletionOr<DomNode> {
+fn parent_node_argument(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<DomNode> {
     if vm.argument_count() <= 1 {
         // NB: The helpers query the document that the Window has when they are called, which is another one than
         //     the document of the console once the Window is reused for a navigation.
-        let document = realm_window_associated_document(console.binding_object.shape().realm());
+        let document = realm_window_associated_document(realm);
         return Ok(document.node());
     }
     let argument = vm.argument(1);
@@ -585,124 +571,72 @@ fn parent_node_argument(vm: &Vm, console: &DevToolsConsole) -> ThrowCompletionOr
 
 /// Throws the exception for a selectors string that does not parse in the realm of the helpers.
 #[cold]
-fn throw_invalid_selectors<T>(vm: &Vm, console: &DevToolsConsole, error: InvalidSelectors) -> ThrowCompletionOr<T> {
-    let realm = console.binding_object.shape().realm();
+fn throw_invalid_selectors<T>(vm: &Vm, realm: Gc<Realm>, error: InvalidSelectors) -> ThrowCompletionOr<T> {
     Err(with_call_context(vm, realm, |cx| invalid_selectors(error).throw(cx)))
 }
 
-fn wrap_node(console: &DevToolsConsole, node: &NodeCell) -> Value {
-    Value::from_object(wrap_node_in_realm(console.binding_object.shape().realm(), node))
+fn wrap_node(realm: Gc<Realm>, node: &NodeCell) -> Value {
+    Value::from_object(wrap_node_in_realm(realm, node))
 }
 
 // $0, the DOM node currently selected in the inspector
-fn inspected_node_getter(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
-    let console = this_console(vm, *console)?;
-    let document = realm_window_associated_document(console.binding_object.shape().realm());
-    // SAFETY: LibWeb returns null or a live node.
-    let node = unsafe { web_html_devtools_console_inspected_node(document.as_ptr()) };
-    if node.is_null() {
-        return Ok(Value::UNDEFINED);
-    }
-    // SAFETY: LibWeb returns a live node.
-    let node = unsafe { DomNode::from_ptr(node) }.expect("the node is not null");
-    Ok(wrap_node(&console, node.cell()))
-}
-
-// $_, the value of the most recent expression entered into the console
-fn most_recent_result_getter(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
-    let console = this_console(vm, *console)?;
-    Ok(console.most_recent_result.get())
+fn inspected_node(realm: Gc<Realm>) -> Value {
+    let document = realm_window_associated_document(realm);
+    // SAFETY: The document is live, and LibWeb returns null or a live node.
+    let node = unsafe { DomNode::from_ptr(web_html_devtools_console_inspected_node(document.as_ptr())) };
+    node.map_or(Value::UNDEFINED, |node| wrap_node(realm, node.cell()))
 }
 
 // $(selector, element), equivalent to `(element || document).querySelector(selector)`
-fn query_selector_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
-    let console = this_console(vm, *console)?;
+fn query_selector_function(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<Value> {
     let selectors = vm.argument(0).to_utf16_string(vm)?;
-    let node = parent_node_argument(vm, &console)?;
+    let node = parent_node_argument(vm, realm)?;
     match dom_bindings::query_selector(on_main_thread(vm), node.cell(), &selectors) {
-        Ok(element) => Ok(element.map_or(Value::NULL, |element| wrap_node(&console, element.cell()))),
-        Err(error) => throw_invalid_selectors(vm, &console, error),
+        Ok(element) => Ok(element.map_or(Value::NULL, |element| wrap_node(realm, element.cell()))),
+        Err(error) => throw_invalid_selectors(vm, realm, error),
     }
 }
 
 // $$(selector, element), equivalent to `(element || document).querySelectorAll(selector)`
-fn query_selector_all_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
-    let console = this_console(vm, *console)?;
+fn query_selector_all_function(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<Value> {
     let selectors = vm.argument(0).to_utf16_string(vm)?;
-    let node = parent_node_argument(vm, &console)?;
+    let node = parent_node_argument(vm, realm)?;
     let wrapped_nodes = MarkedVec::new(vm);
     let result = dom_bindings::with_query_selector_all(on_main_thread(vm), node.cell(), &selectors, |elements| {
         for element in elements.as_slice() {
-            wrapped_nodes.push(wrap_node(&console, element.cell()));
+            wrapped_nodes.push(wrap_node(realm, element.cell()));
         }
     });
     if let Err(error) = result {
-        return throw_invalid_selectors(vm, &console, error);
+        return throw_invalid_selectors(vm, realm, error);
     }
-    let realm = console.binding_object.shape().realm();
     Ok(Value::from_object(Array::create_from_list(vm, realm, &wrapped_nodes)))
 }
 
 #[derive(Trace)]
-struct InspectedNode {
-    console: DevToolsConsoleRef,
-}
-
-impl NativeClosure for InspectedNode {
-    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        inspected_node_getter(vm, &self.console)
-    }
-}
-
-#[derive(Trace)]
-struct MostRecentResult {
-    console: DevToolsConsoleRef,
-}
-
-impl NativeClosure for MostRecentResult {
-    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        most_recent_result_getter(vm, &self.console)
-    }
-}
-
-#[derive(Trace)]
 struct QuerySelector {
-    console: DevToolsConsoleRef,
+    realm: Gc<Realm>,
 }
 
 impl NativeClosure for QuerySelector {
     fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        query_selector_function(vm, &self.console)
+        query_selector_function(vm, self.realm)
     }
 }
 
 #[derive(Trace)]
 struct QuerySelectorAll {
-    console: DevToolsConsoleRef,
+    realm: Gc<Realm>,
 }
 
 impl NativeClosure for QuerySelectorAll {
     fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        query_selector_all_function(vm, &self.console)
+        query_selector_all_function(vm, self.realm)
     }
 }
 
-fn define_accessor(vm: &Vm, console: DevToolsConsoleRef, name: &str, getter: impl NativeClosure) {
-    let realm = console.binding_object.shape().realm();
-    let key = PropertyKey::from_utf8(name);
-    let getter = NativeFunction::create_closure(vm, getter, 0, &key, Some(realm), Some("get"));
-    console
-        .binding_object
-        .define_direct_accessor(vm, &key, Some(getter.upcast()), None, PropertyAttributes::new(0));
-}
-
-fn define_function(vm: &Vm, console: DevToolsConsoleRef, name: &str, behaviour: impl NativeClosure) {
-    let realm = console.binding_object.shape().realm();
-    let key = PropertyKey::from_utf8(name);
-    let function = NativeFunction::create_closure(vm, behaviour, 2, &key, Some(realm), None);
-    console
-        .binding_object
-        .define_direct_property(vm, &key, Value::from_object(function), DEFAULT_ATTRIBUTES);
+fn selector_function(vm: &Vm, realm: Gc<Realm>, name: &str, behaviour: impl NativeClosure) -> Gc<NativeFunction> {
+    NativeFunction::create_closure(vm, behaviour, 2, &PropertyKey::from_utf8(name), Some(realm), None)
 }
 
 /// A new DevTools console of the document, whose helpers and client belong to the realm of the settings object, the
@@ -716,48 +650,15 @@ pub extern "C" fn web_html_devtools_console_create(
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let console = realm.intrinsics().console_object(vm).console();
     let client = ConsoleClient::create(vm, console, &DEVTOOLS_CONSOLE_CLIENT_METHODS);
-    let binding_object = Object::create(vm, realm, None);
     let devtools_console = DEVTOOLS_CONSOLE_CLASS.allocate(vm, |_| DevToolsConsole {
         document: CppDocument::from_lent(document),
         client,
-        binding_object,
+        query_selector: selector_function(vm, realm, "$", QuerySelector { realm }),
+        query_selector_all: selector_function(vm, realm, "$$", QuerySelectorAll { realm }),
         most_recent_result: RecordedCell::new(Value::UNDEFINED),
         object_table: OwnedObjectTable::default(),
         logged_objects: LoggedObjects::default(),
     });
-
-    define_accessor(
-        vm,
-        devtools_console,
-        "$0",
-        InspectedNode {
-            console: devtools_console,
-        },
-    );
-    define_accessor(
-        vm,
-        devtools_console,
-        "$_",
-        MostRecentResult {
-            console: devtools_console,
-        },
-    );
-    define_function(
-        vm,
-        devtools_console,
-        "$",
-        QuerySelector {
-            console: devtools_console,
-        },
-    );
-    define_function(
-        vm,
-        devtools_console,
-        "$$",
-        QuerySelectorAll {
-            console: devtools_console,
-        },
-    );
 
     devtools_console.as_ptr().cast()
 }
@@ -769,19 +670,12 @@ pub extern "C" fn web_html_devtools_console_create(
 /// `console` must be a live DevToolsConsole cell.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_devtools_console_attach(console: NonNull<c_void>) {
-    let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
-    let devtools_console = unsafe { console_from_abi(console) };
-    let realm = devtools_console.binding_object.shape().realm();
-    realm
-        .intrinsics()
-        .console_object(vm)
-        .console()
-        .set_client(devtools_console.client);
+    let client = unsafe { console_from_abi(console) }.client;
+    client.console().set_client(client);
 }
 
-/// Runs the HTML::ClassicScript of the console input with a with-scope over the helpers, and serializes its result into
-/// `result`. Returns whether the script completed normally.
+/// Runs the console input and serializes its result if the script completed normally.
 ///
 /// # Safety
 ///
@@ -795,14 +689,34 @@ pub unsafe extern "C" fn web_html_devtools_console_run_input(
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
     let devtools_console = unsafe { console_from_abi(console) };
-    let realm = devtools_console.binding_object.shape().realm();
-    let with_scope = new_object_environment(
-        vm,
-        devtools_console.binding_object,
-        true,
-        Some(realm.global_environment().upcast()),
-    );
-    let Ok(value) = run_a_classic_script(vm, script, false, Some(with_scope.upcast())) else {
+    let realm = devtools_console.client.console().realm();
+    let global = realm.global_object();
+    let installed = [
+        ("$", Value::from_object(devtools_console.query_selector)),
+        ("$$", Value::from_object(devtools_console.query_selector_all)),
+        ("$0", inspected_node(realm)),
+        ("$_", devtools_console.most_recent_result.get()),
+    ]
+    .map(|(name, value)| {
+        let key = PropertyKey::from_utf8(name);
+        if !global.extensible() || global.storage_has(&key) {
+            return None;
+        }
+        global.define_direct_property(vm, &key, value, PropertyAttributes::CONSOLE_HELPER);
+        Some(key)
+    });
+
+    let completion = run_a_classic_script(vm, script, false, None);
+    for key in installed.into_iter().rev().flatten() {
+        if global
+            .shape()
+            .lookup(&key)
+            .is_some_and(|property| property.attributes == PropertyAttributes::CONSOLE_HELPER)
+        {
+            global.storage_delete(vm, &key);
+        }
+    }
+    let Ok(value) = completion else {
         return false;
     };
     devtools_console.most_recent_result.set(value);
@@ -838,7 +752,7 @@ pub unsafe extern "C" fn web_html_devtools_console_object_properties(
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
     let devtools_console = unsafe { console_from_abi(console) };
-    let realm = devtools_console.binding_object.shape().realm();
+    let realm = devtools_console.client.console().realm();
     with_temporary_execution_context(realm, || {
         if devtools_console.logged_objects.contains(object_id) {
             return devtools_console
