@@ -295,7 +295,7 @@ index 1f6826fbb61..e62c5249e6b 100644
  
  std::thread_local! {
 diff --git a/Libraries/LibCore/CrashHandler.cpp b/Libraries/LibCore/CrashHandler.cpp
-index ba6f6dd8f51..392c880883d 100644
+index ba6f6dd8f51..fbbb86771c5 100644
 --- a/Libraries/LibCore/CrashHandler.cpp
 +++ b/Libraries/LibCore/CrashHandler.cpp
 @@ -7,6 +7,10 @@
@@ -439,7 +439,7 @@ index ba6f6dd8f51..392c880883d 100644
  #endif
  
  static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame> frames)
-@@ -111,12 +210,8 @@ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame
+@@ -111,13 +210,13 @@ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame
      bool provisional = !s_owns_assertion;
      if (frames.is_empty() || (provisional && !AK::current_rust_panic_message()))
          return;
@@ -452,9 +452,14 @@ index ba6f6dd8f51..392c880883d 100644
 +    if (!claim_backtrace())
 +        return;
      s_writing_backtrace = true;
++#if defined(AK_OS_WINDOWS)
++    // These frames replace those of a failed allocation, so the next failure has to write its own again.
++    s_last_allocation_size = 0;
++#endif
      auto count = min(frames.size(), maximum_frames);
      for (size_t i = 0; i < count; ++i) {
-@@ -164,7 +259,12 @@ void install_assertion_callbacks()
+         auto frame = frame_for_address(frames[i].address);
+@@ -164,7 +263,12 @@ void install_assertion_callbacks()
      AK::set_assertion_backtrace_callback(capture_assertion_backtrace);
  #if defined(AK_OS_WINDOWS)
      AK::set_rust_panic_callback(capture_rust_panic);
@@ -467,7 +472,7 @@ index ba6f6dd8f51..392c880883d 100644
  }
  
  bool begin_crash()
-@@ -194,6 +294,12 @@ void record_crash(i32 signal, i32 code, NativeContext* context, char const* sand
+@@ -194,6 +298,12 @@ void record_crash(i32 signal, i32 code, NativeContext* context, char const* sand
          header.assertion = sanitize_sandbox_violation(sandbox_violation);
      else if (auto const* message = AK::current_rust_panic_message())
          header.assertion = sanitize_assertion(AK::AssertionFailureKind::RustPanic, message);
@@ -955,46 +960,103 @@ index 318fc4ad04b..a1ba6e2b3e6 100644
      { path = "std::slice::from_raw_parts", reason = "a null pointer is undefined behavior even for an empty slice, and an empty AK container lends one: use ak::slice_from_raw_parts" },
      { path = "std::slice::from_raw_parts_mut", reason = "a null pointer is undefined behavior even for an empty slice, and an empty AK container lends one: use ak::slice_from_raw_parts_mut" },
      { path = "f32::acos", reason = "the C library of each platform computes this differently: use ak::math::acos" },
-diff --git a/UI/Qt/ReportReview.cpp b/UI/Qt/ReportReview.cpp
-index 15e7e954b2e..63cc1034994 100644
---- a/UI/Qt/ReportReview.cpp
-+++ b/UI/Qt/ReportReview.cpp
-@@ -11,6 +11,7 @@
- #include <UI/Qt/Theme.h>
+diff --git a/UI/Qt/CrashReportReviewWidget.cpp b/UI/Qt/CrashReportReviewWidget.cpp
+index 8d169ec1125..304a08a790a 100644
+--- a/UI/Qt/CrashReportReviewWidget.cpp
++++ b/UI/Qt/CrashReportReviewWidget.cpp
+@@ -7,6 +7,7 @@
+ #include <LibCore/BrowserVersion.h>
+ #include <LibWebView/CrashReportOutbox.h>
+ #include <UI/Qt/CrashReportReviewWidget.h>
++#include <UI/Qt/Popover.h>
+ #include <UI/Qt/ReportReview.h>
+ #include <UI/Qt/StringUtils.h>
  
- #include <QApplication>
-+#include <QCheckBox>
- #include <QFontDatabase>
- #include <QFormLayout>
- #include <QFrame>
-@@ -171,9 +172,17 @@ void apply_style(QWidget& review, ReadonlySpan<QWidget*> fields)
-     // application's palette, which may have the other appearance.
-     auto palette = Theme::interface_palette(review.palette());
-     palette.setResolveMask(~QPalette::ResolveMask { 0 });
-+    // The Windows 11 style fills a checked box with the accent color only if Button isn't set.
-+    QPalette button_role;
-+    button_role.setBrush(QPalette::Button, palette.button());
-+    auto check_box_palette = palette;
-+    check_box_palette.setResolveMask(~button_role.resolveMask());
-+    auto set_palette = [&](QWidget* widget) {
-+        widget->setPalette(qobject_cast<QCheckBox*>(widget) ? check_box_palette : palette);
-+    };
-     review.setPalette(palette);
-     for (auto* widget : review.findChildren<QWidget*>())
--        widget->setPalette(palette);
-+        set_palette(widget);
+@@ -20,7 +21,6 @@
+ #include <QPlainTextEdit>
+ #include <QProgressBar>
+ #include <QPushButton>
+-#include <QStyle>
+ #include <QVBoxLayout>
  
-     for (auto* field : fields) {
-         auto field_palette = field->palette();
-@@ -186,7 +195,7 @@ void apply_style(QWidget& review, ReadonlySpan<QWidget*> fields)
-     // styled, and gets that back as the review's style sheet is applied.
-     for (auto* widget : review.findChildren<QWidget*>()) {
-         if (!widget->styleSheet().isEmpty())
--            widget->setPalette(palette);
-+            set_palette(widget);
-     }
+ namespace Ladybird {
+@@ -55,7 +55,7 @@ CrashReportReviewWidget::CrashReportReviewWidget(QString exit_text, QWidget* par
+ 
+     m_website_option = new QWidget(m_review_page);
+     auto* website_layout = create_group_layout(m_website_option);
+-    m_include_website = new QCheckBox(tr("Include this website URL in the report"), m_website_option);
++    m_include_website = new PopoverCheckBox(tr("Include this website URL in the report"), m_website_option);
+     m_include_website->setObjectName("CrashReportIncludeWebsite");
+     m_website = new QLineEdit(m_website_option);
+     m_website->setObjectName("CrashReportWebsite");
+@@ -63,10 +63,8 @@ CrashReportReviewWidget::CrashReportReviewWidget(QString exit_text, QWidget* par
+     m_website->setEnabled(false);
+     QObject::connect(m_include_website, &QCheckBox::toggled, m_website, &QLineEdit::setEnabled);
+     // The URL lines up with the checkbox's label, under the option it belongs to.
+-    auto website_indent = style()->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, m_include_website)
+-        + style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing, nullptr, m_include_website);
+     auto* website_row = new QHBoxLayout;
+-    website_row->addSpacing(website_indent);
++    website_row->addSpacing(PopoverCheckBox::text_indent());
+     website_row->addWidget(m_website);
+     website_layout->addWidget(m_include_website);
+     website_layout->addLayout(website_row);
+diff --git a/UI/Qt/Popover.cpp b/UI/Qt/Popover.cpp
+index f9e3c078880..4ad62c314fe 100644
+--- a/UI/Qt/Popover.cpp
++++ b/UI/Qt/Popover.cpp
+@@ -1364,15 +1364,23 @@ QSize PopoverCheckBox::sizeHint() const
+     return { CHECK_BOX_SIZE + CHECK_BOX_TEXT_GAP + metrics.horizontalAdvance(text()), max(CHECK_BOX_SIZE, metrics.height()) };
  }
  
++int PopoverCheckBox::text_indent()
++{
++    return CHECK_BOX_SIZE + CHECK_BOX_TEXT_GAP;
++}
++
+ void PopoverCheckBox::paintEvent(QPaintEvent*)
+ {
+     QPainter painter(this);
+     painter.setRenderHint(QPainter::Antialiasing);
+-    QRectF box { 0, (height() - CHECK_BOX_SIZE) / 2.0, CHECK_BOX_SIZE, CHECK_BOX_SIZE };
++    auto is_right_to_left = layoutDirection() == Qt::RightToLeft;
++    QRectF box(is_right_to_left ? width() - CHECK_BOX_SIZE : 0, (height() - CHECK_BOX_SIZE) / 2.0, CHECK_BOX_SIZE, CHECK_BOX_SIZE);
++    if (!isEnabled())
++        painter.setOpacity(0.4);
+     auto const& panel = Theme::panel();
+     if (isChecked()) {
+         painter.setPen(Qt::NoPen);
+-        painter.setBrush(Theme::accent());
++        painter.setBrush(Theme::accent_fill());
+         painter.drawRoundedRect(box, 4, 4);
+         // The check is drawn on a 16 px grid, scaled into the middle of the box.
+         painter.save();
+@@ -1391,8 +1399,10 @@ void PopoverCheckBox::paintEvent(QPaintEvent*)
+     if (hasFocus() && m_has_keyboard_focus)
+         ChromeStyle::paint_focus_ring(painter, box, 4);
+ 
++    painter.setOpacity(1);
+     painter.setPen(palette().color(foregroundRole()));
+-    painter.drawText(QRectF(CHECK_BOX_SIZE + CHECK_BOX_TEXT_GAP, 0, width() - CHECK_BOX_SIZE - CHECK_BOX_TEXT_GAP, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
++    QRect text_rect(is_right_to_left ? 0 : text_indent(), 0, width() - text_indent(), height());
++    painter.drawText(text_rect, (is_right_to_left ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignAbsolute | Qt::AlignVCenter, text());
+ }
+ 
+ void PopoverSwitch::paintEvent(QPaintEvent*)
+diff --git a/UI/Qt/Popover.h b/UI/Qt/Popover.h
+index 5bb4e6f1d3d..8d301d898be 100644
+--- a/UI/Qt/Popover.h
++++ b/UI/Qt/Popover.h
+@@ -188,6 +188,9 @@ public:
+ 
+     PopoverCheckBox(QString const& text, QWidget* parent);
+ 
++    // How far the text starts from the edge that the box is at.
++    static int text_indent();
++
+     virtual QSize sizeHint() const override;
+ 
+ private:
 diff --git a/UI/Qt/Tab.cpp b/UI/Qt/Tab.cpp
 index b684b372544..7a2fd198d0d 100644
 --- a/UI/Qt/Tab.cpp
@@ -1095,3 +1157,281 @@ index b401aae504e..4b4d82de452 100644
  };
  
  // What a tab that waits to load shows until it loads, such as a restored tab, or one of many tabs that the user opened
+diff --git a/UI/Qt/WebCompatReportReview.cpp b/UI/Qt/WebCompatReportReview.cpp
+index 23b96dba0e6..650ddec5950 100644
+--- a/UI/Qt/WebCompatReportReview.cpp
++++ b/UI/Qt/WebCompatReportReview.cpp
+@@ -8,6 +8,7 @@
+ #include <LibCore/BrowserVersion.h>
+ #include <LibWebView/URL.h>
+ #include <UI/Qt/Icon.h>
++#include <UI/Qt/Popover.h>
+ #include <UI/Qt/ReportReview.h>
+ #include <UI/Qt/StringUtils.h>
+ #include <UI/Qt/Theme.h>
+@@ -213,7 +214,7 @@ WebCompatReportReview::WebCompatReportReview(WebView::WebCompatReport::Page page
+ 
+     auto* page_dumps = new QWidget(m_review_page);
+     auto* page_dumps_layout = create_group_layout(page_dumps);
+-    m_include_page_dumps = new QCheckBox(tr("Include layout and painting information"), page_dumps);
++    m_include_page_dumps = new PopoverCheckBox(tr("Include layout and painting information"), page_dumps);
+     m_include_page_dumps->setObjectName("WebCompatReportIncludePageDumps");
+     m_include_page_dumps->setEnabled(false);
+     page_dumps_layout->addWidget(m_include_page_dumps);
+@@ -224,7 +225,7 @@ WebCompatReportReview::WebCompatReportReview(WebView::WebCompatReport::Page page
+ 
+     auto* platform_features = new QWidget(m_review_page);
+     auto* platform_features_layout = create_group_layout(platform_features);
+-    m_include_platform_features = new QCheckBox(tr("Include graphics and video information"), platform_features);
++    m_include_platform_features = new PopoverCheckBox(tr("Include graphics and video information"), platform_features);
+     m_include_platform_features->setObjectName("WebCompatReportIncludePlatformFeatures");
+     m_include_platform_features->setEnabled(false);
+     platform_features_layout->addWidget(m_include_platform_features);
+diff --git a/Libraries/LibWebView/BrowserProcess.cpp b/Libraries/LibWebView/BrowserProcess.cpp
+index 5af7d161e9a..429a10e9406 100644
+--- a/Libraries/LibWebView/BrowserProcess.cpp
++++ b/Libraries/LibWebView/BrowserProcess.cpp
+@@ -34,7 +34,6 @@
+ #    include <errno.h>
+ #    include <limits.h>
+ #    include <signal.h>
+-#    include <sys/file.h>
+ #    include <unistd.h>
+ #endif
+ 
+@@ -139,16 +138,26 @@ static bool wait_for_process_to_be_gone(pid_t pid, AK::Duration timeout)
+     return true;
+ }
+ 
+-#if !defined(AK_OS_WINDOWS)
+ // How long another process that is starting on the profile gets to finish. That takes it no longer than a handover to
+ // a browser that is still starting and the end of an unresponsive browser do.
+ static constexpr auto startup_lock_timeout = AK::Duration::from_seconds(40);
+ 
+-#    if defined(AK_OS_MACOS)
++static ErrorOr<bool> lock_until(Core::File& file, MonotonicTime deadline)
++{
++    while (!TRY(file.try_lock_until_closed())) {
++        if (MonotonicTime::now() >= deadline)
++            return false;
++        (void)Core::System::sleep_ms(10);
++    }
++    return true;
++}
++
++#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
+ // Whether the process with this PID was there when the file was written. A browser writes its PID file after it
+ // starts, so a process that started later only got the PID of a browser that is gone. We only say yes when we know.
+ static bool process_may_have_written_file(pid_t pid, StringView path)
+ {
++#    if defined(AK_OS_MACOS)
+     auto file_status = Core::System::stat(path);
+     if (file_status.is_error())
+         return false;
+@@ -160,9 +169,32 @@ static bool process_may_have_written_file(pid_t pid, StringView path)
+     auto const& start_time = info.kp_proc.p_starttime;
+     auto process_started_at = UnixDateTime::from_microseconds_since_epoch(static_cast<i64>(start_time.tv_sec) * 1'000'000 + start_time.tv_usec);
+     return process_started_at <= UnixDateTime::from_unix_timespec(file_status.value().st_mtimespec);
+-}
++#    else
++    auto wide_path = to_wide_string(path);
++    WIN32_FILE_ATTRIBUTE_DATA file {};
++    if (wide_path.is_error() || !GetFileAttributesExW(wide_path.value().data(), GetFileExInfoStandard, &file))
++        return false;
++    auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
++    if (process == nullptr)
++        return false;
++    ScopeGuard close_process = [&] { CloseHandle(process); };
++    FILETIME started_at {};
++    FILETIME exited_at {};
++    FILETIME kernel_time {};
++    FILETIME user_time {};
++    if (!GetProcessTimes(process, &started_at, &exited_at, &kernel_time, &user_time))
++        return false;
++    auto to_milliseconds = [](FILETIME time) {
++        return static_cast<i64>(((static_cast<u64>(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 10'000);
++    };
++    // NB: The time of a file comes from a coarser clock, which can be a little behind.
++    static constexpr i64 tolerance_in_milliseconds = 100;
++    return to_milliseconds(started_at) <= to_milliseconds(file.ftLastWriteTime) + tolerance_in_milliseconds;
+ #    endif
++}
++#endif
+ 
++#if !defined(AK_OS_WINDOWS)
+ #    if !defined(AK_OS_MACOS)
+ // Whether the process with this PID can be a browser, as far as we can tell. A process that runs another program is
+ // not, and only got the PID of a browser that is gone.
+@@ -186,19 +218,6 @@ static bool process_may_be_a_browser([[maybe_unused]] pid_t pid)
+ }
+ #    endif
+ 
+-static ErrorOr<bool> lock_until(int fd, MonotonicTime deadline)
+-{
+-    for (;;) {
+-        if (flock(fd, LOCK_EX | LOCK_NB) == 0)
+-            return true;
+-        if (errno != EWOULDBLOCK && errno != EINTR)
+-            return Error::from_syscall("flock"sv, errno);
+-        if (MonotonicTime::now() >= deadline)
+-            return false;
+-        usleep(10'000);
+-    }
+-}
+-
+ // Whether the browser is gone after this. One that is not still has the profile.
+ static bool end_browser(pid_t pid)
+ {
+@@ -246,25 +265,15 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
+ 
+     auto startup_lock_path = LexicalPath::join(runtime_directory, "startup.lock"sv).string();
+     auto startup_lock = TRY(Core::File::open(startup_lock_path, Core::File::OpenMode::ReadWrite));
+-    bool has_startup_lock = true;
+-#if defined(AK_OS_WINDOWS)
+-    // FIXME: Stop waiting after a while, as on the other platforms.
+-    OVERLAPPED overlapped {};
+-    if (!LockFileEx(startup_lock->handle().native(), LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped))
+-        return Error::from_windows_error();
+-#else
+     // NB: Whoever has the lock is starting on this profile as well. We do not wait for it here, as one that is stuck
+     //     would keep every later launch waiting, with nothing to show the user. Without the lock, we can still reach
+     //     a browser that is already running. Becoming the browser of the profile takes the lock, or two processes
+     //     could both do it, so that is what we wait for the lock for.
+-    has_startup_lock = TRY(lock_until(startup_lock->fd(), MonotonicTime::now()));
+-#endif
++    bool has_startup_lock = TRY(startup_lock->try_lock_until_closed());
+     auto wait_for_startup_lock = [&]() -> ErrorOr<void> {
+-#if !defined(AK_OS_WINDOWS)
+-        if (!TRY(lock_until(startup_lock->fd(), MonotonicTime::now() + startup_lock_timeout)))
++        if (!TRY(lock_until(*startup_lock, MonotonicTime::now() + startup_lock_timeout)))
+             return Error::from_string_literal("Another process has been starting on this profile for too long");
+         has_startup_lock = true;
+-#endif
+         return {};
+     };
+ 
+@@ -316,21 +325,18 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
+         // NB: A dropped handover connection does not tell us whether the process in the PID file
+         //     is gone. That process has to be gone before its files are taken to be left over, unless we know that it
+         //     is some other process that got the PID of a browser that is gone.
+-#    if !defined(AK_OS_WINDOWS)
+-        bool can_wait_for_recorded_pid = true;
+-#        if defined(AK_OS_LINUX)
+-        // NB: A crash can leave Ladybird.pid behind. If the next Hub gets that PID and finds no handover listener,
+-        //     waiting for the recorded process to exit would make the Hub wait for itself.
+-        can_wait_for_recorded_pid = *pid != Core::System::getpid();
+-#        endif
+-        if (result.handover == Handover::NoServer && can_wait_for_recorded_pid)
+-            result.handover = Handover::BrowserIsGone;
+-        if (result.handover == Handover::BrowserIsGone && !result.browser_pid.has_value() && process_may_be_a_browser(*pid))
+-            result.browser_pid = *pid;
++#    if defined(AK_OS_WINDOWS)
++        // NB: A process that answered is the browser. One that nothing listens for may be, unless it started too late.
++        auto recorded_process_may_be_the_browser = result.handover != Handover::NoServer || process_may_have_written_file(*pid, pid_path);
+ #    else
+-        if (result.handover == Handover::BrowserIsGone)
+-            result.browser_pid = *pid;
++        auto recorded_process_may_be_the_browser = process_may_be_a_browser(*pid);
+ #    endif
++        // NB: A crash can leave Ladybird.pid behind. If the next browser gets that PID and finds no handover listener,
++        //     waiting for the recorded process to exit would make that browser wait for itself.
++        if (result.handover == Handover::NoServer && *pid != Core::System::getpid())
++            result.handover = Handover::BrowserIsGone;
++        if (result.handover == Handover::BrowserIsGone && !result.browser_pid.has_value() && recorded_process_may_be_the_browser)
++            result.browser_pid = *pid;
+ #endif
+         if (result.handover == Handover::Done)
+             return ProcessDisposition::ExitProcess;
+@@ -454,13 +460,23 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(pid_t
+     return HandoverResult { hand_over(*client, raw_urls, new_window, handover_timeout), pid };
+ }
+ #else
++static bool nothing_listens_on_socket(Error const& connect_error)
++{
++#    if defined(AK_OS_WINDOWS)
++    // NB: This is the error for a socket that does not exist, too.
++    return connect_error.is_windows_error() && connect_error.code() == WSAECONNREFUSED;
++#    else
++    return connect_error.is_errno() && (connect_error.code() == ECONNREFUSED || connect_error.code() == ENOENT);
++#    endif
++}
++
+ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout)
+ {
+     auto socket = Core::LocalSocket::connect(socket_path);
+     if (socket.is_error()) {
+         // Nothing listens on a socket that a browser left behind. A browser makes its socket before its PID file and
+         // removes it after, so a PID file without a socket is left behind as well.
+-        if (socket.error().is_errno() && (socket.error().code() == ECONNREFUSED || socket.error().code() == ENOENT))
++        if (nothing_listens_on_socket(socket.error()))
+             return HandoverResult { Handover::NoServer };
+         return socket.release_error();
+     }
+@@ -530,49 +546,35 @@ BrowserProcess::~BrowserProcess()
+         Application::the().set_browser_process_transport_handler({});
+ #endif
+ 
+-#if !defined(AK_OS_WINDOWS)
++    if (!m_pid_file)
++        return;
++
+     // NB: A launch only changes the files of the profile while it has the startup lock, so with the lock we know whose
+     //     they are for as long as we remove ours. A launch that has the lock right now is busy with this profile, and
+     //     takes what we leave behind to be left over once we are gone. We do not wait for it.
+-    OwnPtr<Core::File> startup_lock;
+-    if (m_pid_file) {
+-        auto lock_file = Core::File::open(m_startup_lock_path, Core::File::OpenMode::ReadWrite);
+-        if (lock_file.is_error() || flock(lock_file.value()->fd(), LOCK_EX | LOCK_NB) != 0)
+-            return;
+-        startup_lock = lock_file.release_value();
+-    }
+-#endif
++    auto startup_lock = Core::File::open(m_startup_lock_path, Core::File::OpenMode::ReadWrite);
++    if (startup_lock.is_error())
++        return;
++    if (auto locked = startup_lock.value()->try_lock_until_closed(); locked.is_error() || !locked.value())
++        return;
+ 
+     // NB: A launch that found this browser ending may have taken the PID file to be left over, and put the files of
+     //     its own browser in their place. Those files are not ours to remove.
+-    auto pid_file_is_ours = m_pid_file && read_pid_file(m_pid_path) == Core::System::getpid();
++    if (read_pid_file(m_pid_path) != Core::System::getpid())
++        return;
+ 
+     // NB: The UI file goes first. No other browser starts on the profile for as long as the PID file names us.
+-    if (pid_file_is_ours && !m_ui_pid_path.is_empty())
++    if (!m_ui_pid_path.is_empty())
+         (void)FileSystem::remove(m_ui_pid_path, FileSystem::RecursionMode::Disallowed);
+ 
+-    if (m_pid_file) {
+-#if defined(AK_OS_WINDOWS)
+-        MUST(m_pid_file->truncate(0));
+-        // NOTE: On Windows, be conservative and close the pid file's handle before
+-        // removing the file; removal of an open file requires cooperative sharing modes.
+-        m_pid_file->close();
+-#endif
+-        // NB: The file names us until it is removed, and is not emptied first. A launch does not start on the profile
+-        //     while a file names a browser that is still there, but it does when it finds an empty file.
+-        // NB: That launch may also remove the file right now, so the file can be gone by the time we remove it.
+-        if (pid_file_is_ours)
+-            (void)FileSystem::remove(m_pid_path, FileSystem::RecursionMode::Disallowed);
+-    }
++    // NB: The file names us until it is removed, and is not emptied first. A launch does not start on the profile
++    //     while a file names a browser that is still there, but it does when it finds an empty file.
++    // NB: On Windows, the name of a file that is removed can stay taken until the file is closed.
++    m_pid_file->close();
++    (void)FileSystem::remove(m_pid_path, FileSystem::RecursionMode::Disallowed);
+ 
+-    if (!m_socket_path.is_empty()) {
+-#if defined(AK_OS_WINDOWS)
+-        MUST(FileSystem::remove(m_socket_path, FileSystem::RecursionMode::Disallowed));
+-#else
+-        if (pid_file_is_ours)
+-            (void)FileSystem::remove(m_socket_path, FileSystem::RecursionMode::Disallowed);
+-#endif
+-    }
++    if (!m_socket_path.is_empty())
++        (void)FileSystem::remove(m_socket_path, FileSystem::RecursionMode::Disallowed);
+ }
+ 
+ UIProcessClient::UIProcessClient(NonnullOwnPtr<IPC::Transport> transport)
