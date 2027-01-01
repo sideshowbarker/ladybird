@@ -592,7 +592,7 @@ fn describe_thrown_value(vm: &Vm, error_value: Value) -> TestError {
 
 fn run_program(vm: &Vm, program: ScriptOrModuleProgram) -> Result<(), TestError> {
     let result = match program {
-        ScriptOrModuleProgram::Script(script) => vm.run_script(script, None),
+        ScriptOrModuleProgram::Script(script) => vm.run_script(script),
         ScriptOrModuleProgram::Module(module) => {
             let evaluation = vm
                 .run_module(module)

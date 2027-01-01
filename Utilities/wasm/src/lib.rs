@@ -581,7 +581,7 @@ fn parse_js_export<'a>(
         eprintln!("Failed to parse JS export source of '{name}'");
         return None;
     };
-    let function = match vm.run_script(script, None) {
+    let function = match vm.run_script(script) {
         Ok(value) if value.is_function() => value.as_function(),
         _ => {
             eprintln!("JS export source of '{name}' did not evaluate to a function");

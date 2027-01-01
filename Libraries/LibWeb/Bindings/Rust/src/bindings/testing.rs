@@ -89,7 +89,7 @@ pub extern "C" fn web_bindings_evaluate_script_for_testing(
     let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
     let completion = evaluate(vm, settings_object.realm(), &source.to_utf16_string(), |script| {
         prepare_to_run_script(vm, &settings_object);
-        let completion = vm.run_script(script, None);
+        let completion = vm.run_script(script);
         clean_up_after_running_script(vm, &settings_object);
         completion
     });
@@ -110,7 +110,7 @@ pub extern "C" fn web_bindings_evaluate_script_into_global_for_testing(
     let realm = settings_object.realm();
     let completion = evaluate(vm, realm, &source.to_utf16_string(), |script| {
         prepare_to_run_script(vm, &settings_object);
-        let completion = vm.run_script(script, None);
+        let completion = vm.run_script(script);
         clean_up_after_running_script(vm, &settings_object);
         completion
     });
@@ -130,7 +130,7 @@ pub extern "C" fn web_bindings_evaluate_script_into_global_for_testing(
 fn evaluate_without_throwing(vm: &Vm, settings_object: &CppEnvironmentSettingsObject, source: &Utf16String) -> Value {
     let completion = evaluate(vm, settings_object.realm(), source, |script| {
         prepare_to_run_script(vm, settings_object);
-        let completion = vm.run_script(script, None);
+        let completion = vm.run_script(script);
         clean_up_after_running_script(vm, settings_object);
         completion
     });
@@ -367,7 +367,7 @@ pub unsafe extern "C" fn web_bindings_evaluate_script_in_realm_for_testing(
         &source.to_utf16_string(),
         |script| {
             vm.push_execution_context(execution_context);
-            let completion = vm.run_script(script, None);
+            let completion = vm.run_script(script);
             assert_eq!(vm.pop_execution_context(), execution_context);
             completion
         },

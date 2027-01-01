@@ -1708,7 +1708,7 @@ impl Internals {
             return Err(Throw::new(state.parse_error()).into());
         };
         vm.push_execution_context(execution_context);
-        let result = vm.run_script(script, None);
+        let result = vm.run_script(script);
         assert_eq!(vm.pop_execution_context(), execution_context);
         let for_world_of_call = |value: Value| {
             if value.is_object() && is_object_of_webassembly(value.as_object()) {

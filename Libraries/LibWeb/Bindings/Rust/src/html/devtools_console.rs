@@ -706,7 +706,7 @@ pub unsafe extern "C" fn web_html_devtools_console_run_input(
         Some(key)
     });
 
-    let completion = run_a_classic_script(vm, script, false, None);
+    let completion = run_a_classic_script(vm, script, false);
     for key in installed.into_iter().rev().flatten() {
         if global
             .shape()

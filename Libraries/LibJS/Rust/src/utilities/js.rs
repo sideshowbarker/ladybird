@@ -1109,7 +1109,7 @@ fn parse_and_run(
         if !options.as_module {
             let script = Script::create_from_parsed_with_filename(vm, parsed, source_code, realm, source_name);
             if !parse_only {
-                result = vm.run_script(script, None);
+                result = vm.run_script(script);
             }
         } else {
             let module = SourceTextModule::create_from_parsed(vm, parsed, source_code, realm, source_name);

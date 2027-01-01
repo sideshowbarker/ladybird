@@ -1997,7 +1997,7 @@ impl Command<'_> {
         // 14. Set evaluation status to ScriptEvaluation(script's record).
         // 16. Clean up after running script with environment settings.
         // NB: Running the script prepares to run it and cleans up after running it.
-        let evaluation_status = run_a_classic_script(self.vm, script.non_null(), true, None);
+        let evaluation_status = run_a_classic_script(self.vm, script.non_null(), true);
 
         // 15. If evaluation status.[[Type]] is normal, await promise is true, and IsPromise(evaluation status.[[Value]]):
         //     1. Set evaluation status to Await(evaluation status.[[Value]]).
@@ -2092,7 +2092,7 @@ impl Command<'_> {
 
         with_temporary_execution_context(realm, || {
             // NB: Running the script prepares to run it and cleans up after running it.
-            let function_body_evaluation_status = run_a_classic_script(vm, function_script.non_null(), true, None);
+            let function_body_evaluation_status = run_a_classic_script(vm, function_script.non_null(), true);
 
             // 17. If function body evaluation status.[[Type]] is throw:
             let function_object = match function_body_evaluation_status {
@@ -3089,7 +3089,7 @@ fn run_preload_script(
             }
         }
 
-        let function_body_evaluation_status = run_a_classic_script(vm, function_script.non_null(), true, None);
+        let function_body_evaluation_status = run_a_classic_script(vm, function_script.non_null(), true);
 
         // 12. If function body evaluation status is an abrupt completion, then report an exception given by function
         //     body evaluation status.[[Value]] for exception reporting global.

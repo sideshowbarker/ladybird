@@ -25,7 +25,6 @@ use crate::layout::value::Value;
 use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
 use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::completion::{Completion, Throw, ThrowCompletionOr};
-use crate::runtime::environment::Environment;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::generator_object::GeneratorObject;
@@ -342,11 +341,7 @@ impl Vm {
     }
 
     // 16.1.6 ScriptEvaluation ( scriptRecord ), https://tc39.es/ecma262/#sec-runtime-semantics-scriptevaluation
-    pub fn run_script(
-        &self,
-        script_record: Gc<Script>,
-        lexical_environment_override: Option<Gc<Environment>>,
-    ) -> ThrowCompletionOr<Value> {
+    pub fn run_script(&self, script_record: Gc<Script>) -> ThrowCompletionOr<Value> {
         let vm = self;
 
         // 1. Let globalEnv be scriptRecord.[[Realm]].[[GlobalEnv]].
@@ -391,13 +386,6 @@ impl Vm {
         script_context_ref
             .lexical_environment
             .set(Some(global_environment.upcast()));
-
-        // Non-standard: Override the lexical environment if requested.
-        if let Some(lexical_environment_override) = lexical_environment_override {
-            script_context_ref
-                .lexical_environment
-                .set(Some(lexical_environment_override));
-        }
 
         // 8. Set the PrivateEnvironment of scriptContext to null.
 

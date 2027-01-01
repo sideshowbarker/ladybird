@@ -768,7 +768,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
     };
     // SAFETY: The caller passes a live context.
     let context = unsafe { CppCell::from_raw(context.as_ptr()) };
-    let result = vm.run_script(record, None).and_then(|function| {
+    let result = vm.run_script(record).and_then(|function| {
         let arguments = MarkedVec::new(vm);
         let send = NativeFunction::create_closure(
             vm,

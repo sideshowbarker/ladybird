@@ -503,7 +503,7 @@ fn evaluate_source(vm: &Vm) -> ThrowCompletionOr<Value> {
         Err(errors) => return vm.throw_completion_with_message(ErrorKind::SyntaxError, errors[0].to_string()),
     };
 
-    vm.run_script(script, None)
+    vm.run_script(script)
 }
 
 /// Runs two scripts that share the code they compile to, like those that a browser gets from its cache of compiled
@@ -528,7 +528,7 @@ fn evaluate_source_twice(vm: &Vm) -> ThrowCompletionOr<Value> {
                 ForeignCellSlot::empty(),
             )
             .unwrap_or_else(|_| unreachable!("the source has no syntax errors"));
-        vm.run_script(script, None)
+        vm.run_script(script)
     };
     run()?;
     run()

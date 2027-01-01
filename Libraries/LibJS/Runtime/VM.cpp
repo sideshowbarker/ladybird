@@ -7,7 +7,6 @@
  */
 
 #include <LibJS/EmbeddingABIConversions.h>
-#include <LibJS/Runtime/Environment.h>
 #include <LibJS/Runtime/ExecutionContext.h>
 #include <LibJS/Runtime/JobCallback.h>
 #include <LibJS/Runtime/VM.h>
@@ -214,10 +213,9 @@ void VM::clear_host_hooks()
     host_promise_job_queue_is_empty = nullptr;
 }
 
-ThrowCompletionOr<Value> VM::run(Script& script, GC::Ptr<Environment> lexical_environment_override)
+ThrowCompletionOr<Value> VM::run(Script& script)
 {
-    auto* abi_lexical_environment_override = lexical_environment_override ? cell_to_abi<JSEnvironment>(*lexical_environment_override) : nullptr;
-    return completion_from_abi<Value>(js_script_run(vm_abi(*this), cell_to_abi<JSScript>(script), abi_lexical_environment_override));
+    return completion_from_abi<Value>(js_script_run(vm_abi(*this), cell_to_abi<JSScript>(script)));
 }
 
 void VM::request_interrupt()

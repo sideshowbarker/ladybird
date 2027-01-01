@@ -56,7 +56,7 @@ pub(crate) const HOOKS: ScriptHooks = ScriptHooks {
     fetch_an_inline_module_script_graph: ScriptHook::new(fetch_an_inline_module_script_graph_for),
     create_a_classic_script: create_a_classic_script_for,
     run_a_classic_script: ScriptHook::new(|script| {
-        let _ = run_a_classic_script(Vm::of_this_thread(), script, false, None);
+        let _ = run_a_classic_script(Vm::of_this_thread(), script, false);
     }),
     run_a_module_script: ScriptHook::new(|script| {
         run_a_module_script(Vm::of_this_thread(), script, false);

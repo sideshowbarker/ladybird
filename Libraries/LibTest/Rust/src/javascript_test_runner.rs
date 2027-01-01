@@ -360,7 +360,7 @@ impl TestRunner {
         };
 
         vm.push_execution_context(global_execution_context);
-        vm.run_script(test_script, None).must();
+        vm.run_script(test_script).must();
         // NB: With LIBGC_MOVE_EVERYTHING, what test-common.js made moves before the test uses it. Nothing on the stack
         //     holds a cell that the test needs, and the global execution context keeps the realm.
         if Heap::moves_everything() {
@@ -381,7 +381,7 @@ impl TestRunner {
             }
         };
         vm.push_execution_context(global_execution_context);
-        let top_level_result = vm.run_script(file_script, None);
+        let top_level_result = vm.run_script(file_script);
         vm.pop_execution_context();
 
         // NB: With LIBGC_MOVE_EVERYTHING, the objects the test left behind move before their results are read. Nothing

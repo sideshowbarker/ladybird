@@ -327,7 +327,7 @@ impl WorkerGlobalScope {
             //       or gets prematurely aborted by the terminate a worker algorithm defined above.
             // If an exception was thrown or if the script was prematurely aborted, then abort all these steps,
             // letting the exception or aborting continue to be processed by the calling script.
-            run_a_classic_script(vm, script.non_null(), true, None)?;
+            run_a_classic_script(vm, script.non_null(), true)?;
         }
         Ok(())
     }

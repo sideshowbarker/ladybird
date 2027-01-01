@@ -11,8 +11,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use crate::embedding::abi_types::{
-    CellAbi, JSEnvironment, JSOwnedUtf16String, JSRealm, JSUtf16View, cell_from_abi, cell_into_abi,
-    completion_into_abi, optional_cell_from_abi, owned_utf16_string_into_abi, vm_from_abi,
+    CellAbi, JSOwnedUtf16String, JSRealm, JSUtf16View, cell_from_abi, cell_into_abi, completion_into_abi,
+    owned_utf16_string_into_abi, vm_from_abi,
 };
 use crate::gc::foreign::ForeignCellSlot;
 use crate::layout::host_class::{JSCompletion, JSVM};
@@ -121,29 +121,15 @@ pub unsafe extern "C" fn js_script_parse(
     }
 }
 
-/// VM::run(Script&, lexical_environment_override): ScriptEvaluation of the script, whose execution context gets the
-/// override as its LexicalEnvironment unless that is null. The override only reaches what resolves through the
-/// LexicalEnvironment, such as typeof and direct eval: identifiers that the script compiles to global variable accesses
-/// still read and write the global environment directly. Like every script, it runs on top of the execution context
-/// stack, which must not be empty, as a host runs it in a context of the script's realm. Only the VM's thread may call
-/// this.
+/// VM::run(Script&): ScriptEvaluation of the script. Only the VM's thread may call this, with an execution context of
+/// the script's realm on the stack.
 ///
 /// # Safety
 ///
-/// `vm` and `script` must be live, and `lexical_environment_override` null or a live environment.
+/// `vm` and `script` must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_script_run(
-    vm: *mut JSVM,
-    script: *mut JSScript,
-    lexical_environment_override: *mut JSEnvironment,
-) -> JSCompletion {
-    // SAFETY: The caller passes a live VM, script and environment, if any.
-    let (vm, script, lexical_environment_override) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi(script),
-            optional_cell_from_abi(lexical_environment_override),
-        )
-    };
-    completion_into_abi(vm.run_script(script, lexical_environment_override))
+pub unsafe extern "C" fn js_script_run(vm: *mut JSVM, script: *mut JSScript) -> JSCompletion {
+    // SAFETY: The caller passes a live VM and script.
+    let (vm, script) = unsafe { (vm_from_abi(vm), cell_from_abi(script)) };
+    completion_into_abi(vm.run_script(script))
 }

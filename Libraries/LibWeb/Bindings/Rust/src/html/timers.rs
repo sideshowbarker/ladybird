@@ -1073,7 +1073,7 @@ fn run_timer_task(vm: &Vm, timers: GlobalTimersRef, settings: &CppEnvironmentSet
             );
 
             // 7. Run the classic script script.
-            let _ = run_a_classic_script(vm, script.non_null(), false, None);
+            let _ = run_a_classic_script(vm, script.non_null(), false);
         }
     }
 

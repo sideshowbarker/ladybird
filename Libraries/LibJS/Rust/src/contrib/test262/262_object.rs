@@ -154,7 +154,7 @@ impl Dollar262Object {
         };
 
         // 5. Let status be ScriptEvaluation(s).
-        let status = vm.run_script(script, None);
+        let status = vm.run_script(script);
 
         // 6. Return Completion(status).
         status

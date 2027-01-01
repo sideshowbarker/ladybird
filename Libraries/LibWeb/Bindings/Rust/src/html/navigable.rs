@@ -643,7 +643,7 @@ impl CppNavigable {
         );
 
         // 6. Let evaluationStatus be the result of running the classic script script.
-        let evaluation_status = run_a_classic_script(vm, script.non_null(), false, None);
+        let evaluation_status = run_a_classic_script(vm, script.non_null(), false);
 
         // 7. Let result be null.
         // 8. If evaluationStatus is a normal completion, and evaluationStatus.[[Value]] is a String, then set result to

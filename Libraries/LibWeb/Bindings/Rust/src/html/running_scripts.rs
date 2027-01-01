@@ -14,8 +14,8 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, JSONObject, OwnedExecutionContext, ScriptOrModule,
-    Throw, ThrowCompletionOr, Trace, Value, Vm, log_exception_if_enabled,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSONObject, OwnedExecutionContext, ScriptOrModule, Throw,
+    ThrowCompletionOr, Trace, Value, Vm, log_exception_if_enabled,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -56,12 +56,7 @@ unsafe extern "C" {
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
-pub(crate) fn run_a_classic_script(
-    vm: &Vm,
-    script: NonNull<c_void>,
-    rethrow_errors: bool,
-    lexical_environment_override: Option<Gc<Environment>>,
-) -> ThrowCompletionOr<Value> {
+pub(crate) fn run_a_classic_script(vm: &Vm, script: NonNull<c_void>, rethrow_errors: bool) -> ThrowCompletionOr<Value> {
     // 1. Let settings be the settings object of script.
     // 2. Check if we can run script with settings. If this returns "do not run", then return NormalCompletion(empty).
     // NB: Script of a wrapper world other than the main one bypasses disabled scripting, see can_run_script() in C++.
@@ -104,7 +99,7 @@ pub(crate) fn run_a_classic_script(
         let record = state
             .script_record()
             .expect("a classic script without an error to rethrow has a record");
-        vm.run_script(record, lexical_environment_override)
+        vm.run_script(record)
 
         // FIXME: If ScriptEvaluation does not complete because the user agent has aborted the running script, leave
         //        evaluationStatus as null.
@@ -168,7 +163,7 @@ pub(crate) fn run_a_classic_script(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_run_a_classic_script(script: NonNull<c_void>) -> bool {
     let vm = Vm::of_this_thread();
-    run_a_classic_script(vm, script, false, None).is_ok()
+    run_a_classic_script(vm, script, false).is_ok()
 }
 
 /// The chrome API takes JSON, falling back to null. The browser API takes a structured clone, encoded as
@@ -231,7 +226,7 @@ pub unsafe extern "C" fn web_html_run_a_classic_script_for_settled_json_result(
     on_settled: OnResultSettled,
 ) {
     let vm = Vm::of_this_thread();
-    let value = match run_a_classic_script(vm, script, false, None) {
+    let value = match run_a_classic_script(vm, script, false) {
         Ok(value) => value,
         Err(exception) => {
             let message = message_of_thrown_value(vm, exception.value());

@@ -66,7 +66,7 @@ public:
 
     GC::Heap& heap() const { return *m_heap; }
 
-    ThrowCompletionOr<Value> run(Script&, GC::Ptr<Environment> lexical_environment_override = nullptr);
+    ThrowCompletionOr<Value> run(Script&);
 
     // Stops script on this VM for good: it unwinds past every handler, finally blocks included, up to the native code
     // that ran it, and nothing runs on this VM anymore. Native code sees a thrown exception, and whatever it tries to
