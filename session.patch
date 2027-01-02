@@ -1,0 +1,603 @@
+diff --git a/Libraries/LibMain/Main.cpp b/Libraries/LibMain/Main.cpp
+index 4c5f0d231bc..391e2edce48 100644
+--- a/Libraries/LibMain/Main.cpp
++++ b/Libraries/LibMain/Main.cpp
+@@ -36,6 +36,11 @@ NO_STACK_PROTECTOR int main(int argc, char** argv)
+ 
+ #if defined(AK_OS_WINDOWS)
+     windows_init();
++
++    // At the end of a session, Windows ends the processes with a higher level first. The UI goes back to the default
++    // level, so it ends before the Hub and the helpers. Otherwise, the Hub would take their ends for crashes.
++    static constexpr DWORD default_shutdown_level = 0x280;
++    SetProcessShutdownParameters(default_shutdown_level - 1, SHUTDOWN_NORETRY);
+ #else
+     // Raise the open file limit well above the platform default. Each decoded image is backed by its own shared-memory
+     // file descriptor — so a document with thousands of images (or many open tabs) otherwise exhausts the descriptor
+diff --git a/Libraries/LibWebView/Application.cpp b/Libraries/LibWebView/Application.cpp
+index e39078916bc..180bd9427e5 100644
+--- a/Libraries/LibWebView/Application.cpp
++++ b/Libraries/LibWebView/Application.cpp
+@@ -3549,6 +3549,14 @@ ErrorOr<void> Application::launch_compositor_process()
+             return;
+         handle_compositor_process_death();
+     };
++    m_compositor_client->on_gpu_painting_unavailable = [this](String reason) {
++        m_feature_runtime_failures.set(PlatformFeatures::Feature::GpuPainting, move(reason));
++        reevaluate_platform_features();
++        // This Compositor already runs without what failed, so it needs no relaunch for that.
++        m_compositor_launched_features = m_platform_feature_decisions->features_for(FeatureProcess::Compositor).to_byte_string();
++        if (exchange(m_compositor_gpu_painting_enabled, false))
++            on_compositor_gpu_painting_changed();
++    };
+     m_compositor_client->on_gpu_device_reported = [this](Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) {
+         compositor_reported_gpu_device({ move(identity), render_node });
+     };
+diff --git a/Libraries/LibWebView/CompositorClient.cpp b/Libraries/LibWebView/CompositorClient.cpp
+index 69aafcf3fc8..4d4b055ade6 100644
+--- a/Libraries/LibWebView/CompositorClient.cpp
++++ b/Libraries/LibWebView/CompositorClient.cpp
+@@ -24,6 +24,12 @@ void CompositorClient::die()
+     }
+ }
+ 
++void CompositorClient::gpu_painting_unavailable(String reason)
++{
++    if (on_gpu_painting_unavailable)
++        on_gpu_painting_unavailable(move(reason));
++}
++
+ void CompositorClient::gpu_device_reported(Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node)
+ {
+     if (on_gpu_device_reported)
+diff --git a/Libraries/LibWebView/CompositorClient.h b/Libraries/LibWebView/CompositorClient.h
+index fa7af43cb5d..977b0693004 100644
+--- a/Libraries/LibWebView/CompositorClient.h
++++ b/Libraries/LibWebView/CompositorClient.h
+@@ -26,11 +26,13 @@ public:
+     explicit CompositorClient(NonnullOwnPtr<IPC::Transport>);
+ 
+     Function<void()> on_death;
++    Function<void(String reason)> on_gpu_painting_unavailable;
+     Function<void(Optional<Gfx::GpuDeviceIdentity>, Optional<Gfx::DrmRenderNode>)> on_gpu_device_reported;
+ 
+ private:
+     virtual void die() override;
+ 
++    virtual void gpu_painting_unavailable(String reason) override;
+     virtual void gpu_device_reported(Optional<Gfx::GpuDeviceIdentity>, Optional<Gfx::DrmRenderNode>) override;
+ };
+ 
+diff --git a/Libraries/LibWebView/CrashReport.cpp b/Libraries/LibWebView/CrashReport.cpp
+index 690938fc2ac..94b598d5c38 100644
+--- a/Libraries/LibWebView/CrashReport.cpp
++++ b/Libraries/LibWebView/CrashReport.cpp
+@@ -76,6 +76,10 @@ ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type
+ 
+ static bool is_crash(int exit_status, FailureKind recorded_failure)
+ {
++    // Windows starts no process anymore while the session ends. The header that defines this clashes with others.
++    static constexpr u32 status_dll_init_failed_logoff = 0xC000026B;
++    if (static_cast<u32>(exit_status) == status_dll_init_failed_logoff)
++        return false;
+     if (exit_status == 1)
+         return recorded_failure == FailureKind::MainReturnedError;
+     return exit_status != 0 && static_cast<u32>(exit_status) != static_cast<u32>(STATUS_CONTROL_C_EXIT);
+diff --git a/Services/Compositor/CMakeLists.txt b/Services/Compositor/CMakeLists.txt
+index 5158c88eac0..c61ea180dc7 100644
+--- a/Services/Compositor/CMakeLists.txt
++++ b/Services/Compositor/CMakeLists.txt
+@@ -72,7 +72,9 @@ if (APPLE)
+ endif()
+ 
+ if (WIN32)
++    target_sources(compositorservice PRIVATE WindowsLibraries.cpp)
+     target_link_libraries(compositorservice PRIVATE LibThreading dxgi)
++    ladybird_delay_load(compositorservice d3d11.dll d3d9.dll d3dcompiler_47.dll dcomp.dll gdi32.dll)
+     ladybird_windows_bin(Compositor CONSOLE MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/ladybird-gpu.manifest")
+ endif()
+ 
+diff --git a/Services/Compositor/CompositorControlClient.ipc b/Services/Compositor/CompositorControlClient.ipc
+index 181e5c3a3b4..7d7a456b5ca 100644
+--- a/Services/Compositor/CompositorControlClient.ipc
++++ b/Services/Compositor/CompositorControlClient.ipc
+@@ -4,6 +4,9 @@
+ 
+ endpoint CompositorControlClient
+ {
++    // Sent at startup, before gpu_device_reported, by a Compositor that was launched to paint on the GPU, but can't.
++    gpu_painting_unavailable(String reason) =|
++
+     // Sent once at startup: the GPU that decoders must output to for their frames to be shown without a copy, and the
+     // render node through which other processes reach it, where the system has them.
+     gpu_device_reported(Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) =|
+diff --git a/Services/Compositor/CompositorState.cpp b/Services/Compositor/CompositorState.cpp
+index 5498826e4b7..2e2d39ecfd6 100644
+--- a/Services/Compositor/CompositorState.cpp
++++ b/Services/Compositor/CompositorState.cpp
+@@ -77,11 +77,11 @@ CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_co
+ #endif
+ }
+ 
+-ErrorOr<void> CompositorState::connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const& gpu_device_identity, Optional<Gfx::DrmRenderNode> const& render_node)
++ErrorOr<void> CompositorState::connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const& gpu_device_identity, Optional<Gfx::DrmRenderNode> const& render_node, StringView gpu_painting_failure)
+ {
+     auto identity = gpu_device_identity.has_value() ? gpu_device_identity->bytes.bytes() : ReadonlyBytes {};
+     auto node = render_node.value_or({});
+-    if (!RustFFI::compositor_core_connect_to_browser(m_core, mach_server_name.bytes(), identity, render_node.has_value(), node.major, node.minor))
++    if (!RustFFI::compositor_core_connect_to_browser(m_core, mach_server_name.bytes(), identity, render_node.has_value(), node.major, node.minor, gpu_painting_failure.bytes()))
+         return Error::from_string_literal("Could not take over the connection to the Browser");
+     return {};
+ }
+diff --git a/Services/Compositor/CompositorState.h b/Services/Compositor/CompositorState.h
+index 4d9478ce072..13c41492460 100644
+--- a/Services/Compositor/CompositorState.h
++++ b/Services/Compositor/CompositorState.h
+@@ -43,7 +43,7 @@ public:
+     ~CompositorState();
+ 
+     // Takes over the connection to the Browser that this process was started with, and tells the Browser of the GPU.
+-    ErrorOr<void> connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode> const&);
++    ErrorOr<void> connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode> const&, StringView gpu_painting_failure);
+ 
+     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
+ 
+diff --git a/Services/Compositor/OpenGLContext.cpp b/Services/Compositor/OpenGLContext.cpp
+index 923c3ce576e..73ca7b97238 100644
+--- a/Services/Compositor/OpenGLContext.cpp
++++ b/Services/Compositor/OpenGLContext.cpp
+@@ -42,6 +42,7 @@ extern "C" {
+ #include <core/SkImage.h>
+ 
+ #ifdef USE_DIRECTX
++#    include <Compositor/WindowsLibraries.h>
+ #    include <LibCore/Handle.h>
+ #    include <LibGfx/D3DSharedTexture.h>
+ #    include <LibGfx/Direct3DContext.h>
+@@ -390,6 +391,10 @@ static Optional<Gfx::DrmRenderNode> egl_render_node(EGLDisplay display)
+ OwnPtr<OpenGLContext> OpenGLContext::create(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, WebGLVersion webgl_version, [[maybe_unused]] DrawingBufferOptions drawing_buffer_options)
+ {
+ #ifdef ENABLE_WEBGL
++#    ifdef USE_DIRECTX
++    if (lacks_graphics_libraries())
++        return {};
++#    endif
+     Optional<Gfx::DrmRenderNode> render_node;
+ #    ifdef USE_VULKAN_DMABUF_IMAGES
+     render_node = skia_backend_context ? skia_backend_context->vulkan_context().render_node : s_presentation_render_node;
+diff --git a/Services/Compositor/Rust/src/core/connections.rs b/Services/Compositor/Rust/src/core/connections.rs
+index 62db02732ef..3122bc345ec 100644
+--- a/Services/Compositor/Rust/src/core/connections.rs
++++ b/Services/Compositor/Rust/src/core/connections.rs
+@@ -11,7 +11,7 @@ use super::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFro
+ use super::presenting::PresentationCapabilities;
+ use crate::host::{PresentationId, WebContentClientId};
+ use ak::time::MonotonicTime;
+-use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
++use libcompositing_rust::ipc_types::compositor_control_client::messages::{GpuDeviceReported, GpuPaintingUnavailable};
+ use libcompositing_rust::ipc_types::{
+     compositor_control_client, compositor_control_server, compositor_presentation_server, render_clock_server,
+ };
+@@ -47,7 +47,7 @@ impl CompositorCore {
+     }
+ 
+     /// Takes over the connection to the Browser that the process was started with, and ends with, and tells the Browser of
+-    /// the GPU.
++    /// the GPU, and why it can't paint on it if it should.
+     ///
+     /// # Safety
+     ///
+@@ -56,6 +56,7 @@ impl CompositorCore {
+         core: *mut Self,
+         mach_server_name: &str,
+         gpu_device: GpuDeviceReported,
++        gpu_painting_unavailable: Option<GpuPaintingUnavailable>,
+     ) -> Result<(), String> {
+         let transport = take_over_startup_transport(mach_server_name)?;
+         let connection =
+@@ -67,6 +68,9 @@ impl CompositorCore {
+                     });
+                 }
+             });
++        if let Some(gpu_painting_unavailable) = gpu_painting_unavailable {
++            connection.post(gpu_painting_unavailable);
++        }
+         connection.post(gpu_device);
+         // SAFETY: As above.
+         unsafe { &*core }.browser.replace(Some(connection));
+diff --git a/Services/Compositor/Rust/src/ffi.rs b/Services/Compositor/Rust/src/ffi.rs
+index 7dd857acd6a..4d6d93d8c14 100644
+--- a/Services/Compositor/Rust/src/ffi.rs
++++ b/Services/Compositor/Rust/src/ffi.rs
+@@ -14,7 +14,7 @@ use crate::raster_host::{FfiRasterHost, RasterHost};
+ use crate::resources::Resources;
+ use ak::time::MonotonicTime;
+ use libcompositing_rust::display_list::commands::CompositorContextId;
+-use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
++use libcompositing_rust::ipc_types::compositor_control_client::messages::{GpuDeviceReported, GpuPaintingUnavailable};
+ use libcompositing_rust::ipc_types::{Gfx_DrmRenderNode, Gfx_GpuDeviceIdentity};
+ use libcore_rust::core_event_loop::CoreEventLoop;
+ use std::rc::Rc;
+@@ -65,7 +65,8 @@ pub unsafe extern "C" fn compositor_core_destroy(core: *mut CompositorCore) {
+ }
+ 
+ /// Takes over the connection to the Browser that the process was started with, and tells the Browser of the GPU: its
+-/// identity, which is empty where it has none to tell, and its render node. Answers false, and says why, without one.
++/// identity, which is empty where it has none to tell, and its render node. And tells it why the process can't paint on
++/// the GPU, unless that's empty. Answers false, and says why, without a connection.
+ ///
+ /// # Safety
+ ///
+@@ -78,6 +79,7 @@ pub unsafe extern "C" fn compositor_core_connect_to_browser(
+     has_render_node: bool,
+     render_node_major: u32,
+     render_node_minor: u32,
++    gpu_painting_failure: ak::Span<'_, u8>,
+ ) -> bool {
+     let identity = gpu_device_identity.as_slice();
+     let gpu_device = GpuDeviceReported {
+@@ -89,9 +91,14 @@ pub unsafe extern "C" fn compositor_core_connect_to_browser(
+             minor: render_node_minor,
+         }),
+     };
++    let gpu_painting_failure = gpu_painting_failure.as_slice();
++    let gpu_painting_unavailable = (!gpu_painting_failure.is_empty()).then(|| GpuPaintingUnavailable {
++        reason: String::from_utf8_lossy(gpu_painting_failure).into_owned().into(),
++    });
+     let mach_server_name = String::from_utf8_lossy(mach_server_name.as_slice());
+     // SAFETY: The caller keeps the core, which C++ calls into on turns of the event loop only.
+-    let result = unsafe { CompositorCore::connect_to_browser(core, &mach_server_name, gpu_device) };
++    let result =
++        unsafe { CompositorCore::connect_to_browser(core, &mach_server_name, gpu_device, gpu_painting_unavailable) };
+     if let Err(error) = &result {
+         ak::warnln!("Compositor: {error}");
+     }
+diff --git a/Services/Compositor/VSyncScheduler.cpp b/Services/Compositor/VSyncScheduler.cpp
+index 2fbc7a4c71c..9a52a086720 100644
+--- a/Services/Compositor/VSyncScheduler.cpp
++++ b/Services/Compositor/VSyncScheduler.cpp
+@@ -29,6 +29,7 @@
+ #    include <LibThreading/Thread.h>
+ 
+ #    include <AK/Windows.h>
++#    include <Compositor/WindowsLibraries.h>
+ #    include <dcomp.h>
+ #    include <dxgi.h>
+ #    include <wrl/client.h>
+@@ -739,6 +740,8 @@ private:
+     {
+         m_output_of_monitor.Reset();
+         m_dxgi_factory.Reset();
++        if (lacks_graphics_libraries())
++            return;
+         if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&m_dxgi_factory))))
+             return;
+ 
+diff --git a/Services/Compositor/WindowsLibraries.cpp b/Services/Compositor/WindowsLibraries.cpp
+new file mode 100644
+index 00000000000..fedbb0211d5
+--- /dev/null
++++ b/Services/Compositor/WindowsLibraries.cpp
+@@ -0,0 +1,70 @@
++/*
++ * Copyright (c) 2027-present, the Ladybird developers.
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#include <AK/ByteString.h>
++#include <AK/Error.h>
++#include <AK/Format.h>
++#include <AK/Windows.h>
++#include <Compositor/WindowsLibraries.h>
++
++namespace Compositor {
++
++static bool s_lacks_window_system_library = false;
++static bool s_lacks_graphics_libraries = false;
++static ByteString s_library_failure;
++
++static bool load_library(wchar_t const* name, StringView printable_name)
++{
++    if (LoadLibraryExW(name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
++        return true;
++    auto failure = ByteString::formatted("Unable to load {}: {}", printable_name, Error::from_windows_error());
++    warnln("Compositor: {}", failure);
++    if (s_library_failure.is_empty())
++        s_library_failure = move(failure);
++    return false;
++}
++
++void load_windows_libraries()
++{
++    s_lacks_window_system_library = !load_library(L"user32.dll", "user32.dll"sv);
++
++    struct Library {
++        wchar_t const* name;
++        StringView printable_name;
++    };
++    static constexpr Library graphics_libraries[] = {
++        { L"gdi32.dll", "gdi32.dll"sv },
++        { L"dxgi.dll", "dxgi.dll"sv },
++        { L"d3d12.dll", "d3d12.dll"sv },
++        { L"d3d11.dll", "d3d11.dll"sv },
++        { L"d3d9.dll", "d3d9.dll"sv },
++        { L"d3dcompiler_47.dll", "d3dcompiler_47.dll"sv },
++        { L"dcomp.dll", "dcomp.dll"sv },
++    };
++    for (auto const& library : graphics_libraries) {
++        if (!load_library(library.name, library.printable_name)) {
++            s_lacks_graphics_libraries = true;
++            return;
++        }
++    }
++}
++
++bool lacks_window_system_library()
++{
++    return s_lacks_window_system_library;
++}
++
++bool lacks_graphics_libraries()
++{
++    return s_lacks_graphics_libraries;
++}
++
++StringView library_failure()
++{
++    return s_library_failure;
++}
++
++}
+diff --git a/Services/Compositor/WindowsLibraries.h b/Services/Compositor/WindowsLibraries.h
+new file mode 100644
+index 00000000000..e63d73ec566
+--- /dev/null
++++ b/Services/Compositor/WindowsLibraries.h
+@@ -0,0 +1,26 @@
++/*
++ * Copyright (c) 2027-present, the Ladybird developers.
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#pragma once
++
++#include <AK/StringView.h>
++
++namespace Compositor {
++
++// The process doesn't start at all if the system can't load a library from its import table. So the libraries below are
++// loaded on first use instead. Load them here, before the sandbox closes, and before anything uses them.
++void load_windows_libraries();
++
++// Nothing that calls user32.dll may be used then.
++bool lacks_window_system_library();
++
++// Nothing that calls Direct3D, DXGI, DirectComposition, or ANGLE may be used then.
++bool lacks_graphics_libraries();
++
++// Names the first library that couldn't be loaded, and says why. Empty if there's none.
++StringView library_failure();
++
++}
+diff --git a/Services/Compositor/main.cpp b/Services/Compositor/main.cpp
+index c61b4df4728..d21f2a51edb 100644
+--- a/Services/Compositor/main.cpp
++++ b/Services/Compositor/main.cpp
+@@ -11,6 +11,9 @@
+ #include <Compositor/Sandbox.h>
+ #include <Compositor/SkiaBackendContext.h>
+ #include <Compositor/VideoFrameSkia.h>
++#if defined(AK_OS_WINDOWS)
++#    include <Compositor/WindowsLibraries.h>
++#endif
+ #include <LibCore/ArgsParser.h>
+ #include <LibCore/CrashHandler.h>
+ #include <LibCore/EventLoop.h>
+@@ -123,7 +126,9 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+     if (enable_test_mode)
+         Compositor::use_test_font_rendering();
+ #if defined(AK_OS_WINDOWS)
+-    Compositor::load_windows_text_settings();
++    Compositor::load_windows_libraries();
++    if (!Compositor::lacks_window_system_library())
++        Compositor::load_windows_text_settings();
+ #endif
+ 
+     Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(resource_root));
+@@ -140,7 +145,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+     // Test results must not depend on which of Skia's raster pipelines the CPU that runs them gets.
+     if (!enable_test_mode)
+         Gfx::SkiaBackendContext::initialize_cpu_raster_for_this_cpu();
+-    if (features.is_enabled(PlatformFeatures::Feature::GpuPainting))
++    auto wants_gpu_painting = features.is_enabled(PlatformFeatures::Feature::GpuPainting);
++    ByteString gpu_painting_failure;
++#if defined(AK_OS_WINDOWS)
++    if (wants_gpu_painting && Compositor::lacks_graphics_libraries())
++        gpu_painting_failure = Compositor::library_failure();
++#endif
++    if (wants_gpu_painting && gpu_painting_failure.is_empty())
+         Gfx::SkiaBackendContext::initialize_gpu_backend(preferred_gpu_device);
+     auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context();
+ 
+@@ -190,7 +201,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+ #endif
+ 
+     auto compositor_state = Compositor::CompositorState::create(move(skia_backend_context), enable_test_mode, enable_test_mode || expose_internals_object);
+-    TRY(compositor_state->connect_to_browser(mach_server_name, gpu_device_identity, gpu_render_node));
++    TRY(compositor_state->connect_to_browser(mach_server_name, gpu_device_identity, gpu_render_node, gpu_painting_failure));
+ 
+     if (stats_log)
+         stats_log->start_sampling([](JsonObject& values) {
+diff --git a/Tests/LibWebView/TestCrashReportWindows.cpp b/Tests/LibWebView/TestCrashReportWindows.cpp
+index 5248413998e..abbd719def0 100644
+--- a/Tests/LibWebView/TestCrashReportWindows.cpp
++++ b/Tests/LibWebView/TestCrashReportWindows.cpp
+@@ -140,7 +140,8 @@ TEST_CASE(exits_that_are_not_crashes_leave_no_report)
+     cleanup();
+     ScopeGuard guard = cleanup;
+ 
+-    for (auto exit_code : { 0u, 1u, static_cast<u32>(STATUS_CONTROL_C_EXIT) }) {
++    static constexpr u32 status_dll_init_failed_logoff = 0xC000026B;
++    for (auto exit_code : { 0u, 1u, static_cast<u32>(STATUS_CONTROL_C_EXIT), status_dll_init_failed_logoff }) {
+         auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+         MUST(report->save(static_cast<int>(exit_code), test_directory()));
+     }
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index a12986942b3..3d246ff1f7d 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -358,6 +358,31 @@ static Vector<BrowserWindow*> visible_browser_windows_active_first(BrowserWindow
+ static bool s_browser_has_started = false;
+ static Vector<ByteString> s_urls_opened_before_browser_started;
+ 
++#if defined(AK_OS_WINDOWS)
++// Windows tells every window when the session ends, and ends the process as soon as the last of them has returned. So
++// whatever the next launch needs is written before that.
++class NativeWindowsSessionEndEventFilter : public QAbstractNativeEventFilter {
++public:
++    bool nativeEventFilter(QByteArray const& event_type, void* message, qintptr* result) override
++    {
++        if (event_type != QByteArrayLiteral("windows_generic_MSG") || !s_browser_has_started)
++            return false;
++        auto const& msg = *static_cast<MSG const*>(message);
++        if (msg.message != WM_ENDSESSION || !msg.wParam)
++            return false;
++        // An installer that needs our files says the same, but may wait for the process to quit by itself.
++        if (msg.lParam & ENDSESSION_CLOSEAPP)
++            Application::the().quit_for_installer();
++        else
++            Application::the().end_with_system_session();
++        // NB: Qt would ask the windows to close, as for any other quit, and their pages could refuse.
++        if (result)
++            *result = 0;
++        return true;
++    }
++};
++#endif
++
+ class LadybirdQApplication : public QApplication {
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+@@ -377,6 +402,11 @@ public:
+         installNativeEventFilter(&m_accessibility_request_event_filter);
+         if (!Core::Environment::has("TZ"sv))
+             installNativeEventFilter(&m_time_change_event_filter);
++        installNativeEventFilter(&m_session_end_event_filter);
++
++        // NB: main() in LibMain gives every process a lower level.
++        static constexpr DWORD default_shutdown_level = 0x280;
++        SetProcessShutdownParameters(default_shutdown_level, 0);
+ #endif
+ 
+         // Suppress some warnings that end up flooding the console when Orca is in use. QSpiAccessibleBridge logs both
+@@ -512,6 +542,7 @@ public:
+     NativeWindowsDispatcherEventFilter m_dispatcher_event_filter;
+     NativeWindowsAccessibilityRequestEventFilter m_accessibility_request_event_filter;
+     NativeWindowsTimeChangeEventFilter m_time_change_event_filter;
++    NativeWindowsSessionEndEventFilter m_session_end_event_filter;
+ #endif
+ 
+ #if defined(AK_OS_MACOS)
+@@ -1052,15 +1083,7 @@ Application::~Application()
+ 
+         // Only a normal exit gets this far, after every window is gone. A crash, or the Hub going away, ends this
+         // process at once, so it never records a clean exit.
+-        if (m_session_store) {
+-            m_session_store->flush_dirty_state();
+-            auto after_exit = SessionStore::AfterExit::KeepPinnedTabs;
+-            if (m_restart != Restart::None)
+-                after_exit = SessionStore::AfterExit::Restart;
+-            else if (Application::settings().restore_previous_session())
+-                after_exit = SessionStore::AfterExit::KeepEverything;
+-            m_session_store->mark_clean_exit(after_exit);
+-        }
++        record_clean_exit();
+ 
+         // NB: The views go along with the windows that showed them, and their timers need the QApplication.
+         m_media_session_platform_backend = nullptr;
+@@ -1694,6 +1717,48 @@ bool Application::clear_history_since(UnixDateTime since)
+     return success;
+ }
+ 
++void Application::record_clean_exit()
++{
++    if (!m_session_store)
++        return;
++    m_session_store->flush_dirty_state();
++    auto after_exit = SessionStore::AfterExit::KeepPinnedTabs;
++    if (m_restart != Restart::None)
++        after_exit = SessionStore::AfterExit::Restart;
++    else if (m_user_did_not_quit || Application::settings().restore_previous_session())
++        after_exit = SessionStore::AfterExit::KeepEverything;
++    m_session_store->mark_clean_exit(after_exit);
++}
++
++#if defined(AK_OS_WINDOWS)
++void Application::record_exit_without_user()
++{
++    // The user may have quit already, which goes on as it began.
++    if (!m_quit_is_finishing)
++        m_user_did_not_quit = true;
++    record_clean_exit();
++}
++
++void Application::quit_for_installer()
++{
++    record_exit_without_user();
++    quit_for_signal();
++}
++
++void Application::end_with_system_session()
++{
++    record_exit_without_user();
++
++    // The Hub writes cookies and the like as it ends. Windows gives a window five seconds to return.
++    static constexpr DWORD milliseconds_for_hub_to_end = 3'000;
++    m_hub_connection->transport().close();
++    if (m_restart_command.hub.has_value())
++        WaitForSingleObject(m_restart_command.hub->handle().native(), milliseconds_for_hub_to_end);
++
++    Core::Process::terminate_immediately(0);
++}
++#endif
++
+ void Application::quit_for_signal()
+ {
+     if (m_quit_is_finishing)
+diff --git a/UI/Qt/Application.h b/UI/Qt/Application.h
+index 2f8d68a7c19..c372d097d5d 100644
+--- a/UI/Qt/Application.h
++++ b/UI/Qt/Application.h
+@@ -199,6 +199,10 @@ public:
+     void restart();
+     Optional<RestartCommand> take_restart_command();
+     bool is_finishing_quit() const { return m_quit_is_finishing; }
++#if defined(AK_OS_WINDOWS)
++    void quit_for_installer();
++    [[noreturn]] void end_with_system_session();
++#endif
+     bool is_deciding_on_downloads() const { return m_download_prompt; }
+     void last_page_closed_during_download_prompt(Function<void()> on_cancel) { m_download_prompt->on_cancel = move(on_cancel); }
+     Function<void()> prepare_to_stop_active_downloads(HubWindow* = nullptr);
+@@ -419,6 +423,10 @@ private:
+     void create_session_store(ByteString const& data_directory, bool persists_sessions);
+     void create_history_store(ByteString const& data_directory, bool uses_sql_database);
+     void quit_for_signal();
++    void record_clean_exit();
++#if defined(AK_OS_WINDOWS)
++    void record_exit_without_user();
++#endif
+ 
+     static Application* s_the;
+ 
+@@ -568,6 +576,8 @@ private:
+     DownloadPrompt* m_download_prompt { nullptr };
+     bool m_quit_in_progress { false };
+     bool m_quit_is_finishing { false };
++    // The next launch then still has every tab that it doesn't bring back among the recently closed ones.
++    bool m_user_did_not_quit { false };
+     Vector<QPointer<QWidget>> m_windows_awaiting_quit_preflight;
+     Function<void()> m_stop_downloads_for_quit;
+ 
