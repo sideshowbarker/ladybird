@@ -15,26 +15,32 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{IUnknown, Interface, PCWSTR, Result, w};
 use windows_numerics::Matrix3x2;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Way {
-    Frame,
-    Child,
-    Tiles,
-    Scale,
-    Pack,
-    Fade,
+    Alone,
+    Offset,
+    TwoRects,
+    TwoHandles,
+    TwoViews,
+    OneView,
 }
 
 use Way::*;
 
 const WAYS: [(Way, &str, &str); 6] = [
-    (Frame, "frame", "one work-area frame at two pictures per second"),
-    (Child, "child", "in a layered child of another process, under its overlay"),
-    (Tiles, "tiles", "add six translucent tiles over the frame"),
-    (Scale, "scale", "fit the stage to the window and clip it"),
-    (Pack, "pack", "show both bottom tiles from one texture"),
-    (Fade, "fade", "composite the tiles as one translucent layer"),
+    (Alone, "alone", "each tile in a texture of its own"),
+    (Offset, "offset", "the same, with one tile further down in its texture"),
+    (TwoRects, "two-rects", "two tiles in one texture, with a composition texture for each tile"),
+    (TwoHandles, "two-handles", "the same, with the texture opened a second time for the second tile"),
+    (TwoViews, "two-views", "the same as two-rects, but each tile clips a composition texture of the whole texture"),
+    (OneView, "one-view", "two tiles in one texture, with one composition texture that each tile clips"),
 ];
+
+impl Way {
+    fn packs(self) -> bool {
+        !matches!(self, Alone | Offset)
+    }
+}
 
 const TILE: (u32, u32) = (1024, 512);
 const STAGE: (u32, u32) = (1920, 1080);
@@ -194,12 +200,13 @@ impl Painter {
 struct Surface {
     for_painting: ID3D12Resource,
     texture: ID3D11Texture2D,
+    opened_again: Option<ID3D11Texture2D>,
     views: Vec<IDCompositionTexture>,
     replaced: Option<Instant>,
 }
 
 impl Surface {
-    fn new(d3d11: &ID3D11Device, d3d12: &ID3D12Device, (width, height): (u32, u32)) -> Result<Self> {
+    fn new(d3d11: &ID3D11Device1, d3d12: &ID3D12Device, (width, height): (u32, u32), way: Way) -> Result<Self> {
         let description = D3D11_TEXTURE2D_DESC {
             Width: width,
             Height: height,
@@ -218,9 +225,16 @@ impl Surface {
             let texture = texture.expect("a texture");
             let handle = texture.cast::<IDXGIResource1>()?.CreateSharedHandle(None, GENERIC_ALL.0, None)?;
             let opened = d3d12.OpenSharedHandle(handle, &mut for_painting);
+            let opened_again = if way == TwoHandles { Some(d3d11.OpenSharedResource1(handle)) } else { None };
             CloseHandle(handle)?;
             opened?;
-            Ok(Self { for_painting: for_painting.expect("the texture"), views: Vec::new(), texture, replaced: None })
+            Ok(Self {
+                for_painting: for_painting.expect("the texture"),
+                opened_again: opened_again.transpose()?,
+                views: Vec::new(),
+                texture,
+                replaced: None,
+            })
         }
     }
 
@@ -264,19 +278,22 @@ impl Layer {
         mut surface: Surface,
         device: &IDCompositionDevice4,
         alpha: DXGI_ALPHA_MODE,
+        way: Way,
     ) -> Result<usize> {
         let mut created = 0;
         unsafe {
             if surface.views.is_empty() {
-                for (_, rect) in &self.parts {
-                    let view = device.CreateCompositionTexture(&surface.texture)?;
+                let count = if way == OneView { 1 } else { self.parts.len() };
+                for (index, (_, rect)) in self.parts.iter().take(count).enumerate() {
+                    let texture = surface.opened_again.as_ref().filter(|_| index > 0).unwrap_or(&surface.texture);
+                    let view = device.CreateCompositionTexture(texture)?;
                     view.SetAlphaMode(alpha)?;
                     view.SetSourceRect(rect)?;
                     surface.views.push(view);
                     created += 1;
                 }
             }
-            for ((visual, _), view) in self.parts.iter().zip(&surface.views) {
+            for ((visual, _), view) in self.parts.iter().zip(surface.views.iter().cycle()) {
                 visual.SetContent(view)?;
             }
         }
@@ -309,32 +326,22 @@ fn layers(
     let mut store = Layer::new(size);
     store.parts.push((frame.clone(), D2D_RECT_U { right: size.0, bottom: size.1, ..Default::default() }));
     let mut layers = vec![store];
-    if way < Tiles {
-        return Ok(layers);
-    }
 
     let (w, h) = (size.0 as f32, size.1 as f32);
-    let scale = if way >= Scale { (w / STAGE.0 as f32).min(h / STAGE.1 as f32) } else { 1.0 };
+    let scale = (w / STAGE.0 as f32).min(h / STAGE.1 as f32);
     let x = (w - STAGE.0 as f32 * scale) / 2.0;
     let y = (h - STAGE.1 as f32 * scale) / 2.0;
     unsafe {
         let raster = add_visual(device, frame)?;
         raster.SetOpacityMode(DCOMPOSITION_OPACITY_MODE_MULTIPLY)?;
         let group = add_visual(device, &raster)?;
-        if way >= Scale {
-            let clip = device.CreateRectangleClip()?;
-            clip.SetLeft2(x)?;
-            clip.SetTop2(y)?;
-            clip.SetRight2(w - x)?;
-            clip.SetBottom2(h - y)?;
-            group.SetClip(&clip)?;
-        }
-        if way >= Fade {
-            group.SetOpacityMode(DCOMPOSITION_OPACITY_MODE_LAYER)?;
-            group.cast::<IDCompositionVisual3>()?.SetOpacity2(0.8)?;
-        } else {
-            group.SetOpacityMode(DCOMPOSITION_OPACITY_MODE_MULTIPLY)?;
-        }
+        let clip = device.CreateRectangleClip()?;
+        clip.SetLeft2(x)?;
+        clip.SetTop2(y)?;
+        clip.SetRight2(w - x)?;
+        clip.SetBottom2(h - y)?;
+        group.SetClip(&clip)?;
+        group.SetOpacityMode(DCOMPOSITION_OPACITY_MODE_MULTIPLY)?;
         let stage = add_visual(device, &group)?;
         stage.SetOpacityMode(DCOMPOSITION_OPACITY_MODE_MULTIPLY)?;
         stage.SetTransform2(&Matrix3x2 { M31: x, M32: y, ..Matrix3x2::scale(scale, scale) })?;
@@ -347,13 +354,26 @@ fn layers(
                 let visual = add_visual(device, &stage)?;
                 visual.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
                 visual.SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD)?;
-                visual.SetTransform2(&Matrix3x2::translation(column as f32, row as f32))?;
-                let packed = way >= Pack && row == 2 * ch && column == cw;
-                let top = if packed { (height + 2).next_multiple_of(8) + 1 } else { 1 };
-                if !packed {
+                let is_second_small_tile = row == 2 * ch && column == cw;
+                let top = if is_second_small_tile && way != Alone { (height + 2).next_multiple_of(8) + 1 } else { 1 };
+                if !is_second_small_tile || !way.packs() {
                     layers.push(Layer::new(TILE));
                 }
-                let rect = D2D_RECT_U { left: 1, top, right: width + 1, bottom: height + top };
+                let mut rect = D2D_RECT_U { left: 1, top, right: width + 1, bottom: height + top };
+                let (mut left, mut above) = (column as f32, row as f32);
+                if matches!(way, TwoViews | OneView) {
+                    // The visual shows the whole texture, so it moves the tile to its place, and clips the rest.
+                    visual.SetClip2(&D2D_RECT_F {
+                        left: rect.left as f32,
+                        top: rect.top as f32,
+                        right: rect.right as f32,
+                        bottom: rect.bottom as f32,
+                    })?;
+                    left -= rect.left as f32;
+                    above -= rect.top as f32;
+                    rect = D2D_RECT_U { left: 0, top: 0, right: TILE.0, bottom: TILE.1 };
+                }
+                visual.SetTransform2(&Matrix3x2::translation(left, above))?;
                 layers.last_mut().unwrap().parts.push((visual, rect));
             }
         }
@@ -409,14 +429,11 @@ fn show(way: Way, window: HWND, size: (u32, u32), before: f64) -> Result<()> {
         target.SetRoot(&root)?;
         device.Commit()?;
         let mut layers = layers(&device, &frame, way, size)?;
-        let visuals =
-            2 + if way >= Tiles { 3 + layers.iter().skip(1).map(|l| l.parts.len()).sum::<usize>() } else { 0 };
-        let tiles = if way >= Tiles { format!(", tiles {}x{}", TILE.0, TILE.1) } else { String::new() };
-        let overlay = if way >= Child { ", 2 host visuals (1x1 overlay)" } else { "" };
-        println!("  Frame {}x{}{tiles}, {visuals} visuals{overlay}, target 2 pictures per second", size.0, size.1);
+        let visuals = 5 + layers.iter().skip(1).map(|l| l.parts.len()).sum::<usize>();
+        println!("  Frame {}x{}, tiles {}x{}, {visuals} visuals", size.0, size.1, TILE.0, TILE.1);
         let counters = Counters::open();
         for _ in 0..3 {
-            layers[0].spare.push(Surface::new(&d3d11, &painter.device, size)?);
+            layers[0].spare.push(Surface::new(&d3d11, &painter.device, size, way)?);
         }
         let (mut pictures, mut textures_made, mut composition_textures_made) = (0u32, 3usize, 0usize);
         let start = Instant::now();
@@ -470,7 +487,7 @@ fn show(way: Way, window: HWND, size: (u32, u32), before: f64) -> Result<()> {
                         break;
                     }
                     textures_made += 1;
-                    Surface::new(&d3d11, &painter.device, layer.size)?
+                    Surface::new(&d3d11, &painter.device, layer.size, way)?
                 };
                 painter.paint(&surface.for_painting, pictures, index == 0);
                 pending.push(surface);
@@ -481,11 +498,11 @@ fn show(way: Way, window: HWND, size: (u32, u32), before: f64) -> Result<()> {
             }
             for (i, (layer, surface)) in layers.iter_mut().zip(pending).enumerate() {
                 let alpha = if i == 0 { DXGI_ALPHA_MODE_IGNORE } else { DXGI_ALPHA_MODE_PREMULTIPLIED };
-                composition_textures_made += layer.present(surface, &composition, alpha)?;
+                composition_textures_made += layer.present(surface, &composition, alpha, way)?;
             }
             frame.SetTransform2(&Matrix3x2::identity())?;
             frame.SetClip2(&D2D_RECT_F { right: size.0 as f32, bottom: size.1 as f32, ..Default::default() })?;
-            if pictures == 0 && way >= Child {
+            if pictures == 0 {
                 let flags = SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW | SWP_SHOWWINDOW;
                 SetWindowPos(window, Some(HWND_BOTTOM), 0, 0, size.0 as i32, size.1 as i32, flags)?;
             }
@@ -581,21 +598,16 @@ fn main() -> Result<()> {
             let name = selected.unwrap();
             let (way, _, _) = WAYS.into_iter().find(|(_, id, _)| *id == name).expect("a known way");
             let before = baseline.parse().unwrap();
-            let page = if way == Frame {
-                popup(area, WS_EX_NOREDIRECTIONBITMAP)?
-            } else {
-                let address: usize = std::env::args().nth(3).unwrap().parse().unwrap();
-                let unit = RECT { right: 1, bottom: 1, ..Default::default() };
-                let parking = window(WS_POPUP | WS_DISABLED, WS_EX_TOOLWINDOW, None, unit)?;
-                let flags = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOPARENTNOTIFY;
-                let child = window(WS_CHILD | WS_DISABLED, flags, Some(parking), unit)?;
-                SetParent(child, Some(HWND(address as _)))?;
-                if GetWindowLongW(child, GWL_EXSTYLE) as u32 & flags.0 != flags.0 {
-                    return Err(windows::core::Error::new(E_FAIL, "Missing child window styles. Check the manifest."));
-                }
-                DestroyWindow(parking)?;
-                child
-            };
+            let address: usize = std::env::args().nth(3).unwrap().parse().unwrap();
+            let unit = RECT { right: 1, bottom: 1, ..Default::default() };
+            let parking = window(WS_POPUP | WS_DISABLED, WS_EX_TOOLWINDOW, None, unit)?;
+            let flags = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOPARENTNOTIFY;
+            let page = window(WS_CHILD | WS_DISABLED, flags, Some(parking), unit)?;
+            SetParent(page, Some(HWND(address as _)))?;
+            if GetWindowLongW(page, GWL_EXSTYLE) as u32 & flags.0 != flags.0 {
+                return Err(windows::core::Error::new(E_FAIL, "Missing child window styles. Check the manifest."));
+            }
+            DestroyWindow(parking)?;
             let result = show(way, page, size, before);
             let _ = DestroyWindow(page);
             return result;
@@ -603,7 +615,7 @@ fn main() -> Result<()> {
         describe_system()?;
         let counters = Counters::open();
         let mut kept = Vec::new();
-        for (way, name, description) in WAYS {
+        for (_, name, description) in WAYS {
             if selected.as_deref().is_some_and(|id| id != name) {
                 continue;
             }
@@ -611,13 +623,9 @@ fn main() -> Result<()> {
             let (before, _) = counters.read();
             let mut command = Command::new(std::env::current_exe().expect("a path"));
             command.arg(name).arg(before.to_string());
-            let host = if way >= Child {
-                let window = popup(area, WINDOW_EX_STYLE::default())?;
-                command.arg((window.0 as usize).to_string());
-                Some((window, overlay(window, size.0)?))
-            } else {
-                None
-            };
+            let window = popup(area, WINDOW_EX_STYLE::default())?;
+            command.arg((window.0 as usize).to_string());
+            let (device, target) = overlay(window, size.0)?;
             let mut process = command.spawn().expect("it runs");
             let status = loop {
                 pump();
@@ -626,11 +634,9 @@ fn main() -> Result<()> {
                 }
                 std::thread::sleep(Duration::from_millis(10));
             };
-            if let Some((window, (device, target))) = host {
-                target.SetRoot(None::<&IDCompositionVisual>)?;
-                device.Commit()?;
-                DestroyWindow(window)?;
-            }
+            target.SetRoot(None::<&IDCompositionVisual>)?;
+            device.Commit()?;
+            DestroyWindow(window)?;
             if !status.success() {
                 println!("  Failed: {status}");
             }
@@ -639,7 +645,7 @@ fn main() -> Result<()> {
         }
         println!("\nWhat dwm.exe kept after each way ended:");
         for (name, megabytes) in kept {
-            println!("  {name:<10} {megabytes:>+8.1} MB");
+            println!("  {name:<12} {megabytes:>+8.1} MB");
         }
     }
     Ok(())

@@ -7,16 +7,15 @@ and save the terminal output, including the last table. Mention if the picture w
 This tests [Ladybird’s Windows GPU memory issue](https://github.com/LadybirdBrowser/ladybird/issues/21306).
 The executable needs no administrator rights, writes no files, uses no network, and installs nothing.
 
-| Run | What changes |
+| Run | How the two small tiles at the bottom are shown |
 | --- | --- |
-| `frame` | A full-size frame changes color in a borderless window. |
-| `child` | Another process hosts the page in a layered child window with a translucent strip above it. |
-| `tiles` | Six translucent tiles show changing bars across a centered 1920×1080 stage. |
-| `scale` | A transform fits the stage to the work area. A rectangle clips the group to the stage. |
-| `pack` | The two short bottom tiles use separate rectangles of one 1024×512 texture. |
-| `fade` | DirectComposition applies 80% opacity to the whole tile group. |
+| `alone` | Each in a texture of its own. |
+| `offset` | The same, with one of them further down in its texture. |
+| `two-rects` | Both in one texture, with a composition texture for each. |
+| `two-handles` | The same, with the texture opened a second time for the second tile. |
+| `two-views` | The same as `two-rects`, but each tile clips a composition texture of the whole texture. |
+| `one-view` | Both in one texture, with one composition texture that each tile clips. |
 
-Each run keeps the preceding changes. The bars stand in for changing text. A fresh process paints each run.
 The program checks the shared GPU memory of `dwm.exe` before each picture and stops that run if the increase
 reaches 300 MB. Memory can grow between readings. The output labels MiB as MB.
 
