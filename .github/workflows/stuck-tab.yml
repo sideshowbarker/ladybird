@@ -1,0 +1,81 @@
+name: "Windows trial: stuck tab"
+on:
+  push:
+    branches: [windows-gpu-and-links-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: Sanitizer
+    runs-on: windows-2025
+    timeout-minutes: 360
+    env:
+      PYTHONUTF8: "1"
+      SCCACHE_DIR: ${{ github.workspace }}\compiler
+      SCCACHE_CACHE_SIZE: 4G
+      SCCACHE_IDLE_TIMEOUT: "0"
+    steps:
+      - name: Prepare both checkouts
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+          "DEADLINE=$([DateTimeOffset]::UtcNow.AddMinutes(305).ToUnixTimeSeconds())" >> $env:GITHUB_ENV
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read the pinned Ladybird commit
+        id: base
+        run: |
+          $sha = (Get-Content -Raw trial/base.txt).Trim()
+          if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a full commit ID' }
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: LadybirdBrowser/ladybird
+          ref: ${{ steps.base.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: partial
+        with:
+          path: |
+            source/Build/caches/vcpkg-binary-cache
+            compiler
+          key: gpu-links-x64-Sanitizer-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            gpu-links-x64-Sanitizer-
+            gpu-links-x64-
+      - name: Build and run the test without the fix, and with it
+        id: compile
+        timeout-minutes: 315
+        run: |
+          $seconds = [long]$env:DEADLINE - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+          if ($seconds -le 0) { throw 'No build time left' }
+          $build = Start-Process pwsh -ArgumentList '-NoProfile','-File','./trial/build.ps1' -NoNewWindow -PassThru
+          if (!$build.WaitForExit($seconds * 1000)) {
+            taskkill /PID $build.Id /T /F
+            throw 'Stopped at 305 minutes to leave time for checks and cache upload. Rerun this job.'
+          }
+          exit $build.ExitCode
+      - name: Save completed packages and objects even after a failed build or check
+        if: always() && steps.compile.outcome != 'skipped' && steps.partial.outputs.cache-primary-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            source/Build/caches/vcpkg-binary-cache
+            compiler
+          key: ${{ steps.partial.outputs.cache-primary-key }}
+      - name: Upload the logs
+        if: always() && steps.compile.outcome != 'skipped'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: logs
+          path: logs/*.log
+          retention-days: 7
+          if-no-files-found: ignore
