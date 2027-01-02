@@ -12,6 +12,7 @@ clang-cl --version
 if (!(clang-cl --version | Select-String 'clang version 22\.1\.8')) { throw 'Wrong compiler' }
 Set-Location source
 git apply --whitespace=nowarn ../session.patch
+git apply --whitespace=nowarn ../diagnose.patch
 $env:LADYBIRD_SOURCE_DIR = "$PWD"
 $env:VCPKG_ROOT = "$PWD\Build\vcpkg-release"
 $env:VCPKG_MAX_CONCURRENCY = '4'
@@ -35,7 +36,7 @@ cmake --preset Release -B Build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTI
     -DLADYBIRD_ENABLE_LTO=OFF -DLADYBIRD_BASELINE_CPU_TARGET=ON -DINCLUDE_WASM_SPEC_TESTS=OFF `
     "-DCMAKE_C_COMPILER_LAUNCHER=$cache" "-DCMAKE_CXX_COMPILER_LAUNCHER=$cache" `
     "-DRUSTC_WRAPPER=$cache" "-DPython3_EXECUTABLE=$venv\python.exe"
-$targets = 'ladybird'
+$targets = @('ladybird')
 New-Item -ItemType Directory -Force ../results | Out-Null
 $PSNativeCommandUseErrorActionPreference = $false
 

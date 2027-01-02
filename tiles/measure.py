@@ -125,8 +125,10 @@ def main():
         (profile / "config").mkdir()
         (profile / "config" / "Settings.json").write_text(json.dumps({"firstRunComplete": True}))
         before, _ = read()
-        subprocess.Popen([browser, "--profile-path", str(profile), f"http://127.0.0.1:{server.server_port}/{name}"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log = profile / "log.txt"
+        with log.open("wb") as output:
+            subprocess.Popen([browser, "--profile-path", str(profile), f"http://127.0.0.1:{server.server_port}/{name}"],
+                             stdout=output, stderr=output)
         start = time.monotonic()
         time.sleep(5)
         processor_time_before, since = processor_time(), time.monotonic()
@@ -139,6 +141,9 @@ def main():
         if name == "still":
             subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("picture.py")), "take", sys.argv[2]])
         end_browser()
+        lines = [line for line in log.read_text(errors="replace").splitlines() if "trial:" in line or "Compositor" in line]
+        print("\n".join(f"  {line}" for line in lines[:12]))
+        print(f"  {len(lines)} such lines", flush=True)
         kept.append((name, read()[0] - before))
     print("\nWhat dwm.exe kept after Ladybird ended:")
     for name, megabytes in kept:

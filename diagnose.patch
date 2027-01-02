@@ -1,0 +1,84 @@
+--- a/Services/Compositor/Rust/src/presenting/window_server.rs
++++ b/Services/Compositor/Rust/src/presenting/window_server.rs
+@@ -195,6 +195,24 @@
+         &self,
+         env: &PresentingEnvironment<'_>,
+     ) -> Result<WindowServerCompositing, WhyMediaIsReplayed> {
++        static LATEST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
++        let result = self.window_server_compositing_undiagnosed(env);
++        let line = match &result {
++            Ok(_) => "the window server shows the tiles".to_string(),
++            Err(why) => format!("the frame holds the tiles: {why}"),
++        };
++        let mut latest = LATEST.lock().unwrap();
++        if *latest != line {
++            ak::warnln!("trial: {line}");
++            *latest = line;
++        }
++        result
++    }
++
++    fn window_server_compositing_undiagnosed(
++        &self,
++        env: &PresentingEnvironment<'_>,
++    ) -> Result<WindowServerCompositing, WhyMediaIsReplayed> {
+         if !self.belongs_to_remote_layer {
+             return Err(WhyMediaIsReplayed::ContextBelongsToNoRemoteLayer);
+         }
+--- a/Services/Compositor/Rust/src/window_server/direct_composition/mod.rs
++++ b/Services/Compositor/Rust/src/window_server/direct_composition/mod.rs
+@@ -255,6 +255,10 @@
+                 }
+             },
+         };
++        ak::warnln!(
++            "trial: composition textures: {}",
++            device_showing_composition_textures.is_some()
++        );
+         Some(Rc::new(Self {
+             shared: Rc::new(Shared {
+                 raster: raster.clone(),
+--- a/Services/Compositor/Rust/src/window_server/mod.rs
++++ b/Services/Compositor/Rust/src/window_server/mod.rs
+@@ -357,6 +357,7 @@
+     live_content: &LiveContent,
+     presentable_surface_of_canvas: impl Fn(CanvasId) -> Option<Rc<PresentableSurface>>,
+ ) -> Vec<FrameSublayer> {
++    say_how_tiles_share_surfaces(planned);
+     let mut sublayers = Vec::with_capacity(planned.len());
+     let mut index_of_sublayer_for_frame: Vec<Option<usize>> = Vec::with_capacity(planned.len());
+     for sublayer in planned {
+@@ -421,3 +422,33 @@
+     }
+     sublayers
+ }
++
++fn say_how_tiles_share_surfaces(planned: &[PlannedSublayer]) {
++    static LATEST: std::sync::Mutex<(usize, usize, usize, usize)> = std::sync::Mutex::new((0, 0, 0, 0));
++    static FRAMES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++    let frame = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    let (mut tiles, mut opaque) = (0, 0);
++    let mut tiles_of_surface = std::collections::HashMap::<usize, usize>::new();
++    for sublayer in planned {
++        if let SublayerContent::Tile {
++            surface,
++            every_pixel_is_opaque,
++            ..
++        } = &sublayer.content
++        {
++            tiles += 1;
++            opaque += usize::from(*every_pixel_is_opaque);
++            *tiles_of_surface.entry(Rc::as_ptr(surface) as usize).or_default() += 1;
++        }
++    }
++    let shared = tiles_of_surface.values().filter(|count| **count > 1).count();
++    let now = (tiles, opaque, tiles_of_surface.len(), shared);
++    let mut latest = LATEST.lock().unwrap();
++    if *latest != now {
++        *latest = now;
++        ak::warnln!(
++            "trial: frame {frame} shows {tiles} tiles ({opaque} opaque) from {} surfaces, {shared} of them shared",
++            tiles_of_surface.len()
++        );
++    }
++}
