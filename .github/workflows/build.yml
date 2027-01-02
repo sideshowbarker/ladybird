@@ -7,17 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  blending-cost:
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install 1.98.0 --profile minimal
-      - run: cargo +1.98.0 build --release --locked --bin blending-cost
-      - run: .\target\release\blending-cost.exe
-
   browser:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -36,5 +25,4 @@ jobs:
         shell: pwsh
         run: |
           $browser = Get-ChildItem "$env:RUNNER_TEMP\Ladybird" -Recurse -Filter 'ladybird.exe' | Select-Object -First 1 -ExpandProperty FullName
-          python -u browser\measure.py $browser "$env:RUNNER_TEMP\still.picture"
-          python browser\picture.py show "$env:RUNNER_TEMP\still.picture"
+          python -u browser\measure_repaints.py $browser
