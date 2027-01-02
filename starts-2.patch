@@ -1,0 +1,1449 @@
+diff --git a/Libraries/LibCore/LocalServer.h b/Libraries/LibCore/LocalServer.h
+index e3a27c2f65e..bdb8ca9713a 100644
+--- a/Libraries/LibCore/LocalServer.h
++++ b/Libraries/LibCore/LocalServer.h
+@@ -6,6 +6,7 @@
+ 
+ #pragma once
+ 
++#include <AK/OwnPtr.h>
+ #include <LibCore/EventReceiver.h>
+ #include <LibCore/Export.h>
+ #include <LibCore/Notifier.h>
+@@ -17,21 +18,31 @@ class CORE_API LocalServer : public EventReceiver {
+ public:
+     virtual ~LocalServer() override;
+ 
++#if defined(AK_OS_WINDOWS)
++    ErrorOr<void> listen_pipe(ByteString const& name);
++    Function<void(Handle)> on_accept;
++#else
+     ErrorOr<void> take_over_socket(SocketHandle);
+     bool listen(ByteString const& address);
+ 
+     ErrorOr<NonnullOwnPtr<LocalSocket>> accept();
+ 
+     Function<void(NonnullOwnPtr<LocalSocket>)> on_accept;
++#endif
+     Function<void(Error)> on_accept_error;
+ 
+ private:
+     LocalServer();
+ 
++#if defined(AK_OS_WINDOWS)
++    struct Listener;
++    OwnPtr<Listener> m_listener;
++#else
+     void setup_notifier();
+ 
+     SocketHandle m_socket;
+     bool m_listening { false };
++#endif
+     RefPtr<Notifier> m_notifier;
+ };
+ 
+diff --git a/Libraries/LibCore/LocalServerWindows.cpp b/Libraries/LibCore/LocalServerWindows.cpp
+index ce58f582427..69473517d96 100644
+--- a/Libraries/LibCore/LocalServerWindows.cpp
++++ b/Libraries/LibCore/LocalServerWindows.cpp
+@@ -4,89 +4,96 @@
+  * SPDX-License-Identifier: BSD-2-Clause
+  */
+ 
+-#include <AK/IPv4Address.h>
+-#include <AK/Types.h>
++#include <AK/ByteString.h>
+ #include <LibCore/LocalServer.h>
+-#include <LibCore/Notifier.h>
+-#include <LibCore/Socket.h>
+ #include <LibCore/System.h>
+ 
+ #include <AK/Windows.h>
+ 
+ namespace Core {
+ 
+-LocalServer::LocalServer() = default;
++struct LocalServer::Listener {
++    AK_ALLOC_WITH_KMALLOC;
++
++    ByteString name;
++    Handle event;
++    Handle pipe;
++    OVERLAPPED connect {};
++    DWORD status { ERROR_SUCCESS };
++
++    void wait_for_client()
++    {
++        ResetEvent(event.native());
++        connect = {};
++        connect.hEvent = event.native();
++        status = ConnectNamedPipe(pipe.native(), &connect) ? ERROR_SUCCESS : GetLastError();
++        if (status != ERROR_IO_PENDING)
++            SetEvent(event.native());
++    }
+ 
+-LocalServer::~LocalServer() = default;
++    ~Listener()
++    {
++        if (status == ERROR_IO_PENDING) {
++            CancelIoEx(pipe.native(), &connect);
++            DWORD ignored = 0;
++            GetOverlappedResult(pipe.native(), &connect, &ignored, TRUE);
++        }
++    }
++};
+ 
+-ErrorOr<void> LocalServer::take_over_socket(SocketHandle socket)
+-{
+-    if (m_listening)
+-        return Error::from_string_literal("Core::LocalServer: Can't perform socket takeover when already listening");
++LocalServer::LocalServer() = default;
+ 
+-    m_socket = move(socket);
+-    m_listening = true;
+-    setup_notifier();
+-    return {};
++LocalServer::~LocalServer()
++{
++    if (m_notifier)
++        m_notifier->close();
+ }
+ 
+-void LocalServer::setup_notifier()
++ErrorOr<void> LocalServer::listen_pipe(ByteString const& name)
+ {
+-    m_notifier = Notifier::construct(m_socket, Notifier::Type::Read);
++    if (m_listener)
++        return Error::from_string_literal("Already listening on a pipe");
++
++    auto pending = make<Listener>();
++    pending->name = name;
++    pending->pipe = TRY(System::create_local_pipe(name, true));
++    auto event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
++    if (!event)
++        return Error::from_windows_error();
++    pending->event = Handle::adopt(event);
++    pending->wait_for_client();
++    m_listener = move(pending);
++    m_notifier = Notifier::construct(Notifier::Kind::WaitableObject, m_listener->event, Notifier::Type::Read);
+     m_notifier->on_activation = [this] {
+         auto protector = NonnullRefPtr { *this };
+-        if (on_accept) {
+-            auto maybe_client_socket = accept();
+-            if (maybe_client_socket.is_error()) {
+-                dbgln("LocalServer::on_ready_to_read: Error accepting a connection: {}", maybe_client_socket.error());
+-                if (on_accept_error)
+-                    on_accept_error(maybe_client_socket.release_error());
++        auto& listener = *m_listener;
++        auto status = listener.status;
++        if (status == ERROR_IO_PENDING) {
++            DWORD ignored = 0;
++            status = GetOverlappedResult(listener.pipe.native(), &listener.connect, &ignored, FALSE) ? ERROR_SUCCESS : GetLastError();
++            if (status == ERROR_IO_INCOMPLETE)
+                 return;
+-            }
++        }
+ 
+-            on_accept(maybe_client_socket.release_value());
++        // Keep the name even if the client has already closed its end.
++        auto next = System::create_local_pipe(listener.name, false);
++        if (next.is_error()) {
++            DisconnectNamedPipe(listener.pipe.native());
++            listener.wait_for_client();
++            if (on_accept_error)
++                on_accept_error(next.release_error());
++            return;
++        }
++        auto client = exchange(listener.pipe, next.release_value());
++        listener.wait_for_client();
++        if (status == ERROR_SUCCESS || status == ERROR_PIPE_CONNECTED) {
++            if (on_accept)
++                on_accept(move(client));
++        } else if (status != ERROR_NO_DATA && on_accept_error) {
++            on_accept_error(Error::from_windows_error(status));
+         }
+     };
+-}
+-
+-bool LocalServer::listen(ByteString const& address)
+-{
+-    if (m_listening)
+-        return false;
+-
+-    m_socket = MUST(Core::System::socket(AF_LOCAL, SOCK_STREAM, 0));
+-    MUST(Core::System::set_socket_blocking(m_socket.native(), false));
+-    MUST(Core::System::set_close_on_exec(m_socket, true));
+-
+-    auto socket_address = SocketAddress::local(address);
+-    auto un_optional = socket_address.to_sockaddr_un();
+-    if (!un_optional.has_value()) {
+-        perror("bind");
+-        return false;
+-    }
+-
+-    auto un = un_optional.value();
+-    if (Core::System::bind(m_socket.native(), (sockaddr const*)&un, sizeof(un)).is_error()) {
+-        perror("bind");
+-        return false;
+-    }
+-    if (Core::System::listen(m_socket.native(), 5).is_error()) {
+-        perror("listen");
+-        return false;
+-    }
+-
+-    m_listening = true;
+-    setup_notifier();
+-    return true;
+-}
+-
+-ErrorOr<NonnullOwnPtr<LocalSocket>> LocalServer::accept()
+-{
+-    VERIFY(m_listening);
+-    sockaddr_un un;
+-    socklen_t un_size = sizeof(un);
+-    auto accepted_socket = TRY(Core::System::accept(m_socket.native(), (sockaddr*)&un, &un_size));
+-    return LocalSocket::adopt(move(accepted_socket));
++    return {};
+ }
+ 
+ }
+diff --git a/Libraries/LibCore/Socket.h b/Libraries/LibCore/Socket.h
+index 8c6960c09f7..e8161654ff6 100644
+--- a/Libraries/LibCore/Socket.h
++++ b/Libraries/LibCore/Socket.h
+@@ -82,7 +82,9 @@ public:
+ 
+ protected:
+     enum class SocketDomain {
++#if !defined(AK_OS_WINDOWS)
+         Local,
++#endif
+         Inet,
+         Inet6,
+     };
+@@ -94,7 +96,9 @@ protected:
+ 
+     static ErrorOr<SocketHandle> create_socket(SocketDomain, SocketType);
+ 
++#if !defined(AK_OS_WINDOWS)
+     static ErrorOr<void> connect_local(SocketHandle const&, ByteString const& path);
++#endif
+     static ErrorOr<void> connect_inet(SocketHandle const&, SocketAddress const&);
+ 
+     int default_flags() const
+@@ -289,6 +293,7 @@ private:
+     PosixSocketHelper m_helper { Badge<UDPSocket> {} };
+ };
+ 
++#if !defined(AK_OS_WINDOWS)
+ class CORE_API LocalSocket final : public Socket {
+ public:
+     static ErrorOr<NonnullOwnPtr<LocalSocket>> connect(ByteString const& path, PreventSIGPIPE = PreventSIGPIPE::Yes);
+@@ -337,9 +342,7 @@ public:
+     ErrorOr<SocketHandle> release_socket();
+ 
+     SocketHandle const& handle() const { return m_helper.socket(); }
+-#if !defined(AK_OS_WINDOWS)
+     Optional<int> fd() const;
+-#endif
+     RefPtr<Core::Notifier> notifier() { return m_helper.notifier(); }
+ 
+     virtual ~LocalSocket() { close(); }
+@@ -365,6 +368,7 @@ private:
+ 
+     PosixSocketHelper m_helper { Badge<LocalSocket> {} };
+ };
++#endif
+ 
+ template<typename T>
+ concept SocketLike = IsBaseOf<Socket, T>;
+diff --git a/Libraries/LibCore/SocketAddress.cpp b/Libraries/LibCore/SocketAddress.cpp
+index 3321700badb..a7b0c5e87b1 100644
+--- a/Libraries/LibCore/SocketAddress.cpp
++++ b/Libraries/LibCore/SocketAddress.cpp
+@@ -18,7 +18,6 @@ static constexpr auto LADYBIRD_SOCK_DGRAM = SOCK_DGRAM;
+ 
+ static_assert(LADYBIRD_SOCK_STREAM == SOCK_STREAM);
+ static_assert(LADYBIRD_SOCK_DGRAM == SOCK_DGRAM);
+-static_assert(AF_LOCAL == AF_UNIX);
+ #else
+ #    include <arpa/inet.h>
+ #    include <netinet/in.h>
+@@ -78,6 +77,7 @@ ByteString SocketAddress::to_byte_string() const
+     }
+ }
+ 
++#if !defined(AK_OS_WINDOWS)
+ Optional<sockaddr_un> SocketAddress::to_sockaddr_un() const
+ {
+     VERIFY(type() == Type::Local);
+@@ -88,6 +88,7 @@ Optional<sockaddr_un> SocketAddress::to_sockaddr_un() const
+         return {};
+     return address;
+ }
++#endif
+ 
+ sockaddr_in6 SocketAddress::to_sockaddr_in6() const
+ {
+diff --git a/Libraries/LibCore/SocketAddress.h b/Libraries/LibCore/SocketAddress.h
+index 5671a134b89..45858745eff 100644
+--- a/Libraries/LibCore/SocketAddress.h
++++ b/Libraries/LibCore/SocketAddress.h
+@@ -14,11 +14,6 @@
+ #if defined(AK_OS_WINDOWS)
+ constexpr inline int SOCK_STREAM = 1;
+ constexpr inline int SOCK_DGRAM = 2;
+-
+-using ADDRESS_FAMILY = unsigned short;
+-constexpr inline ADDRESS_FAMILY AF_LOCAL = 1;
+-
+-#    include <afunix.h>
+ #else
+ #    include <arpa/inet.h>
+ #    include <netinet/in.h>
+@@ -58,7 +53,9 @@ public:
+ 
+     ByteString to_byte_string() const;
+ 
++#if !defined(AK_OS_WINDOWS)
+     Optional<sockaddr_un> to_sockaddr_un() const;
++#endif
+     sockaddr_in6 to_sockaddr_in6() const;
+     sockaddr_in to_sockaddr_in() const;
+ 
+diff --git a/Libraries/LibCore/SocketWindows.cpp b/Libraries/LibCore/SocketWindows.cpp
+index 7fd4799dadb..621ff6aea9a 100644
+--- a/Libraries/LibCore/SocketWindows.cpp
++++ b/Libraries/LibCore/SocketWindows.cpp
+@@ -147,38 +147,6 @@ void PosixSocketHelper::close()
+     m_socket.close();
+ }
+ 
+-ErrorOr<NonnullOwnPtr<LocalSocket>> LocalSocket::adopt(SocketHandle socket_handle, PreventSIGPIPE prevent_sigpipe)
+-{
+-    if (!socket_handle.is_valid())
+-        return Error::from_errno(EBADF);
+-
+-    auto socket = adopt_own(*new LocalSocket(prevent_sigpipe));
+-    socket->m_helper.set_socket(move(socket_handle));
+-    socket->setup_notifier();
+-    return socket;
+-}
+-
+-ErrorOr<SocketHandle> LocalSocket::release_socket()
+-{
+-    if (!is_open()) {
+-        return Error::from_errno(ENOTCONN);
+-    }
+-
+-    return m_helper.release_socket();
+-}
+-
+-ErrorOr<NonnullOwnPtr<LocalSocket>> LocalSocket::connect(ByteString const& path, PreventSIGPIPE prevent_sigpipe)
+-{
+-    auto socket = TRY(adopt_nonnull_own_or_enomem(new (nothrow) LocalSocket(prevent_sigpipe)));
+-
+-    socket->m_helper.set_socket(TRY(create_socket(SocketDomain::Local, SocketType::Stream)));
+-
+-    TRY(connect_local(socket->m_helper.socket(), path));
+-
+-    socket->setup_notifier();
+-    return socket;
+-}
+-
+ ErrorOr<SocketHandle> Socket::create_socket(SocketDomain domain, SocketType type)
+ {
+     int socket_domain;
+@@ -189,9 +157,6 @@ ErrorOr<SocketHandle> Socket::create_socket(SocketDomain domain, SocketType type
+     case SocketDomain::Inet6:
+         socket_domain = AF_INET6;
+         break;
+-    case SocketDomain::Local:
+-        socket_domain = AF_LOCAL;
+-        break;
+     default:
+         VERIFY_NOT_REACHED();
+     }
+@@ -321,19 +286,6 @@ ErrorOr<void> Socket::connect_inet(SocketHandle const& socket, SocketAddress con
+     }
+ }
+ 
+-ErrorOr<void> Socket::connect_local(SocketHandle const& socket, ByteString const& path)
+-{
+-    auto address = SocketAddress::local(path);
+-    auto maybe_sockaddr = address.to_sockaddr_un();
+-    if (!maybe_sockaddr.has_value()) {
+-        dbgln("Core::Socket::connect_local: Could not obtain a sockaddr_un");
+-        return Error::from_errno(EINVAL);
+-    }
+-
+-    auto addr = maybe_sockaddr.release_value();
+-    return System::connect(socket.native(), bit_cast<struct sockaddr*>(&addr), sizeof(addr));
+-}
+-
+ ErrorOr<NonnullOwnPtr<UDPSocket>> UDPSocket::connect(SocketAddress const& address, Optional<AK::Duration> timeout)
+ {
+     auto socket = adopt_own(*new UDPSocket);
+diff --git a/Libraries/LibCore/System.h b/Libraries/LibCore/System.h
+index 19bab1b2d30..9edd5d8e80b 100644
+--- a/Libraries/LibCore/System.h
++++ b/Libraries/LibCore/System.h
+@@ -31,6 +31,7 @@
+ #    include <termios.h>
+ #    include <utime.h>
+ #else
++#    include <AK/Time.h>
+ #    include <io.h>
+ 
+ #    define O_CLOEXEC O_NOINHERIT
+@@ -166,6 +167,8 @@ CORE_API ErrorOr<Array<Handle, 2>> pipe2(int flags, PipeReadEnd = PipeReadEnd::R
+ #if defined(AK_OS_WINDOWS)
+ // Two connected ends of a named pipe, each read and written, as socketpair() gives elsewhere.
+ CORE_API ErrorOr<Array<Handle, 2>> duplex_pipe();
++CORE_API ErrorOr<Handle> create_local_pipe(StringView name, bool first_instance);
++CORE_API ErrorOr<Handle> connect_to_local_pipe(StringView name, MonotonicTime deadline);
+ enum class PipeDirection : u8 {
+     OneWay,
+     Duplex,
+diff --git a/Libraries/LibCore/SystemWindows.cpp b/Libraries/LibCore/SystemWindows.cpp
+index d5f8b625a1b..a32f5ff25c2 100644
+--- a/Libraries/LibCore/SystemWindows.cpp
++++ b/Libraries/LibCore/SystemWindows.cpp
+@@ -23,6 +23,7 @@
+ #include <direct.h>
+ 
+ #include <AK/Windows.h>
++#include <aclapi.h>
+ #include <sddl.h>
+ #include <ws2tcpip.h>
+ 
+@@ -199,6 +200,31 @@ ErrorOr<void> setsockopt(SocketHandle::NativeType sockfd, int level, int option,
+     return {};
+ }
+ 
++static ErrorOr<ByteString> sid_to_string(PSID sid)
++{
++    LPSTR string = nullptr;
++    if (!ConvertSidToStringSidA(sid, &string))
++        return Error::from_windows_error();
++    ScopeGuard free_string = [&] { LocalFree(string); };
++    return ByteString { string };
++}
++
++static ErrorOr<ByteString> current_user_sid()
++{
++    HANDLE token = nullptr;
++    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
++        return Error::from_windows_error();
++    ScopeGuard close_token = [&] { CloseHandle(token); };
++
++    DWORD size = 0;
++    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
++    auto user_buffer = TRY(ByteBuffer::create_zeroed(size));
++    if (!GetTokenInformation(token, TokenUser, user_buffer.data(), size, &size))
++        return Error::from_windows_error();
++
++    return sid_to_string(reinterpret_cast<TOKEN_USER*>(user_buffer.data())->User.Sid);
++}
++
+ // A security descriptor that admits only the user this process runs as, where the default would let every user on
+ // the machine open what it protects for reading.
+ class CurrentUserOnlySecurityAttributes {
+@@ -208,25 +234,17 @@ class CurrentUserOnlySecurityAttributes {
+ public:
+     AK_ALLOC_WITH_KMALLOC;
+ 
+-    static ErrorOr<NonnullOwnPtr<CurrentUserOnlySecurityAttributes>> create()
+-    {
+-        HANDLE token = nullptr;
+-        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+-            return Error::from_windows_error();
+-        ScopeGuard close_token = [&] { CloseHandle(token); };
+-
+-        DWORD size = 0;
+-        GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+-        auto user_buffer = TRY(ByteBuffer::create_zeroed(size));
+-        if (!GetTokenInformation(token, TokenUser, user_buffer.data(), size, &size))
+-            return Error::from_windows_error();
+-
+-        LPSTR user_sid = nullptr;
+-        if (!ConvertSidToStringSidA(reinterpret_cast<TOKEN_USER*>(user_buffer.data())->User.Sid, &user_sid))
+-            return Error::from_windows_error();
+-        ScopeGuard free_sid = [&] { LocalFree(user_sid); };
++    enum class SetOwner : u8 {
++        No,
++        Yes,
++    };
+ 
++    static ErrorOr<NonnullOwnPtr<CurrentUserOnlySecurityAttributes>> create(SetOwner set_owner = SetOwner::No)
++    {
++        auto user_sid = TRY(current_user_sid());
+         auto descriptor_string = ByteString::formatted("D:P(A;;GA;;;{})", user_sid);
++        if (set_owner == SetOwner::Yes)
++            descriptor_string = ByteString::formatted("O:{}{}", user_sid, descriptor_string);
+         PSECURITY_DESCRIPTOR descriptor = nullptr;
+         if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(descriptor_string.characters(), SDDL_REVISION_1, &descriptor, nullptr))
+             return Error::from_windows_error();
+@@ -251,6 +269,61 @@ private:
+     SECURITY_ATTRIBUTES m_attributes {};
+ };
+ 
++static ByteString local_pipe_path(StringView name)
++{
++    return ByteString::formatted("\\\\.\\pipe\\ladybird-{}", name);
++}
++
++// Without special privileges, nobody can make a pipe that another user owns, so the owner tells who made it.
++static ErrorOr<bool> current_user_owns_pipe(HANDLE pipe)
++{
++    PSID owner = nullptr;
++    PSECURITY_DESCRIPTOR descriptor = nullptr;
++    if (auto error = GetSecurityInfo(pipe, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &descriptor); error != ERROR_SUCCESS)
++        return Error::from_windows_error(error);
++    ScopeGuard free_descriptor = [&] { LocalFree(descriptor); };
++    return TRY(sid_to_string(owner)) == TRY(current_user_sid());
++}
++
++ErrorOr<Handle> create_local_pipe(StringView name, bool first_instance)
++{
++    // The owner would otherwise be the Administrators group if this process runs as administrator.
++    auto attributes = TRY(CurrentUserOnlySecurityAttributes::create(CurrentUserOnlySecurityAttributes::SetOwner::Yes));
++    DWORD flags = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
++    if (first_instance)
++        flags |= FILE_FLAG_FIRST_PIPE_INSTANCE;
++    auto path = local_pipe_path(name);
++    auto pipe = CreateNamedPipeA(path.characters(), flags, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 64 * KiB, 64 * KiB, 0, attributes->attributes());
++    if (pipe == INVALID_HANDLE_VALUE)
++        return Error::from_windows_error();
++    return Handle::adopt(pipe, Handle::IO::Overlapped);
++}
++
++ErrorOr<Handle> connect_to_local_pipe(StringView name, MonotonicTime deadline)
++{
++    auto path = local_pipe_path(name);
++    for (;;) {
++        auto client = CreateFileA(path.characters(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr);
++        if (client != INVALID_HANDLE_VALUE) {
++            auto pipe = Handle::adopt(client, Handle::IO::Overlapped);
++            if (!TRY(current_user_owns_pipe(client)))
++                return Error::from_string_literal("The local pipe belongs to another user");
++            return pipe;
++        }
++
++        auto error = GetLastError();
++        if (error != ERROR_PIPE_BUSY)
++            return Error::from_windows_error(error);
++        auto remaining = (deadline - MonotonicTime::now()).to_ceiled_milliseconds();
++        if (remaining <= 0)
++            return Error::from_windows_error(ERROR_SEM_TIMEOUT);
++        if (!WaitNamedPipeA(path.characters(), static_cast<DWORD>(remaining)))
++            return Error::from_windows_error();
++        if (MonotonicTime::now() >= deadline)
++            return Error::from_windows_error(ERROR_SEM_TIMEOUT);
++    }
++}
++
+ static ErrorOr<void> wait_for_pipe_client(HANDLE server)
+ {
+     OVERLAPPED overlapped {};
+diff --git a/Libraries/LibIPC/Transport.cpp b/Libraries/LibIPC/Transport.cpp
+index b93bb962e4c..5c495838b05 100644
+--- a/Libraries/LibIPC/Transport.cpp
++++ b/Libraries/LibIPC/Transport.cpp
+@@ -109,6 +109,7 @@ ErrorOr<Transport::Paired> Transport::create_paired()
+ #    endif
+ }
+ 
++#    if !defined(AK_OS_WINDOWS)
+ ErrorOr<NonnullOwnPtr<Transport>> Transport::from_socket(NonnullOwnPtr<Core::LocalSocket> socket)
+ {
+     // NB: The transport watches the socket itself. A notifier of the socket's own would outlive the descriptor in the Qt
+@@ -116,6 +117,7 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::from_socket(NonnullOwnPtr<Core::Loc
+     socket->set_notifications_enabled(false);
+     return adopt_socket(TRY(socket->release_socket()));
+ }
++#    endif
+ 
+ #    if defined(AK_OS_WINDOWS)
+ 
+diff --git a/Libraries/LibIPC/Transport.h b/Libraries/LibIPC/Transport.h
+index 5403671e198..f1ecbb516bb 100644
+--- a/Libraries/LibIPC/Transport.h
++++ b/Libraries/LibIPC/Transport.h
+@@ -55,11 +55,11 @@ public:
+     static ErrorOr<NonnullOwnPtr<Transport>> create(Core::MachPort receive_right, Core::MachPort send_right);
+     static void raise_receive_queue_limit(Core::MachPort const&);
+ #else
+-    static ErrorOr<NonnullOwnPtr<Transport>> from_socket(NonnullOwnPtr<Core::LocalSocket>);
+     static ErrorOr<NonnullOwnPtr<Transport>> adopt_socket(Core::SocketHandle, ByteBuffer unprocessed_bytes = {}, Vector<Attachment> unprocessed_attachments = {});
+ #    if defined(AK_OS_WINDOWS)
+     static ErrorOr<NonnullOwnPtr<Transport>> adopt_pipe(Core::Handle, ByteBuffer unprocessed_bytes = {});
+ #    else
++    static ErrorOr<NonnullOwnPtr<Transport>> from_socket(NonnullOwnPtr<Core::LocalSocket>);
+     // The bytes and attachments are what the last owner read off the socket without seeing the end of the message.
+     static ErrorOr<NonnullOwnPtr<Transport>> adopt_fd(int fd, ByteBuffer unprocessed_bytes = {}, Vector<Attachment> unprocessed_attachments = {});
+ #    endif
+diff --git a/Libraries/LibWebView/BrowserProcess.cpp b/Libraries/LibWebView/BrowserProcess.cpp
+index c4aa77c8e92..b812d247f1f 100644
+--- a/Libraries/LibWebView/BrowserProcess.cpp
++++ b/Libraries/LibWebView/BrowserProcess.cpp
+@@ -259,12 +259,32 @@ static Optional<pid_t> read_pid_file(StringView pid_path)
+     return StringView { contents.value() }.to_number<pid_t>();
+ }
+ 
++#if defined(AK_OS_WINDOWS)
++static ByteString browser_pipe_name(StringView file_identity, pid_t pid)
++{
++    return ByteString::formatted("browser-{}-{}", file_identity, pid);
++}
++
++// Two paths can lead to one profile, since they can differ in case or go through a junction. The file is the same.
++static ErrorOr<ByteString> identity_of_file(Core::File const& file)
++{
++    BY_HANDLE_FILE_INFORMATION information {};
++    if (!GetFileInformationByHandle(file.handle().native(), &information))
++        return Error::from_windows_error();
++    auto index = (static_cast<u64>(information.nFileIndexHigh) << 32) | information.nFileIndexLow;
++    return ByteString::formatted("{:08x}-{:016x}", static_cast<u32>(information.dwVolumeSerialNumber), index);
++}
++#endif
++
+ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, [[maybe_unused]] StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before)
+ {
+     static constexpr auto process_name = "Ladybird"sv;
+ 
+     auto startup_lock_path = LexicalPath::join(runtime_directory, "startup.lock"sv).string();
+     auto startup_lock = TRY(Core::File::open(startup_lock_path, Core::File::OpenMode::ReadWrite));
++#if defined(AK_OS_WINDOWS)
++    auto file_identity = TRY(identity_of_file(*startup_lock));
++#endif
+     // NB: Whoever has the lock is starting on this profile as well. We do not wait for it here, as one that is stuck
+     //     would keep every later launch waiting, with nothing to show the user. Without the lock, we can still reach
+     //     a browser that is already running. Becoming the browser of the profile takes the lock, or two processes
+@@ -308,15 +328,18 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
+ #if defined(AK_OS_MACOS)
+         auto result = TRY(connect_as_client(*pid, raw_urls, new_window, profile_identity, timeout));
+ #else
++#    if defined(AK_OS_WINDOWS)
++        auto result_or_error = connect_as_client(*pid, raw_urls, new_window, file_identity, timeout);
++#    else
+         auto result_or_error = connect_as_client(socket_path, raw_urls, new_window, timeout);
++#    endif
+         if (result_or_error.is_error()) {
+             if (!has_startup_lock) {
+                 TRY(wait_for_startup_lock());
+                 continue;
+             }
+-            // NB: A browser that ends removes its PID file and then its socket, so we may have read the one and missed
+-            //     the other. A browser that is still in the PID file is running without a socket that we can reach,
+-            //     and nothing may start on its profile then.
++            // The browser may have closed after we read its PID. If it still has the profile, a failed connection
++            // must never let another browser start on it.
+             if (TRY(Process::get_process_pid(process_name, pid_path)) != pid)
+                 continue;
+             return result_or_error.release_error();
+@@ -387,12 +410,14 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
+         }
+ 
+         // The PID file is left over from a browser that is gone, which may have the PID of some other process by now.
+-        if (auto removal = FileSystem::remove(pid_path, FileSystem::RecursionMode::Disallowed); removal.is_error() && FileSystem::exists(pid_path))
++        if (auto removal = Process::remove_stale_pid_file(pid_path); removal.is_error() && FileSystem::exists(pid_path))
+             return removal.release_error();
+     }
+ 
+ #if defined(AK_OS_MACOS)
+     TRY(connect_as_server());
++#elif defined(AK_OS_WINDOWS)
++    TRY(connect_as_server(browser_pipe_name(file_identity, Core::System::getpid())));
+ #else
+     TRY(connect_as_server(socket_path));
+ #endif
+@@ -420,9 +445,8 @@ NewWindow BrowserProcess::window_for_handover(ReadonlySpan<ByteString> raw_urls,
+     return new_window;
+ }
+ 
+-static BrowserProcess::Handover hand_over(UIProcessClient& client, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration timeout)
++static BrowserProcess::Handover hand_over(UIProcessClient& client, Vector<ByteString> const& raw_urls, NewWindow new_window, MonotonicTime deadline)
+ {
+-    auto deadline = MonotonicTime::now() + timeout;
+     bool done = false;
+     switch (auto window = BrowserProcess::window_for_handover(raw_urls, new_window)) {
+     case NewWindow::Yes:
+@@ -457,44 +481,51 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(pid_t
+         return HandoverResult { process_is_gone(pid) ? Handover::BrowserIsGone : Handover::BrowserIsUnresponsive, pid };
+ 
+     auto client = UIProcessClient::construct(TRY(IPC::Transport::create(move(transport_ports.value().receive_right), move(transport_ports.value().send_right))));
+-    return HandoverResult { hand_over(*client, raw_urls, new_window, handover_timeout), pid };
++    return HandoverResult { hand_over(*client, raw_urls, new_window, MonotonicTime::now() + handover_timeout), pid };
+ }
+-#else
+-static bool nothing_listens_on_socket(Error const& connect_error)
++#elif defined(AK_OS_WINDOWS)
++ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(pid_t pid, Vector<ByteString> const& raw_urls, NewWindow new_window, StringView file_identity, AK::Duration handover_timeout)
+ {
+-#    if defined(AK_OS_WINDOWS)
+-    // NB: WSAECONNREFUSED is the error for a socket that does not exist, too.
+-    return connect_error.is_windows_error() && (connect_error.code() == WSAECONNREFUSED || connect_error.code() == WSAEAFNOSUPPORT);
+-#    else
+-    return connect_error.is_errno() && (connect_error.code() == ECONNREFUSED || connect_error.code() == ENOENT);
+-#    endif
++    auto deadline = MonotonicTime::now() + handover_timeout;
++    auto pipe = Core::System::connect_to_local_pipe(browser_pipe_name(file_identity, pid), deadline);
++    if (pipe.is_error()) {
++        if (pipe.error().is_windows_error()) {
++            switch (pipe.error().code()) {
++            case ERROR_SEM_TIMEOUT:
++                return HandoverResult { Handover::BrowserIsUnresponsive, pid };
++            case ERROR_NO_DATA:
++            case ERROR_BROKEN_PIPE:
++            case ERROR_PIPE_NOT_CONNECTED:
++                return HandoverResult { Handover::BrowserIsGone, pid };
++            case ERROR_FILE_NOT_FOUND:
++                return HandoverResult { Handover::NoServer };
++            }
++        }
++        return pipe.release_error();
++    }
++    auto client = UIProcessClient::construct(TRY(IPC::Transport::adopt_pipe(pipe.release_value())));
++    return HandoverResult { hand_over(*client, raw_urls, new_window, deadline), pid };
+ }
+-
++#else
+ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout)
+ {
+-#    if defined(AK_OS_WINDOWS)
+-    auto socket = m_has_no_unix_sockets_for_testing ? ErrorOr<NonnullOwnPtr<Core::LocalSocket>> { Error::from_windows_error(WSAEAFNOSUPPORT) } : Core::LocalSocket::connect(socket_path);
+-#    else
+     auto socket = Core::LocalSocket::connect(socket_path);
+-#    endif
+     if (socket.is_error()) {
+         // Nothing listens on a socket that a browser left behind. A browser makes its socket before its PID file and
+         // removes it after, so a PID file without a socket is left behind as well.
+-        if (nothing_listens_on_socket(socket.error()))
++        if (socket.error().is_errno() && (socket.error().code() == ECONNREFUSED || socket.error().code() == ENOENT))
+             return HandoverResult { Handover::NoServer };
+         return socket.release_error();
+     }
+ 
+     Optional<pid_t> browser_pid;
+-#    if !defined(AK_OS_WINDOWS)
+     // NB: A peer in another PID namespace has no PID here, and is reported as 0.
+     if (auto peer_pid = socket.value()->peer_pid(); !peer_pid.is_error() && peer_pid.value() > 0)
+         browser_pid = peer_pid.value();
+-#    endif
+ 
+     auto transport = TRY(IPC::Transport::from_socket(socket.release_value()));
+     auto client = UIProcessClient::construct(move(transport));
+-    auto handover = hand_over(*client, raw_urls, new_window, handover_timeout);
++    auto handover = hand_over(*client, raw_urls, new_window, MonotonicTime::now() + handover_timeout);
+     return HandoverResult { handover, browser_pid };
+ }
+ #endif
+@@ -508,25 +539,23 @@ ErrorOr<void> BrowserProcess::connect_as_server()
+     return {};
+ }
+ #else
+-ErrorOr<void> BrowserProcess::connect_as_server(ByteString const& socket_path)
++ErrorOr<void> BrowserProcess::connect_as_server(ByteString const& endpoint)
+ {
++    m_local_server = Core::LocalServer::construct();
+ #    if defined(AK_OS_WINDOWS)
+-    auto socket_or_error = m_has_no_unix_sockets_for_testing ? ErrorOr<Core::SocketHandle> { Error::from_windows_error(WSAEAFNOSUPPORT) } : Process::create_ipc_socket(socket_path);
+-    // FIXME: Listen on a named pipe instead. Without a socket, a later launch with this profile fails.
+-    if (socket_or_error.is_error() && socket_or_error.error().is_windows_error() && socket_or_error.error().code() == WSAEAFNOSUPPORT) {
+-        warnln("Windows has no Unix domain sockets here, so another launch cannot open anything in this browser");
+-        return {};
+-    }
+-    auto socket = TRY(move(socket_or_error));
++    TRY(m_local_server->listen_pipe(endpoint));
+ #    else
+-    auto socket = TRY(Process::create_ipc_socket(socket_path));
+-#    endif
+-    m_socket_path = socket_path;
+-    m_local_server = Core::LocalServer::construct();
++    auto socket = TRY(Process::create_ipc_socket(endpoint));
++    m_socket_path = endpoint;
+     TRY(m_local_server->take_over_socket(move(socket)));
++#    endif
+ 
+-    m_local_server->on_accept = [this](auto client_socket) {
+-        auto transport = IPC::Transport::from_socket(move(client_socket));
++    m_local_server->on_accept = [this](auto client) {
++#    if defined(AK_OS_WINDOWS)
++        auto transport = IPC::Transport::adopt_pipe(move(client));
++#    else
++        auto transport = IPC::Transport::from_socket(move(client));
++#    endif
+         if (transport.is_error()) {
+             dbgln("Failed to create IPC transport for UIProcess client: {}", transport.error());
+             return;
+@@ -587,8 +616,10 @@ BrowserProcess::~BrowserProcess()
+     m_pid_file->close();
+     (void)FileSystem::remove(m_pid_path, FileSystem::RecursionMode::Disallowed);
+ 
++#if !defined(AK_OS_WINDOWS)
+     if (!m_socket_path.is_empty())
+         (void)FileSystem::remove(m_socket_path, FileSystem::RecursionMode::Disallowed);
++#endif
+ }
+ 
+ UIProcessClient::UIProcessClient(NonnullOwnPtr<IPC::Transport> transport)
+diff --git a/Libraries/LibWebView/BrowserProcess.h b/Libraries/LibWebView/BrowserProcess.h
+index 8d16452fbb4..70fedd09046 100644
+--- a/Libraries/LibWebView/BrowserProcess.h
++++ b/Libraries/LibWebView/BrowserProcess.h
+@@ -6,8 +6,6 @@
+ 
+ #pragma once
+ 
+-#include <stdlib.h>
+-
+ #include <AK/Error.h>
+ #include <AK/Function.h>
+ #include <AK/OwnPtr.h>
+@@ -61,7 +59,7 @@ public:
+     // How handing what this process was asked to open to the browser that is already running went.
+     enum class Handover : u8 {
+         Done,
+-        // No listening socket or Mach service was found.
++        // No handover listener was found.
+         NoServer,
+         // Handover was interrupted. The browser process may still be exiting.
+         BrowserIsGone,
+@@ -82,10 +80,6 @@ public:
+     //     at which the user was asked about a browser, so one that started after it is not the one they agreed to end.
+     ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before);
+ 
+-#if defined(AK_OS_WINDOWS)
+-    void do_without_unix_sockets_for_testing() { m_has_no_unix_sockets_for_testing = true; }
+-#endif
+-
+     Function<void(Vector<URL::URL> const&)> on_new_tab;
+     Function<void(Vector<URL::URL> const&, IsPrivate)> on_new_window;
+ 
+@@ -96,12 +90,15 @@ private:
+         // The process that was found to be the browser, which is not taken from the PID file alone.
+         Optional<pid_t> browser_pid {};
+     };
++#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
++    ErrorOr<HandoverResult> connect_as_client(pid_t pid, Vector<ByteString> const& raw_urls, NewWindow new_window, StringView identity, AK::Duration handover_timeout);
++#else
++    ErrorOr<HandoverResult> connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout);
++#endif
+ #if defined(AK_OS_MACOS)
+-    ErrorOr<HandoverResult> connect_as_client(pid_t pid, Vector<ByteString> const& raw_urls, NewWindow new_window, StringView profile_identity, AK::Duration handover_timeout);
+     ErrorOr<void> connect_as_server();
+ #else
+-    ErrorOr<HandoverResult> connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout);
+-    ErrorOr<void> connect_as_server(ByteString const& socket_path);
++    ErrorOr<void> connect_as_server(ByteString const& endpoint);
+ #endif
+ 
+     RefPtr<Core::LocalServer> m_local_server;
+@@ -109,11 +106,10 @@ private:
+     ByteString m_startup_lock_path;
+     ByteString m_pid_path;
+     ByteString m_ui_pid_path;
++#if !defined(AK_OS_WINDOWS)
+     ByteString m_socket_path;
+-    int m_next_client_id { 0 };
+-#if defined(AK_OS_WINDOWS)
+-    bool m_has_no_unix_sockets_for_testing { getenv("TRIAL_NO_UNIX_SOCKETS") != nullptr };
+ #endif
++    int m_next_client_id { 0 };
+ };
+ 
+ }
+diff --git a/Libraries/LibWebView/Process.cpp b/Libraries/LibWebView/Process.cpp
+index 191cc57227d..e0ec7e7c22d 100644
+--- a/Libraries/LibWebView/Process.cpp
++++ b/Libraries/LibWebView/Process.cpp
+@@ -502,6 +502,19 @@ ErrorOr<Process::ProcessAndOutputCapture> Process::spawn_process(ProcessType typ
+     return ProcessAndOutputCapture { process.release_value(), move(output_capture) };
+ }
+ 
++ErrorOr<void> Process::remove_stale_pid_file(StringView pid_path)
++{
++#if defined(AK_OS_WINDOWS)
++    // A browser keeps its PID file open for writing. Its last write time can lag until it closes the file, so
++    // even a file that predates the process can still be in use.
++    auto path = TRY(to_wide_string(pid_path));
++    auto file = Core::Handle::adopt(CreateFileW(path.data(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
++    if (!file.is_valid())
++        return Error::from_windows_error();
++#endif
++    return FileSystem::remove(pid_path, FileSystem::RecursionMode::Disallowed);
++}
++
+ ErrorOr<Optional<pid_t>> Process::get_process_pid(StringView process_name, StringView pid_path)
+ {
+     if (!FileSystem::exists(pid_path))
+@@ -526,7 +539,7 @@ ErrorOr<Optional<pid_t>> Process::get_process_pid(StringView process_name, Strin
+ 
+     if (!pid.has_value()) {
+         warnln("{} PID file '{}' exists, but with an invalid PID", process_name, pid_path);
+-        TRY(FileSystem::remove(pid_path, FileSystem::RecursionMode::Disallowed));
++        TRY(remove_stale_pid_file(pid_path));
+         return OptionalNone {};
+     }
+ 
+@@ -551,13 +564,14 @@ ErrorOr<Optional<pid_t>> Process::get_process_pid(StringView process_name, Strin
+ 
+     if (process_not_found) {
+         warnln("{} PID file '{}' exists with PID {}, but process cannot be found", process_name, pid_path, *pid);
+-        TRY(FileSystem::remove(pid_path, FileSystem::RecursionMode::Disallowed));
++        TRY(remove_stale_pid_file(pid_path));
+         return OptionalNone {};
+     }
+ 
+     return pid;
+ }
+ 
++#if !defined(AK_OS_WINDOWS)
+ // This is heavily based on how SystemServer's Service creates its socket.
+ ErrorOr<Core::SocketHandle> Process::create_ipc_socket(ByteString const& socket_path)
+ {
+@@ -568,11 +582,6 @@ ErrorOr<Core::SocketHandle> Process::create_ipc_socket(ByteString const& socket_
+     if (FileSystem::exists(socket_path))
+         TRY(FileSystem::remove(socket_path, FileSystem::RecursionMode::Disallowed));
+ 
+-#if defined(AK_OS_WINDOWS)
+-    auto socket = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM, 0));
+-    TRY(Core::System::set_socket_blocking(socket.native(), false));
+-    TRY(Core::System::set_close_on_exec(socket, true));
+-#else
+ #    ifdef SOCK_NONBLOCK
+     auto socket = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+ #    else
+@@ -586,13 +595,13 @@ ErrorOr<Core::SocketHandle> Process::create_ipc_socket(ByteString const& socket_
+ #    if !defined(AK_OS_BSD_GENERIC) && !defined(AK_OS_GNU_HURD)
+     TRY(Core::System::fchmod(socket.fd(), 0600));
+ #    endif
+-#endif
+ 
+     TRY(Core::System::bind(socket.native(), reinterpret_cast<sockaddr*>(&*socket_address_un), sizeof(*socket_address_un)));
+     TRY(Core::System::listen(socket.native(), 16));
+ 
+     return socket;
+ }
++#endif
+ 
+ ErrorOr<Process::ProcessPaths> Process::paths_for_process(StringView process_name, StringView runtime_directory)
+ {
+diff --git a/Libraries/LibWebView/Process.h b/Libraries/LibWebView/Process.h
+index a0209c3c669..0a76279d7d8 100644
+--- a/Libraries/LibWebView/Process.h
++++ b/Libraries/LibWebView/Process.h
+@@ -109,8 +109,11 @@ public:
+     // Helper processes receive only debugging, sanitizer, locale and basic environment variables; others may hold
+     // secrets.
+     static Vector<ByteString> helper_process_environment(ProcessType);
++    static ErrorOr<void> remove_stale_pid_file(StringView pid_path);
+     static ErrorOr<Optional<pid_t>> get_process_pid(StringView process_name, StringView pid_path);
++#if !defined(AK_OS_WINDOWS)
+     static ErrorOr<Core::SocketHandle> create_ipc_socket(ByteString const& socket_path);
++#endif
+ 
+ private:
+     struct ProcessAndOutputCapture {
+diff --git a/Libraries/LibWebView/WebDriverBrowserConnection.cpp b/Libraries/LibWebView/WebDriverBrowserConnection.cpp
+index 510b040d0c4..46649b494ac 100644
+--- a/Libraries/LibWebView/WebDriverBrowserConnection.cpp
++++ b/Libraries/LibWebView/WebDriverBrowserConnection.cpp
+@@ -12,6 +12,8 @@
+ #include <LibWebView/WebDriverBrowserConnection.h>
+ #if defined(AK_OS_MACOS)
+ #    include <LibIPC/TransportBootstrapMach.h>
++#elif defined(AK_OS_WINDOWS)
++#    include <LibCore/System.h>
+ #else
+ #    include <LibCore/Socket.h>
+ #endif
+@@ -23,6 +25,9 @@ ErrorOr<NonnullRefPtr<WebDriverBrowserConnection>> WebDriverBrowserConnection::c
+ #if defined(AK_OS_MACOS)
+     auto transport_ports = TRY(IPC::bootstrap_transport_from_mach_server(webdriver_endpoint));
+     auto transport = TRY(IPC::Transport::create(move(transport_ports.receive_right), move(transport_ports.send_right)));
++#elif defined(AK_OS_WINDOWS)
++    auto pipe = TRY(Core::System::connect_to_local_pipe(webdriver_endpoint, MonotonicTime::now() + AK::Duration::from_seconds(5)));
++    auto transport = TRY(IPC::Transport::adopt_pipe(move(pipe)));
+ #else
+     auto socket = TRY(Core::LocalSocket::connect(webdriver_endpoint));
+     auto transport = TRY(IPC::Transport::from_socket(move(socket)));
+diff --git a/Services/WebDriver/Session.cpp b/Services/WebDriver/Session.cpp
+index 0db3a75585b..69f6c62a90f 100644
+--- a/Services/WebDriver/Session.cpp
++++ b/Services/WebDriver/Session.cpp
+@@ -506,8 +506,10 @@ void Session::close()
+     m_browser_mach_port_server = nullptr;
+ #else
+     m_browser_server = nullptr;
++#    if !defined(AK_OS_WINDOWS)
+     if (!m_browser_endpoint.is_empty())
+         MUST(FileSystem::remove(m_browser_endpoint, FileSystem::RecursionMode::Disallowed));
++#    endif
+ #endif
+     m_browser_endpoint = {};
+ 
+@@ -773,16 +775,23 @@ ErrorOr<void> Session::create_server()
+ 
+     return {};
+ #else
+-    (void)FileSystem::remove(m_browser_endpoint, FileSystem::RecursionMode::Disallowed);
+-
+     auto server = Core::LocalServer::construct();
++#    if defined(AK_OS_WINDOWS)
++    TRY(server->listen_pipe(m_browser_endpoint));
++#    else
++    (void)FileSystem::remove(m_browser_endpoint, FileSystem::RecursionMode::Disallowed);
+     server->listen(m_browser_endpoint);
++#    endif
+ 
+-    server->on_accept = [weak_session = make_weak_ref()](auto client_socket) {
++    server->on_accept = [weak_session = make_weak_ref()](auto client) {
+         auto session = weak_session.strong_ref();
+         if (!session)
+             return;
+-        auto maybe_transport = IPC::Transport::from_socket(move(client_socket));
++#    if defined(AK_OS_WINDOWS)
++        auto maybe_transport = IPC::Transport::adopt_pipe(move(client));
++#    else
++        auto maybe_transport = IPC::Transport::from_socket(move(client));
++#    endif
+         if (maybe_transport.is_error()) {
+             session->reject_start_promise(maybe_transport.release_error());
+             return;
+@@ -809,6 +818,8 @@ ErrorOr<NonnullRefPtr<Session::ServerPromise>> Session::start(LaunchBrowserCallb
+ 
+ #if defined(AK_OS_MACOS)
+     m_browser_endpoint = ByteString::formatted("{}.{}", WebView::mach_server_name_for_process("WebDriver"sv, Core::System::getpid()), m_session_id);
++#elif defined(AK_OS_WINDOWS)
++    m_browser_endpoint = ByteString::formatted("webdriver-{}-{}", Core::System::getpid(), m_session_id);
+ #else
+     m_browser_endpoint = ByteString::formatted("{}/webdriver/session_{}_{}", TRY(Core::StandardPaths::runtime_directory()), Core::System::getpid(), m_session_id);
+ #endif
+diff --git a/Services/WebDriver/main.cpp b/Services/WebDriver/main.cpp
+index c20e53cb6e4..8ee791189ec 100644
+--- a/Services/WebDriver/main.cpp
++++ b/Services/WebDriver/main.cpp
+@@ -174,8 +174,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+ 
+     Web::WebDriver::set_default_interface_mode(headless ? Web::WebDriver::InterfaceMode::Headless : Web::WebDriver::InterfaceMode::Graphical);
+ 
++#if !defined(AK_OS_WINDOWS)
+     auto webdriver_socket_path = ByteString::formatted("{}/webdriver", TRY(Core::StandardPaths::runtime_directory()));
+     TRY(Core::Directory::create(webdriver_socket_path, Core::Directory::CreateDirectories::Yes));
++#endif
+ 
+     // Unless a profile was selected explicitly, every browser instance launched by this WebDriver process shares one
+     // temporary profile, which is removed on clean exit.
+diff --git a/Tests/LibCore/TestLibCoreStream.cpp b/Tests/LibCore/TestLibCoreStream.cpp
+index dc68ffc2c7a..29810da4522 100644
+--- a/Tests/LibCore/TestLibCoreStream.cpp
++++ b/Tests/LibCore/TestLibCoreStream.cpp
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <AK/Format.h>
++#include <AK/Random.h>
+ #include <AK/String.h>
+ #include <LibCore/EventLoop.h>
+ #include <LibCore/File.h>
+@@ -357,6 +358,110 @@ TEST_CASE(udp_socket_read_write)
+ #endif
+ }
+ 
++#if defined(AK_OS_WINDOWS)
++static void wait_for_accepts(Core::EventLoop& loop, Vector<Core::Handle> const& clients, size_t count)
++{
++    bool timed_out = false;
++    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [&] { timed_out = true; });
++    timer->start();
++    loop.spin_until([&] { return timed_out || clients.size() >= count; });
++    EXPECT_EQ(clients.size(), count);
++}
++
++static void check_pipe_handle(Core::Handle const& pipe)
++{
++    EXPECT(pipe.is_overlapped());
++    DWORD flags = 0;
++    EXPECT(GetHandleInformation(pipe.native(), &flags));
++    EXPECT(!(flags & HANDLE_FLAG_INHERIT));
++}
++
++TEST_CASE(local_pipe_accepts_successive_clients)
++{
++    Core::EventLoop loop;
++    auto name = generate_random_uuid().to_byte_string();
++    Vector<Core::Handle> accepted;
++    auto server = Core::LocalServer::construct();
++    TRY_OR_FAIL(server->listen_pipe(name));
++    server->on_accept = [&](auto pipe) {
++        check_pipe_handle(pipe);
++        accepted.append(move(pipe));
++    };
++    for (size_t i = 0; i < 2; ++i) {
++        auto client = TRY_OR_FAIL(Core::System::connect_to_local_pipe(name, MonotonicTime::now()));
++        check_pipe_handle(client);
++        wait_for_accepts(loop, accepted, 1);
++        accepted.clear();
++    }
++}
++
++TEST_CASE(local_pipe_waits_for_the_next_instance)
++{
++    Core::EventLoop loop;
++    auto name = generate_random_uuid().to_byte_string();
++    Vector<Core::Handle> accepted;
++    auto server = Core::LocalServer::construct();
++    TRY_OR_FAIL(server->listen_pipe(name));
++    server->on_accept = [&](auto pipe) { accepted.append(move(pipe)); };
++
++    auto first = TRY_OR_FAIL(Core::System::connect_to_local_pipe(name, MonotonicTime::now()));
++    auto busy = Core::System::connect_to_local_pipe(name, MonotonicTime::now() + AK::Duration::from_milliseconds(20));
++    EXPECT(busy.is_error() && busy.error().code() == ERROR_SEM_TIMEOUT);
++
++    IGNORE_USE_IN_ESCAPING_LAMBDA Core::Handle second;
++    auto thread = Threading::Thread::construct("PipeClient"sv, [name, &second] {
++        auto client = Core::System::connect_to_local_pipe(name, MonotonicTime::now() + AK::Duration::from_seconds(5));
++        if (!client.is_error())
++            second = client.release_value();
++        return 0;
++    });
++    thread->start();
++    wait_for_accepts(loop, accepted, 2);
++    MUST(thread->join());
++    EXPECT(first.is_valid() && second.is_valid());
++}
++
++TEST_CASE(local_pipe_survives_a_client_that_leaves_immediately)
++{
++    Core::EventLoop loop;
++    auto name = generate_random_uuid().to_byte_string();
++    RefPtr<Core::LocalServer> server = Core::LocalServer::construct();
++    TRY_OR_FAIL(server->listen_pipe(name));
++    auto early = TRY_OR_FAIL(Core::System::connect_to_local_pipe(name, MonotonicTime::now()));
++    early.close();
++    Core::Handle next;
++    auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(5);
++    while (!next.is_valid() && MonotonicTime::now() < deadline) {
++        loop.pump(Core::EventLoop::WaitMode::PollForEvents);
++        auto client = Core::System::connect_to_local_pipe(name, MonotonicTime::now() + AK::Duration::from_milliseconds(10));
++        if (!client.is_error())
++            next = client.release_value();
++    }
++    EXPECT(next.is_valid());
++    Vector<Core::Handle> accepted;
++    server->on_accept = [&](auto pipe) {
++        accepted.append(move(pipe));
++        server = nullptr;
++    };
++    wait_for_accepts(loop, accepted, 1);
++    EXPECT(!server);
++}
++
++TEST_CASE(local_pipe_releases_its_name_while_waiting)
++{
++    Core::EventLoop loop;
++    auto name = generate_random_uuid().to_byte_string();
++    auto other = Core::LocalServer::construct();
++    {
++        auto server = Core::LocalServer::construct();
++        TRY_OR_FAIL(server->listen_pipe(name));
++        auto conflict = other->listen_pipe(name);
++        EXPECT(conflict.is_error() && conflict.error().code() == ERROR_ACCESS_DENIED);
++    }
++    TRY_OR_FAIL(other->listen_pipe(name));
++    loop.pump(Core::EventLoop::WaitMode::PollForEvents);
++}
++#else
+ // LocalSocket tests
+ 
+ TEST_CASE(local_server_can_lose_its_owner_during_accept)
+@@ -404,10 +509,7 @@ TEST_CASE(local_socket_read)
+             EXPECT(client_socket->is_open());
+ 
+             EXPECT(client_socket->can_read_without_blocking(100).release_value());
+-        // FIXME: Similar to macOS in udp_socket_read_write, Windows gives a different value, is that expected?
+-#if !defined(AK_OS_WINDOWS)
+             EXPECT_EQ(client_socket->pending_bytes().release_value(), sent_data.length());
+-#endif
+ 
+             auto receive_buffer = MUST(ByteBuffer::create_uninitialized(64));
+             auto read_bytes = MUST(client_socket->read_some(receive_buffer));
+@@ -444,13 +546,10 @@ TEST_CASE(local_socket_write)
+         auto receive_buffer = TRY_OR_FAIL(ByteBuffer::create_uninitialized(pending_bytes));
+         [[maybe_unused]] auto read_bytes = TRY_OR_FAIL(server_socket->read_some(receive_buffer));
+ 
+-        // FIXME: This works locally in Windows presets, but in CI we read 0 bytes
+-#if !defined(AK_OS_WINDOWS)
+         EXPECT_EQ(read_bytes.size(), sent_data.length());
+ 
+         StringView received_data { read_bytes };
+         EXPECT_EQ(sent_data, received_data);
+-#endif
+ 
+         event_loop.quit(0);
+         event_loop.pump();
+@@ -473,6 +572,7 @@ TEST_CASE(local_socket_write)
+     MUST(client_thread->join());
+     ::unlink(socket_path.characters());
+ }
++#endif
+ 
+ // Buffered stream tests
+ 
+diff --git a/Tests/LibIPC/TestTransportWindows.cpp b/Tests/LibIPC/TestTransportWindows.cpp
+index e51c3e82d37..c3c5c0dc394 100644
+--- a/Tests/LibIPC/TestTransportWindows.cpp
++++ b/Tests/LibIPC/TestTransportWindows.cpp
+@@ -4,11 +4,13 @@
+  * SPDX-License-Identifier: BSD-2-Clause
+  */
+ 
++#include <AK/Random.h>
+ #include <AK/ScopeGuard.h>
++#include <AK/String.h>
+ #include <AK/Time.h>
+ #include <LibCore/AnonymousBuffer.h>
+ #include <LibCore/EventLoop.h>
+-#include <LibCore/Socket.h>
++#include <LibCore/LocalServer.h>
+ #include <LibCore/System.h>
+ #include <LibIPC/Attachment.h>
+ #include <LibIPC/Transport.h>
+@@ -174,11 +176,36 @@ TEST_CASE(a_transport_that_disconnects_when_the_peer_stops_reading_refuses_a_pos
+     EXPECT(!transport->is_open());
+ }
+ 
++TEST_CASE(local_pipe_transports_exchange_messages)
++{
++    Core::EventLoop loop;
++    auto name = generate_random_uuid().to_byte_string();
++    OwnPtr<IPC::Transport> peer;
++    auto server = Core::LocalServer::construct();
++    TRY_OR_FAIL(server->listen_pipe(name));
++    server->on_accept = [&](auto pipe) { peer = MUST(IPC::Transport::adopt_pipe(move(pipe))); };
++    auto pipe = TRY_OR_FAIL(Core::System::connect_to_local_pipe(name, MonotonicTime::now() + 5000_ms));
++    auto client = TRY_OR_FAIL(IPC::Transport::adopt_pipe(move(pipe)));
++    post(*client, payload_of_size(1, 42));
++    spin_until(loop, [&] { return peer != nullptr; });
++    if (!peer)
++        return;
++    auto request = receive(*peer, 1).payloads;
++    EXPECT_EQ(request.size(), 1u);
++    if (!request.is_empty())
++        EXPECT_EQ(request[0][0], 42);
++    post(*peer, payload_of_size(1, 43));
++    auto reply = receive(*client, 1).payloads;
++    EXPECT_EQ(reply.size(), 1u);
++    if (!reply.is_empty())
++        EXPECT_EQ(reply[0][0], 43);
++}
++
+ TEST_CASE(socket_transports_carry_messages)
+ {
+     auto sockets = MUST(Test::create_socket_pair());
+-    auto sender = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt(move(sockets[0])))));
+-    auto receiver = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt(move(sockets[1])))));
++    auto sender = MUST(IPC::Transport::adopt_socket(move(sockets[0])));
++    auto receiver = MUST(IPC::Transport::adopt_socket(move(sockets[1])));
+ 
+     post(*sender, payload_of_size(10, 1));
+     post(*sender, payload_of_size(2 * MiB, 2));
+diff --git a/Tests/LibWebView/TestProfile.cpp b/Tests/LibWebView/TestProfile.cpp
+index 5fc5fb80e2c..6a4623266fe 100644
+--- a/Tests/LibWebView/TestProfile.cpp
++++ b/Tests/LibWebView/TestProfile.cpp
+@@ -34,7 +34,9 @@
+ #include <LibWebView/StorageJar.h>
+ #include <LibWebView/Utilities.h>
+ 
+-#if !defined(AK_OS_WINDOWS)
++#if defined(AK_OS_WINDOWS)
++#    include <AK/Windows.h>
++#else
+ #    include <signal.h>
+ #    include <sys/resource.h>
+ #    include <sys/stat.h>
+@@ -89,7 +91,9 @@ TEST_CASE(routing_identity)
+ 
+ #if !defined(AK_OS_MACOS)
+ static constexpr auto pid_file_name = "Ladybird.pid"sv;
++#    if !defined(AK_OS_WINDOWS)
+ static constexpr auto socket_file_name = "Ladybird.socket"sv;
++#    endif
+ 
+ static void write_file(LexicalPath const& path, StringView contents)
+ {
+@@ -151,40 +155,88 @@ TEST_CASE(startup_leaves_the_profile_to_a_browser_with_another_executable)
+ 
+     Core::EventLoop loop;
+     WebView::BrowserProcess browser_process;
++    auto start = MonotonicTime::now();
+     EXPECT(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}).is_error());
+-    EXPECT(FileSystem::exists(pid_path.string()));
+-}
+-
+-TEST_CASE(browser_starts_and_quits_without_unix_sockets)
+-{
+-    Test::TemporaryDirectory runtime { "TestProfile"sv };
+-    Core::EventLoop loop;
+-    {
+-        WebView::BrowserProcess browser_process;
+-        browser_process.do_without_unix_sockets_for_testing();
+-        expect_browser_starts(browser_process, runtime.path());
+-        EXPECT_EQ(read_file(runtime.path().append(pid_file_name)), ByteString::number(Core::System::getpid()));
+-        EXPECT(!FileSystem::exists(runtime.path().append(socket_file_name).string()));
+-    }
+-    EXPECT(!FileSystem::exists(runtime.path().append(pid_file_name).string()));
++    auto elapsed = MonotonicTime::now() - start;
++    EXPECT(elapsed >= AK::Duration::from_seconds(5));
++    EXPECT(elapsed < AK::Duration::from_seconds(6));
++    EXPECT_EQ(read_file(pid_path), ByteString::number(other_program.pid()));
+ }
+ 
+-TEST_CASE(startup_without_unix_sockets_looks_at_the_process_in_the_pid_file)
++TEST_CASE(startup_preserves_an_open_pid_file_with_an_older_timestamp)
+ {
+     auto other_program = TRY_OR_FAIL(spawn_program_that_is_not_a_browser());
+     ScopeGuard end_other_program = [&] { MUST(other_program.terminate(Core::Process::TerminationMode::Forceful)); };
+     Test::TemporaryDirectory runtime { "TestProfile"sv };
+     auto pid_path = runtime.path().append(pid_file_name);
+     write_file(pid_path, ByteString::number(other_program.pid()));
++    TRY_OR_FAIL(FileSystem::set_modification_time(pid_path.string(), UnixDateTime::now() - AK::Duration::from_seconds(60)));
++    auto writer = TRY_OR_FAIL(Core::File::open(pid_path.string(), Core::File::OpenMode::ReadWrite));
+ 
+     Core::EventLoop loop;
+     WebView::BrowserProcess browser_process;
+-    browser_process.do_without_unix_sockets_for_testing();
+-    EXPECT(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}).is_error());
+-    EXPECT_EQ(read_file(pid_path), ByteString::number(other_program.pid()));
++    auto result = browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {});
++    EXPECT(result.is_error() && result.error().is_windows_error() && result.error().code() == ERROR_SHARING_VIOLATION);
++    writer->close();
++    auto file = TRY_OR_FAIL(Core::File::open(pid_path.string(), Core::File::OpenMode::Read));
++    EXPECT_EQ(ByteString::copy(TRY_OR_FAIL(file->read_until_eof())), ByteString::number(other_program.pid()));
++}
+ 
+-    TRY_OR_FAIL(FileSystem::set_modification_time(pid_path.string(), UnixDateTime::now() - AK::Duration::from_seconds(60)));
+-    expect_browser_starts(browser_process, runtime.path());
++static constexpr auto handover_runtime_variable = "TEST_PROFILE_HANDOVER_RUNTIME"sv;
++static constexpr auto handover_url = "https://example.org/handover"sv;
++
++TEST_CASE(hand_over_url_from_second_process)
++{
++    auto runtime = Core::Environment::get(handover_runtime_variable);
++    if (!runtime.has_value())
++        return;
++    Core::EventLoop loop;
++    WebView::BrowserProcess browser;
++    auto disposition = TRY_OR_FAIL(browser.connect({ handover_url }, WebView::NewWindow::No, *runtime, "another-spelling"sv, {}, {}));
++    EXPECT_EQ(disposition, WebView::BrowserProcess::ProcessDisposition::ExitProcess);
++}
++
++TEST_CASE(browser_receives_url_from_a_launch_that_spells_the_profile_differently)
++{
++    Test::TemporaryDirectory runtime { "TestProfile"sv };
++    auto other_spelling = runtime.path().string().to_uppercase();
++    EXPECT_NE(other_spelling, runtime.path().string());
++    Core::EventLoop loop;
++    Vector<URL::URL> received;
++    WebView::BrowserProcess browser;
++    expect_browser_starts(browser, runtime.path());
++    browser.on_new_tab = [&](auto const& urls) { received.extend(urls); };
++
++    TRY_OR_FAIL(Core::Environment::set(handover_runtime_variable, other_spelling, Core::Environment::Overwrite::Yes));
++    auto child = TRY_OR_FAIL(Core::Process::spawn(TRY_OR_FAIL(Core::System::current_executable_path()), Array { "--suite"sv, "TestProfile"sv, "hand_over_url_from_second_process"sv }));
++    TRY_OR_FAIL(Core::Environment::unset(handover_runtime_variable));
++    auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(40);
++    while (MonotonicTime::now() < deadline) {
++        loop.pump(Core::EventLoop::WaitMode::PollForEvents);
++        if (auto status = TRY_OR_FAIL(child.poll_for_termination()); status.has_value()) {
++            EXPECT_EQ(status->exit_code, 0u);
++            EXPECT_EQ(received.size(), 1u);
++            if (!received.is_empty())
++                EXPECT_EQ(received[0].serialize(), handover_url);
++            return;
++        }
++        TRY_OR_FAIL(Core::System::sleep_ms(5));
++    }
++    TRY_OR_FAIL(child.terminate(Core::Process::TerminationMode::Forceful));
++    FAIL("The second launch did not finish");
++}
++
++TEST_CASE(startup_does_not_reach_the_browser_of_another_profile_with_the_same_pid)
++{
++    Test::TemporaryDirectory runtime { "TestProfile"sv };
++    Test::TemporaryDirectory other_runtime { "TestProfile"sv };
++    Core::EventLoop loop;
++    WebView::BrowserProcess browser;
++    expect_browser_starts(browser, runtime.path());
++
++    write_file(other_runtime.path().append(pid_file_name), ByteString::number(Core::System::getpid()));
++    WebView::BrowserProcess other_browser;
++    expect_browser_starts(other_browser, other_runtime.path());
+ }
+ #    endif
+ 
+@@ -196,12 +248,17 @@ TEST_CASE(quitting_removes_the_files_of_the_browser)
+         WebView::BrowserProcess browser_process;
+         expect_browser_starts(browser_process, runtime.path());
+         EXPECT_EQ(read_file(runtime.path().append(pid_file_name)), ByteString::number(Core::System::getpid()));
++#    if !defined(AK_OS_WINDOWS)
+         EXPECT(FileSystem::exists(runtime.path().append(socket_file_name).string()));
++#    endif
+     }
+     EXPECT(!FileSystem::exists(runtime.path().append(pid_file_name).string()));
++#    if !defined(AK_OS_WINDOWS)
+     EXPECT(!FileSystem::exists(runtime.path().append(socket_file_name).string()));
++#    endif
+ }
+ 
++#    if !defined(AK_OS_WINDOWS)
+ TEST_CASE(quitting_without_a_socket_file)
+ {
+     Test::TemporaryDirectory runtime { "TestProfile"sv };
+@@ -213,25 +270,32 @@ TEST_CASE(quitting_without_a_socket_file)
+     }
+     EXPECT(!FileSystem::exists(runtime.path().append(pid_file_name).string()));
+ }
++#    endif
+ 
+ TEST_CASE(quitting_leaves_the_files_of_another_browser)
+ {
+     Test::TemporaryDirectory runtime { "TestProfile"sv };
+     auto pid_path = runtime.path().append(pid_file_name);
++#    if !defined(AK_OS_WINDOWS)
+     auto socket_path = runtime.path().append(socket_file_name);
++#    endif
+     auto other_browser_pid = ByteString::number(Core::System::getpid() + 1);
+ 
+     Core::EventLoop loop;
+     {
+         WebView::BrowserProcess browser_process;
+         expect_browser_starts(browser_process, runtime.path());
++#    if !defined(AK_OS_WINDOWS)
+         for (auto const& path : { pid_path, socket_path })
+             TRY_OR_FAIL(FileSystem::remove(path.string(), FileSystem::RecursionMode::Disallowed));
+-        write_file(pid_path, other_browser_pid);
+         write_file(socket_path, "other"sv);
++#    endif
++        write_file(pid_path, other_browser_pid);
+     }
+     EXPECT_EQ(read_file(pid_path), other_browser_pid);
++#    if !defined(AK_OS_WINDOWS)
+     EXPECT_EQ(read_file(socket_path), "other"sv);
++#    endif
+ }
+ 
+ TEST_CASE(quitting_during_another_launch_leaves_every_file)
+@@ -246,7 +310,9 @@ TEST_CASE(quitting_during_another_launch_leaves_every_file)
+         EXPECT(TRY_OR_FAIL(startup_lock->try_lock_until_closed()));
+     }
+     EXPECT_EQ(read_file(runtime.path().append(pid_file_name)), ByteString::number(Core::System::getpid()));
++#    if !defined(AK_OS_WINDOWS)
+     EXPECT(FileSystem::exists(runtime.path().append(socket_file_name).string()));
++#    endif
+ 
+     WebView::BrowserProcess browser_process;
+     expect_browser_starts(browser_process, runtime.path());

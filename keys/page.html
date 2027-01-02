@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TITLE</title>
+<style>
+  body { font: 16px system-ui; }
+  #scroll { height: 130px; overflow: auto; border: 1px solid; }
+  pre { white-space: pre-wrap; overflow: auto; height: 45vh; }
+</style>
+<input id="field" autocomplete="off">
+<textarea id="area"></textarea>
+<div contenteditable id="rich">editor</div>
+<div tabindex="0" id="scroll"><div style="height:2500px">Scroll target</div></div>
+<strong id="status"></strong>
+<pre id="log"></pre>
+<script>
+const el = id => document.getElementById(id);
+let running = false, events = [], heading = false;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const log = msg => el("log").textContent += msg + "\n";
+const flags = e => [e.ctrlKey, e.altKey, e.getModifierState("AltGraph")].map(Number).join("");
+for (const type of ["keydown", "keypress", "keyup", "beforeinput", "input", "pointerdown", "mousedown", "wheel"]) {
+    addEventListener(type, e => {
+        if (!running) return;
+        events.push({type, key:e.key, code:e.code, data:e.data, flags:e.getModifierState ? flags(e) : undefined});
+        if (type === "keydown" && e.ctrlKey && e.altKey && (e.code === "Digit2" || e.code === "KeyQ")) {
+            heading = true;
+            e.preventDefault();
+        }
+        if (type === "wheel" || (type === "keydown" && e.key === "F1")) e.preventDefault();
+    }, {capture:true, passive:false});
+}
+async function send(layout, chord) {
+    const r = await fetch(location.pathname + "/" + layout + "/" + chord, {method:"POST"});
+    if (!r.ok) throw Error(await r.text());
+    await pause(450);
+}
+addEventListener("pointerup", async () => {
+    running = true;
+    el("log").textContent = "";
+    let failures = 0;
+    const rows = [
+        ["de","q","KeyQ","001","@","field","@"],
+        ["de","q","KeyQ","001","@","area","@"],
+        ["de","q","KeyQ","001","@","rich","@"],
+        ["de","leftq","KeyQ","001","@","field","@"],
+        ["de","a","KeyA","001",null,"field",""],
+        ["de","f1","F1","001","F1"],
+        ["de","lefta","KeyA","110"],
+        ["de","left","ArrowLeft","001","ArrowLeft","field"],
+        ["de","space","Space","001"," ","field",""],
+        ["de","space","Space","001"," ","scroll"],
+        ["de","down","ArrowDown","001","ArrowDown","scroll"],
+        ["de","mouse",null,"001"],
+        ["es","two","Digit2","001","@","field","@"],
+        ["es","lefttwo","Digit2","001","@","field","@"],
+        ["es","dead","Digit4","001","Dead","field",String.fromCharCode(241)],
+        ["es","leftdead","Digit4","001","Dead","field",String.fromCharCode(241)],
+        ["us","q","KeyQ","010"],
+        ["us","ctrlright","KeyQ","110"],
+        ["us","leftq","KeyQ","110"],
+        ["us","lefta","KeyA","110"],
+        ["us","mouse",null,"010"],
+        ["de","q","KeyQ","001","@","field","@"],
+    ];
+    try {
+        log(navigator.userAgent);
+        for (const [layout, chord, code, expected, key, id="field", text] of rows) {
+            el("status").textContent = layout + " " + chord + " " + id;
+            const target = el(id);
+            if (id === "rich") target.textContent = "";
+            else if (id !== "scroll") target.value = chord === "left" ? "one two" : "";
+            target.focus();
+            if (id === "rich") getSelection().collapse(target, 0);
+            if (chord === "left") target.setSelectionRange(7,7);
+            el("scroll").scrollTop = 0;
+            events = [];
+            heading = false;
+            await send(layout, chord);
+            let ok = true;
+            const downs = events.filter(e => e.type === "keydown");
+            if (code) {
+                const event = downs.find(e => e.code === code);
+                ok = !!event && event.flags === expected && (!key || event.key === key);
+            } else {
+                ok = ["mousedown","pointerdown","wheel"].every(t => events.some(e => e.type === t && e.flags === expected));
+            }
+            if (!chord.startsWith("left") || chord === "left") {
+                if (layout === "us") ok &&= downs.some(e => e.key === "Alt" && e.flags === expected);
+                else ok &&= downs[0]?.key === "Control" && downs[0].flags === "100" &&
+                    downs[1]?.key === "AltGraph" && downs[1].code === "AltRight" && downs[1].flags === "001";
+            }
+            const value = target.value ?? target.textContent;
+            if (text !== undefined) ok &&= value === text && !heading;
+            if (text === "@") {
+                const sequence = events.filter(e => ["keypress","beforeinput","input"].includes(e.type));
+                ok &&= sequence.map(e => e.type).join() === "keypress,beforeinput,input" &&
+                    sequence.every(e => (e.key ?? e.data) === "@") && sequence[0].flags === "001";
+            }
+            if (chord === "left") ok &&= target.selectionStart === 6 && target.selectionEnd === 6;
+            if (id === "scroll") ok &&= chord === "space" ? !target.scrollTop : target.scrollTop > 0 && target.scrollTop < target.clientHeight;
+            if (!ok) ++failures;
+            log((ok ? "PASS " : "FAIL ") + [layout,chord,id].join(" ") + " " +
+                JSON.stringify({value, heading, caret:target.selectionStart, scroll:target.scrollTop, events}));
+        }
+        el("status").textContent = failures ? failures + " failing rows" : "PASS";
+    } catch (error) {
+        el("status").textContent = "ABORTED";
+        log(error.message);
+    } finally {
+        try { await send("us", "restore"); } catch (e) { log("Restore: " + e.message); }
+        running = false;
+        await fetch(location.pathname + "/done", {method:"POST", body:el("status").textContent + "\n" + el("log").textContent});
+    }
+}, {once:true});
+</script>

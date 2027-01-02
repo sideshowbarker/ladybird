@@ -1,0 +1,275 @@
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs b/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
+index 6a3ce2d97fb..1ddc60ced0d 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
+@@ -21,6 +21,7 @@ use libweb_rust::dom::event::EventKind;
+ use libweb_rust::dom::node::NodeCell;
+ 
+ use super::event_modifier::EventModifierInit;
++use super::platform_event::KEY_MODIFIER_ALT_GRAPH;
+ use super::ui_event::{UIEvent, UIEventInit};
+ use crate::bindings::WebIdlResult;
+ use crate::bindings::conversions::CppInterface;
+@@ -135,6 +136,10 @@ fn determine_key_code(
+         return key_code;
+     }
+ 
++    if modifiers & KEY_MODIFIER_ALT_GRAPH != 0 && key_in_range(unmodified_key, KeyCode::Key_A, KeyCode::Key_Z) {
++        return u32::from(unmodified_key as u8);
++    }
++
+     // If input key when pressed without modifiers would insert a numerical character (0-9), return the ASCII code of that numerical character.
+     if is_ascii_digit(code_point) {
+         return code_point;
+@@ -214,6 +219,7 @@ fn determine_key_code(
+         KeyCode::Key_Menu => 93,
+         KeyCode::Key_NumLock => 144,
+         KeyCode::Key_ScrollLock => 145,
++        KeyCode::Key_AltGr if cfg!(target_os = "windows") => 18,
+         KeyCode::Key_AltGr => 225,
+         key if key_in_range(key, KeyCode::Key_0, KeyCode::Key_9) => u32::from(key as u8),
+         key if key_in_range(key, KeyCode::Key_A, KeyCode::Key_Z) => u32::from(key as u8),
+@@ -289,6 +295,8 @@ fn get_event_named_key(platform_key: KeyCode) -> Option<&'static str> {
+         // 3.7. Device Keys, https://www.w3.org/TR/uievents-key/#keys-device
+         KeyCode::Key_PrintScreen | KeyCode::Key_SysRq => "PrintScreen",
+ 
++        KeyCode::Key_Dead => "Dead",
++
+         // 3.9. General-Purpose Function Keys, https://www.w3.org/TR/uievents-key/#keys-function
+         KeyCode::Key_F1 => "F1",
+         KeyCode::Key_F2 => "F2",
+@@ -611,6 +619,7 @@ fn get_event_location(platform_key: KeyCode, modifiers: u32) -> u32 {
+         KeyCode::Key_LeftAlt | KeyCode::Key_LeftControl | KeyCode::Key_LeftShift | KeyCode::Key_LeftSuper => {
+             DOM_KEY_LOCATION_LEFT
+         }
++        KeyCode::Key_AltGr if cfg!(target_os = "windows") => DOM_KEY_LOCATION_RIGHT,
+         KeyCode::Key_RightAlt | KeyCode::Key_RightControl | KeyCode::Key_RightShift | KeyCode::Key_RightSuper => {
+             DOM_KEY_LOCATION_RIGHT
+         }
+@@ -973,6 +982,7 @@ pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &Platform
+     parent.ctrl_key = modifiers & MOD_CTRL != 0;
+     parent.shift_key = modifiers & MOD_SHIFT != 0;
+     parent.alt_key = modifiers & MOD_ALT != 0;
++    parent.modifier_alt_graph = modifiers & KEY_MODIFIER_ALT_GRAPH != 0;
+     parent.meta_key = modifiers & MOD_SUPER != 0;
+     let init = KeyboardEventInit {
+         parent,
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/ui_events/mouse_event.rs b/Libraries/LibWeb/Bindings/Rust/src/ui_events/mouse_event.rs
+index 4700a6c6875..fb07f18cd69 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/ui_events/mouse_event.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/ui_events/mouse_event.rs
+@@ -39,7 +39,7 @@ pub(super) const MODIFIER_CTRL: u16 = 1 << 0;
+ pub(super) const MODIFIER_SHIFT: u16 = 1 << 1;
+ pub(super) const MODIFIER_ALT: u16 = 1 << 2;
+ pub(super) const MODIFIER_META: u16 = 1 << 3;
+-const MODIFIER_ALT_GRAPH: u16 = 1 << 4;
++pub(super) const MODIFIER_ALT_GRAPH: u16 = 1 << 4;
+ const MODIFIER_CAPS_LOCK: u16 = 1 << 5;
+ const MODIFIER_FN: u16 = 1 << 6;
+ const MODIFIER_FN_LOCK: u16 = 1 << 7;
+diff --git a/Libraries/LibWeb/Bindings/Rust/src/ui_events/platform_event.rs b/Libraries/LibWeb/Bindings/Rust/src/ui_events/platform_event.rs
+index fd1c091cb92..d794d8af6d0 100644
+--- a/Libraries/LibWeb/Bindings/Rust/src/ui_events/platform_event.rs
++++ b/Libraries/LibWeb/Bindings/Rust/src/ui_events/platform_event.rs
+@@ -20,7 +20,9 @@ use libweb_rust::dom::node::NodeCell;
+ use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
+ 
+ use super::boundary_events::{BoundaryEvent, BoundaryEventInterface};
+-use super::mouse_event::{MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEvent, MouseEventData};
++use super::mouse_event::{
++    MODIFIER_ALT, MODIFIER_ALT_GRAPH, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEvent, MouseEventData,
++};
+ use super::pointer_event::{MOUSE_POINTER_ID, NON_POINTER_ID, PointerEvent, PointerEventData};
+ use super::touch::{Touch, TouchData};
+ use super::touch_event::{TouchEvent, TouchEventModifiers};
+@@ -39,6 +41,7 @@ pub(crate) const KEY_MODIFIER_ALT: u32 = 1 << 0;
+ pub(crate) const KEY_MODIFIER_CTRL: u32 = 1 << 1;
+ pub(crate) const KEY_MODIFIER_SHIFT: u32 = 1 << 2;
+ pub(crate) const KEY_MODIFIER_SUPER: u32 = 1 << 3;
++pub(super) const KEY_MODIFIER_ALT_GRAPH: u32 = 1 << 5;
+ 
+ /// UIEvents::MouseButton::Primary.
+ pub(crate) const PRIMARY_BUTTON: u32 = 1;
+@@ -145,6 +148,7 @@ fn mouse_event_modifiers(key_modifiers: u32) -> u16 {
+         (KEY_MODIFIER_CTRL, MODIFIER_CTRL),
+         (KEY_MODIFIER_SHIFT, MODIFIER_SHIFT),
+         (KEY_MODIFIER_ALT, MODIFIER_ALT),
++        (KEY_MODIFIER_ALT_GRAPH, MODIFIER_ALT_GRAPH),
+         (KEY_MODIFIER_SUPER, MODIFIER_META),
+     ]
+     .iter()
+diff --git a/Libraries/LibWeb/Rust/src/html/key_input.rs b/Libraries/LibWeb/Rust/src/html/key_input.rs
+index edc5514da53..07f00827876 100644
+--- a/Libraries/LibWeb/Rust/src/html/key_input.rs
++++ b/Libraries/LibWeb/Rust/src/html/key_input.rs
+@@ -92,6 +92,7 @@ pub(super) const MOD_CTRL: u32 = 1 << 1;
+ pub(super) const MOD_SHIFT: u32 = 1 << 2;
+ pub(super) const MOD_SUPER: u32 = 1 << 3;
+ const MOD_KEYPAD: u32 = 1 << 4;
++const MOD_ALT_GRAPH: u32 = 1 << 5;
+ 
+ /// The modifier of the platform's shortcuts, UIEvents::Mod_PlatformCtrl.
+ #[cfg(target_os = "macos")]
+@@ -2338,8 +2339,13 @@ impl<'a, 'b> KeyInput<'a, 'b> {
+ 
+     fn handle_keydown(&mut self, input: &KeyStroke, editing_commands: &[TextEditingCommand]) -> EventResult {
+         let key = input.key;
+-        let mut modifiers = input.modifiers;
+         let code_point = input.code_point;
++        // AltGraph selects a glyph. Space scrolls only if the layout actually produced a space.
++        let mut modifiers = if is_key(key, KeyCode::Key_Space) && code_point != u32::from(b' ') {
++            input.modifiers
++        } else {
++            input.modifiers & !MOD_ALT_GRAPH
++        };
+         let Some(document) = self.state.active_document() else {
+             return EventResult::Dropped;
+         };
+@@ -2793,7 +2799,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
+             && !is_text_entry_control(input_element)
+             && Some(input_element) == focused_area_before_keypress
+         {
+-            input_interaction::handle_return_key(self.main_thread, input_element, modifiers);
++            input_interaction::handle_return_key(self.main_thread, input_element, input.modifiers);
+             return EventResult::Handled;
+         }
+ 
+@@ -3010,7 +3016,9 @@ impl<'a, 'b> KeyInput<'a, 'b> {
+                 input_type,
+                 InputData::code_point(code_point),
+                 InputData::code_point(u32::from(b'\n')),
+-                InputEventsTargetEdit::ReturnKey { modifiers },
++                InputEventsTargetEdit::ReturnKey {
++                    modifiers: input.modifiers,
++                },
+                 u32::from(b'\n'),
+             );
+         }
+diff --git a/Libraries/LibWebCommon/Page/InputEvent.h b/Libraries/LibWebCommon/Page/InputEvent.h
+index 053f2d98997..83c8d66f587 100644
+--- a/Libraries/LibWebCommon/Page/InputEvent.h
++++ b/Libraries/LibWebCommon/Page/InputEvent.h
+@@ -64,6 +64,8 @@ struct WEBCOMMON_API KeyEvent {
+ 
+ inline bool is_keyboard_scroll_key(Web::UIEvents::KeyCode key, u32 modifiers)
+ {
++    if (key != Web::UIEvents::KeyCode::Key_Space)
++        modifiers &= ~Web::UIEvents::Mod_AltGraph;
+     switch (key) {
+     case Web::UIEvents::KeyCode::Key_Space:
+         return (modifiers & ~(Web::UIEvents::Mod_Shift | Web::UIEvents::Mod_Keypad)) == Web::UIEvents::Mod_None;
+diff --git a/Libraries/LibWebView/ExtensionActions.cpp b/Libraries/LibWebView/ExtensionActions.cpp
+index b6d4222bff5..6601ddca12f 100644
+--- a/Libraries/LibWebView/ExtensionActions.cpp
++++ b/Libraries/LibWebView/ExtensionActions.cpp
+@@ -317,6 +317,8 @@ static Web::UIEvents::KeyCode command_key(Web::KeyEvent const& event)
+ String command_shortcut(Web::KeyEvent const& event)
+ {
+     using namespace Web::UIEvents;
++    if (event.modifiers & Mod_AltGraph)
++        return {};
+     auto key = command_key(event);
+     if (!(event.modifiers & (Mod_Ctrl | Mod_Super | Mod_Alt | Mod_Shift))) {
+         switch (key) {
+diff --git a/Services/Compositor/Rust/src/input_event.rs b/Services/Compositor/Rust/src/input_event.rs
+index c0168b3ae42..76198c3a95a 100644
+--- a/Services/Compositor/Rust/src/input_event.rs
++++ b/Services/Compositor/Rust/src/input_event.rs
+@@ -7,6 +7,11 @@
+ use libcompositing_rust::scrolling::{KeyCode, KeyModifier, WheelDeltaPrecision};
+ 
+ pub fn is_keyboard_scroll_key(key: KeyCode, modifiers: u32) -> bool {
++    let modifiers = if key == KeyCode::Key_Space {
++        modifiers
++    } else {
++        modifiers & !KeyModifier::Mod_AltGraph.0
++    };
+     match key {
+         KeyCode::Key_Space => {
+             modifiers & !(KeyModifier::Mod_Shift | KeyModifier::Mod_Keypad).0 == KeyModifier::Mod_None.0
+diff --git a/UI/Qt/Application.cpp b/UI/Qt/Application.cpp
+index a12986942b3..d4ae260781c 100644
+--- a/UI/Qt/Application.cpp
++++ b/UI/Qt/Application.cpp
+@@ -389,6 +389,12 @@ public:
+ 
+     virtual bool notify(QObject* receiver, QEvent* event) override
+     {
++#ifdef AK_OS_WINDOWS
++        if (event->type() == QEvent::ShortcutOverride && (get_modifiers_from_qt_key_event(static_cast<QKeyEvent const&>(*event)) & Web::UIEvents::Mod_AltGraph)) {
++            event->accept();
++            return true;
++        }
++#endif
+         // The browser passes some keys on again later, such as one that the page did not handle. Only those from the
+         // system are new.
+         if (!event->spontaneous() || !receiver->isWidgetType() || !first_is_one_of(event->type(), QEvent::KeyPress, QEvent::KeyRelease))
+diff --git a/UI/Qt/SelectDropdown.cpp b/UI/Qt/SelectDropdown.cpp
+index 01bf2aedca4..53d7361d5ec 100644
+--- a/UI/Qt/SelectDropdown.cpp
++++ b/UI/Qt/SelectDropdown.cpp
+@@ -8,6 +8,7 @@
+ #include <UI/Qt/ChromeStyle.h>
+ #include <UI/Qt/SelectDropdown.h>
+ #include <UI/Qt/StringUtils.h>
++#include <UI/Qt/WebContentView.h>
+ 
+ #include <QAction>
+ #include <QApplication>
+@@ -110,6 +111,14 @@ protected:
+             event->accept();
+             return;
+         }
++        // QListWidget takes the Ctrl+Alt that Windows reports for AltGr as a shortcut.
++        if (get_modifiers_from_qt_key_event(*event) & Web::UIEvents::Mod_AltGraph) {
++            if (auto text = text_typed_by_key_event(*event); !text.isEmpty()) {
++                keyboardSearch(text);
++                event->accept();
++                return;
++            }
++        }
+         QListWidget::keyPressEvent(event);
+     }
+ 
+@@ -125,8 +134,8 @@ SelectDropdown::SelectDropdown(QWidget* parent)
+ 
+ void SelectDropdown::keyPressEvent(QKeyEvent* event)
+ {
+-    auto text = event->text();
+-    if (text.isEmpty() || !QChar::isPrint(text.toUcs4().value(0)) || (event->key() == Qt::Key_Space && !m_type_ahead.is_searching()) || event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
++    auto text = text_typed_by_key_event(*event);
++    if (text.isEmpty() || !QChar::isPrint(text.toUcs4().value(0)) || (event->key() == Qt::Key_Space && !m_type_ahead.is_searching())) {
+         QMenu::keyPressEvent(event);
+         return;
+     }
+diff --git a/UI/Qt/WebContentView.cpp b/UI/Qt/WebContentView.cpp
+index 8cf018cfa4f..8ffed544927 100644
+--- a/UI/Qt/WebContentView.cpp
++++ b/UI/Qt/WebContentView.cpp
+@@ -617,9 +617,24 @@ static Web::UIEvents::KeyModifier qt_modifiers(Qt::KeyboardModifiers modifiers)
+     return result;
+ }
+ 
+-QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool, bool, WindowsKeyOutput)
++QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool right_alt_down, bool has_alt_gr, WindowsKeyOutput output)
+ {
+-    return { key, modifiers };
++    using namespace Web::UIEvents;
++    if (!has_alt_gr)
++        return { key, modifiers };
++
++    if (key == Key_RightAlt)
++        key = Key_AltGr;
++    auto const control_alt = Mod_Ctrl | Mod_Alt;
++    if (!right_alt_down && (modifiers & control_alt) != control_alt)
++        return { key, modifiers };
++
++    if (right_alt_down || output != WindowsKeyOutput::None)
++        modifiers = (modifiers & ~control_alt) | Mod_AltGraph;
++    if (output == WindowsKeyOutput::Dead)
++        key = Key_Dead;
++    // Qt falls back to the unmodified character even when Windows sent no WM_CHAR.
++    return { key, modifiers, output != WindowsKeyOutput::Character };
+ }
+ 
+ #ifdef AK_OS_WINDOWS

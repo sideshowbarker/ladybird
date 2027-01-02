@@ -1,7 +1,6 @@
 name: Tiles that share a surface
 on:
-  push:
-    branches: [windows-screen-reader-trial]
+  workflow_dispatch:
 
 permissions:
   contents: read

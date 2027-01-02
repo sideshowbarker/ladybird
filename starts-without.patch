@@ -1,0 +1,117 @@
+diff --git a/Libraries/LibWebView/BrowserProcess.cpp b/Libraries/LibWebView/BrowserProcess.cpp
+index 429a10e9406..5a955011c91 100644
+--- a/Libraries/LibWebView/BrowserProcess.cpp
++++ b/Libraries/LibWebView/BrowserProcess.cpp
+@@ -463,8 +463,8 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(pid_t
+ static bool nothing_listens_on_socket(Error const& connect_error)
+ {
+ #    if defined(AK_OS_WINDOWS)
+-    // NB: This is the error for a socket that does not exist, too.
+-    return connect_error.is_windows_error() && connect_error.code() == WSAECONNREFUSED;
++    // NB: WSAECONNREFUSED is the error for a socket that does not exist, too.
++    return connect_error.is_windows_error() && (connect_error.code() == WSAECONNREFUSED);
+ #    else
+     return connect_error.is_errno() && (connect_error.code() == ECONNREFUSED || connect_error.code() == ENOENT);
+ #    endif
+@@ -472,7 +472,11 @@ static bool nothing_listens_on_socket(Error const& connect_error)
+ 
+ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout)
+ {
++#    if defined(AK_OS_WINDOWS)
++    auto socket = m_has_no_unix_sockets_for_testing ? ErrorOr<NonnullOwnPtr<Core::LocalSocket>> { Error::from_windows_error(WSAEAFNOSUPPORT) } : Core::LocalSocket::connect(socket_path);
++#    else
+     auto socket = Core::LocalSocket::connect(socket_path);
++#    endif
+     if (socket.is_error()) {
+         // Nothing listens on a socket that a browser left behind. A browser makes its socket before its PID file and
+         // removes it after, so a PID file without a socket is left behind as well.
+@@ -506,7 +510,12 @@ ErrorOr<void> BrowserProcess::connect_as_server()
+ #else
+ ErrorOr<void> BrowserProcess::connect_as_server(ByteString const& socket_path)
+ {
++#    if defined(AK_OS_WINDOWS)
++    auto socket_or_error = m_has_no_unix_sockets_for_testing ? ErrorOr<Core::SocketHandle> { Error::from_windows_error(WSAEAFNOSUPPORT) } : Process::create_ipc_socket(socket_path);
++    auto socket = TRY(move(socket_or_error));
++#    else
+     auto socket = TRY(Process::create_ipc_socket(socket_path));
++#    endif
+     m_socket_path = socket_path;
+     m_local_server = Core::LocalServer::construct();
+     TRY(m_local_server->take_over_socket(move(socket)));
+diff --git a/Libraries/LibWebView/BrowserProcess.h b/Libraries/LibWebView/BrowserProcess.h
+index 5e594383e2d..8d16452fbb4 100644
+--- a/Libraries/LibWebView/BrowserProcess.h
++++ b/Libraries/LibWebView/BrowserProcess.h
+@@ -6,6 +6,8 @@
+ 
+ #pragma once
+ 
++#include <stdlib.h>
++
+ #include <AK/Error.h>
+ #include <AK/Function.h>
+ #include <AK/OwnPtr.h>
+@@ -80,6 +82,10 @@ public:
+     //     at which the user was asked about a browser, so one that started after it is not the one they agreed to end.
+     ErrorOr<ProcessDisposition> connect(Vector<ByteString> const& raw_urls, NewWindow new_window, StringView runtime_directory, StringView profile_identity, Optional<pid_t> ui_pid, Optional<UnixDateTime> replace_browser_from_before);
+ 
++#if defined(AK_OS_WINDOWS)
++    void do_without_unix_sockets_for_testing() { m_has_no_unix_sockets_for_testing = true; }
++#endif
++
+     Function<void(Vector<URL::URL> const&)> on_new_tab;
+     Function<void(Vector<URL::URL> const&, IsPrivate)> on_new_window;
+ 
+@@ -105,6 +111,9 @@ private:
+     ByteString m_ui_pid_path;
+     ByteString m_socket_path;
+     int m_next_client_id { 0 };
++#if defined(AK_OS_WINDOWS)
++    bool m_has_no_unix_sockets_for_testing { getenv("TRIAL_NO_UNIX_SOCKETS") != nullptr };
++#endif
+ };
+ 
+ }
+diff --git a/Tests/LibWebView/TestProfile.cpp b/Tests/LibWebView/TestProfile.cpp
+index f4f0c2b781d..5fc5fb80e2c 100644
+--- a/Tests/LibWebView/TestProfile.cpp
++++ b/Tests/LibWebView/TestProfile.cpp
+@@ -154,6 +154,38 @@ TEST_CASE(startup_leaves_the_profile_to_a_browser_with_another_executable)
+     EXPECT(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}).is_error());
+     EXPECT(FileSystem::exists(pid_path.string()));
+ }
++
++TEST_CASE(browser_starts_and_quits_without_unix_sockets)
++{
++    Test::TemporaryDirectory runtime { "TestProfile"sv };
++    Core::EventLoop loop;
++    {
++        WebView::BrowserProcess browser_process;
++        browser_process.do_without_unix_sockets_for_testing();
++        expect_browser_starts(browser_process, runtime.path());
++        EXPECT_EQ(read_file(runtime.path().append(pid_file_name)), ByteString::number(Core::System::getpid()));
++        EXPECT(!FileSystem::exists(runtime.path().append(socket_file_name).string()));
++    }
++    EXPECT(!FileSystem::exists(runtime.path().append(pid_file_name).string()));
++}
++
++TEST_CASE(startup_without_unix_sockets_looks_at_the_process_in_the_pid_file)
++{
++    auto other_program = TRY_OR_FAIL(spawn_program_that_is_not_a_browser());
++    ScopeGuard end_other_program = [&] { MUST(other_program.terminate(Core::Process::TerminationMode::Forceful)); };
++    Test::TemporaryDirectory runtime { "TestProfile"sv };
++    auto pid_path = runtime.path().append(pid_file_name);
++    write_file(pid_path, ByteString::number(other_program.pid()));
++
++    Core::EventLoop loop;
++    WebView::BrowserProcess browser_process;
++    browser_process.do_without_unix_sockets_for_testing();
++    EXPECT(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}).is_error());
++    EXPECT_EQ(read_file(pid_path), ByteString::number(other_program.pid()));
++
++    TRY_OR_FAIL(FileSystem::set_modification_time(pid_path.string(), UnixDateTime::now() - AK::Duration::from_seconds(60)));
++    expect_browser_starts(browser_process, runtime.path());
++}
+ #    endif
+ 
+ TEST_CASE(quitting_removes_the_files_of_the_browser)

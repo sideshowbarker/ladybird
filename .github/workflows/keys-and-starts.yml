@@ -1,0 +1,68 @@
+name: Keys and starts
+on:
+  push:
+    branches: [windows-screen-reader-trial]
+
+permissions:
+  contents: read
+
+env:
+  BASE: 85ab9714b800f8b28608a50aaa11f234bcab0835
+  PYTHONUTF8: "1"
+
+jobs:
+  build:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [keys, starts]
+    timeout-minutes: 360
+    env:
+      SCCACHE_DIR: ${{ github.workspace }}\compiler
+      SCCACHE_CACHE_SIZE: 5G
+      SCCACHE_IDLE_TIMEOUT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare source checkout
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: LadybirdBrowser/ladybird
+          ref: ${{ env.BASE }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - id: partial
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            source/Build/caches/vcpkg-binary-cache
+            compiler
+          key: partial-x64-${{ env.BASE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            partial-x64-${{ env.BASE }}-
+            partial-x64-
+      - name: Build and test
+        id: compile
+        timeout-minutes: 335
+        run: |
+          $build = Start-Process pwsh -ArgumentList '-NoProfile','-File','./build-trial.ps1','${{ matrix.part }}' -NoNewWindow -PassThru
+          if (!$build.WaitForExit(325 * 60 * 1000)) {
+            taskkill /PID $build.Id /T /F
+            throw 'Build stopped after 325 minutes '
+          }
+          exit $build.ExitCode
+      # NB: Only the results are kept. Saving the caches here could push out the ones that this branch's other runs use.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: results-${{ matrix.part }}
+          path: results
+          retention-days: 7

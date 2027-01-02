@@ -1,0 +1,25 @@
+diff --git a/Libraries/LibWebView/BrowserProcess.cpp b/Libraries/LibWebView/BrowserProcess.cpp
+index 5a955011c91..c4aa77c8e92 100644
+--- a/Libraries/LibWebView/BrowserProcess.cpp
++++ b/Libraries/LibWebView/BrowserProcess.cpp
+@@ -464,7 +464,7 @@ static bool nothing_listens_on_socket(Error const& connect_error)
+ {
+ #    if defined(AK_OS_WINDOWS)
+     // NB: WSAECONNREFUSED is the error for a socket that does not exist, too.
+-    return connect_error.is_windows_error() && (connect_error.code() == WSAECONNREFUSED);
++    return connect_error.is_windows_error() && (connect_error.code() == WSAECONNREFUSED || connect_error.code() == WSAEAFNOSUPPORT);
+ #    else
+     return connect_error.is_errno() && (connect_error.code() == ECONNREFUSED || connect_error.code() == ENOENT);
+ #    endif
+@@ -512,6 +512,11 @@ ErrorOr<void> BrowserProcess::connect_as_server(ByteString const& socket_path)
+ {
+ #    if defined(AK_OS_WINDOWS)
+     auto socket_or_error = m_has_no_unix_sockets_for_testing ? ErrorOr<Core::SocketHandle> { Error::from_windows_error(WSAEAFNOSUPPORT) } : Process::create_ipc_socket(socket_path);
++    // FIXME: Listen on a named pipe instead. Without a socket, a later launch with this profile fails.
++    if (socket_or_error.is_error() && socket_or_error.error().is_windows_error() && socket_or_error.error().code() == WSAEAFNOSUPPORT) {
++        warnln("Windows has no Unix domain sockets here, so another launch cannot open anything in this browser");
++        return {};
++    }
+     auto socket = TRY(move(socket_or_error));
+ #    else
+     auto socket = TRY(Process::create_ipc_socket(socket_path));
