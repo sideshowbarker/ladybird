@@ -1,0 +1,49 @@
+name: Downloads over a slow link
+on:
+  push:
+    branches: [windows-download-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  downloads:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: local-1, cases: 'h2,h1,h2-one', rounds: 10 }
+          - { name: local-2, cases: 'h2,h1,h2-one', rounds: 10 }
+          - { name: local-3, cases: 'h2,h1,h2-one', rounds: 10 }
+          - { name: alone, cases: 'h2', rounds: 15 }
+          - { name: release, cases: 'proxy', rounds: 3 }
+    env:
+      PYTHONUTF8: '1'
+      INSTALLER: https://download.ladybird.org/windows/2026.53.1/ladybird-2026.53.1-Windows-x64.exe
+      INSTALLER_HASH: de39439fdc30ba9c161ae1ccd80cdf9333c6cf620ed16be4803bbbbdd02e6556
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the official release
+        run: |
+          curl.exe -sSfL --max-time 300 -o setup.exe $env:INSTALLER
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash setup.exe).Hash -ne $env:INSTALLER_HASH) { throw 'wrong hash' }
+          $p = Start-Process .\setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$PWD\app" -PassThru
+          if (!$p.WaitForExit(300000) -or $p.ExitCode) { throw 'setup failed' }
+          Get-ChildItem app -Recurse -Filter '*.exe' | ForEach-Object FullName
+      - name: Make a certificate for the local server
+        shell: bash
+        run: MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.out -out cert.out -days 30 -subj /CN=localhost -addext "subjectAltName=DNS:localhost" -addext "basicConstraints=critical,CA:TRUE"
+      - name: Download again and again
+        run: |
+          $browser = Get-ChildItem app -Recurse -Filter 'ladybird.exe' | Select-Object -First 1
+          python -u trial.py $browser.FullName ${{ matrix.rounds }} '${{ matrix.cases }}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: results-${{ matrix.name }}
+          path: results
