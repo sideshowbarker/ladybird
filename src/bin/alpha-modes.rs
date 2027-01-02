@@ -1,9 +1,12 @@
 // Measures if the shared GPU memory of the desktop compositor grows while the composition textures of a surface take
 // turns, or while the alpha mode of a shown one changes.
+use std::collections::HashMap;
+use std::process::Command;
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -37,45 +40,167 @@ const WAYS: [(Way, &str); 6] = [
     (Way::SetModeOfTwo, "the same, shown by two visuals"),
 ];
 
-/// The shared GPU memory of the desktop compositor, in MB.
-fn memory() -> f64 {
-    unsafe {
-        let (mut query, mut shared, mut id) = Default::default();
-        PdhOpenQueryW(PCWSTR::null(), 0, &mut query);
-        PdhAddEnglishCounterW(query, w!("\\Process(dwm*)\\ID Process"), 0, &mut id);
-        PdhAddEnglishCounterW(query, w!("\\GPU Process Memory(*)\\Shared Usage"), 0, &mut shared);
-        PdhCollectQueryData(query);
-        let values = |counter| {
+struct Counters {
+    query: PDH_HQUERY,
+    shared: PDH_HCOUNTER,
+    window_manager: Vec<u32>,
+}
+
+impl Counters {
+    fn open() -> Self {
+        let (mut query, mut shared) = Default::default();
+        unsafe {
+            PdhOpenQueryW(PCWSTR::null(), 0, &mut query);
+            PdhAddEnglishCounterW(query, w!("\\GPU Process Memory(*)\\Shared Usage"), 0, &mut shared);
+        }
+        let output = Command::new("tasklist")
+            .args(["/fi", "imagename eq dwm.exe", "/fo", "csv", "/nh"])
+            .output()
+            .expect("tasklist runs");
+        // Each line is "dwm.exe","<process id>",...
+        let window_manager = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.split('"').nth(3)?.parse().ok())
+            .collect();
+        Self { query, shared, window_manager }
+    }
+
+    fn read(&self) -> (f64, f64) {
+        let mut by_process = HashMap::<u32, f64>::new();
+        unsafe {
+            if PdhCollectQueryData(self.query) != 0 {
+                return (f64::NAN, f64::NAN);
+            }
             let (mut size, mut count) = (0, 0);
-            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+            PdhGetFormattedCounterArrayW(self.shared, PDH_FMT_LARGE, &mut size, &mut count, None);
             let mut buffer = vec![0u64; size as usize / 8 + 1];
             let items = buffer.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
-            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items)) != 0 {
-                return Vec::new();
+            if PdhGetFormattedCounterArrayW(self.shared, PDH_FMT_LARGE, &mut size, &mut count, Some(items)) != 0 {
+                return (f64::NAN, f64::NAN);
             }
-            std::slice::from_raw_parts(items, count as usize)
-                .iter()
-                .map(|item| (item.szName.to_string().unwrap_or_default(), item.FmtValue.Anonymous.doubleValue))
-                .collect::<Vec<_>>()
+            for item in std::slice::from_raw_parts(items, count as usize) {
+                // The name is pid_<process id>_luid_...
+                let name = item.szName.to_string().unwrap_or_default();
+                if let Some(id) = name.split('_').nth(1).and_then(|id| id.parse().ok()) {
+                    *by_process.entry(id).or_default() += item.FmtValue.Anonymous.largeValue as f64 / 1048576.0;
+                }
+            }
+        }
+        let of = |id| by_process.get(id).copied().unwrap_or(0.0);
+        let dwm = self.window_manager.iter().filter_map(|id| by_process.get(id)).copied().reduce(|x, y| x + y);
+        (dwm.unwrap_or(f64::NAN), of(&std::process::id()))
+    }
+}
+
+impl Drop for Counters {
+    fn drop(&mut self) {
+        unsafe {
+            PdhCloseQuery(self.query);
+        }
+    }
+}
+
+struct Painter {
+    device: ID3D12Device,
+    queue: ID3D12CommandQueue,
+    allocator: ID3D12CommandAllocator,
+    list: ID3D12GraphicsCommandList,
+    views: ID3D12DescriptorHeap,
+    fence: ID3D12Fence,
+    frames: u64,
+}
+
+impl Painter {
+    fn new(adapter: &IDXGIAdapter1) -> Result<Self> {
+        unsafe {
+            let mut device = None;
+            D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
+            let device: ID3D12Device = device.expect("a device");
+            let allocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
+            let list: ID3D12GraphicsCommandList =
+                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
+            list.Close()?;
+            Ok(Self {
+                queue: device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default())?,
+                views: device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                    NumDescriptors: 1,
+                    ..Default::default()
+                })?,
+                fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
+                frames: 0,
+                device,
+                allocator,
+                list,
+            })
+        }
+    }
+
+    fn begin(&self) -> Result<()> {
+        unsafe {
+            self.allocator.Reset()?;
+            self.list.Reset(&self.allocator, None)
+        }
+    }
+
+    fn paint(&self, texture: &ID3D12Resource, picture: u32, is_frame: bool) {
+        let transition = |before, after| D3D12_RESOURCE_BARRIER {
+            Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+            Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+            Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                    // SAFETY: Lends the texture without counting a reference, since nothing would release it.
+                    pResource: unsafe { std::mem::transmute_copy(texture) },
+                    Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                    StateBefore: before,
+                    StateAfter: after,
+                }),
+            },
         };
-        let prefixes: Vec<_> = values(id).iter().map(|(_, id)| format!("pid_{}_", *id as u32)).collect();
-        let sum: f64 = values(shared)
-            .iter()
-            .filter(|(name, _)| prefixes.iter().any(|prefix| name.starts_with(prefix)))
-            .map(|(_, value)| value)
-            .sum();
-        PdhCloseQuery(query);
-        if prefixes.is_empty() { f64::NAN } else { sum / 1048576.0 }
+        unsafe {
+            let view = self.views.GetCPUDescriptorHandleForHeapStart();
+            self.device.CreateRenderTargetView(texture, None, view);
+            self.list.ResourceBarrier(&[transition(D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+            if is_frame {
+                let shade = 0.18 + (picture % 16) as f32 * 0.005;
+                self.list.ClearRenderTargetView(view, &[shade, 0.24, 0.32, 1.0], None);
+            } else {
+                self.list.ClearRenderTargetView(view, &[0.08, 0.18, 0.28, 0.6], None);
+                let lines: [RECT; 16] = std::array::from_fn(|i| {
+                    let top = i as i32 * 32 + 8;
+                    let right = 500 + ((picture * 37 + (i as u32 % 2) * 53) % 340) as i32;
+                    RECT { left: 24, top, right, bottom: top + 10 }
+                });
+                self.list.ClearRenderTargetView(view, &[0.45, 0.61, 0.72, 0.8], Some(&lines));
+            }
+            self.list.ResourceBarrier(&[transition(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON)]);
+        }
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        unsafe {
+            self.list.Close()?;
+            self.queue.ExecuteCommandLists(&[Some(self.list.cast()?)]);
+            self.frames += 1;
+            self.queue.Signal(&self.fence, self.frames)?;
+            // Without an event, this returns once the fence has the value.
+            self.fence.SetEventOnCompletion(self.frames, HANDLE::default())
+        }
     }
 }
 
 struct Surface {
-    view: ID3D11RenderTargetView,
+    for_painting: ID3D12Resource,
     shown_by: Vec<IDCompositionTexture>,
 }
 
 impl Surface {
-    fn new(d3d11: &ID3D11Device, device: &IDCompositionDevice4, modes: &[DXGI_ALPHA_MODE]) -> Result<Self> {
+    fn new(
+        d3d11: &ID3D11Device,
+        d3d12: &ID3D12Device,
+        device: &IDCompositionDevice4,
+        modes: &[DXGI_ALPHA_MODE],
+    ) -> Result<Self> {
         let description = D3D11_TEXTURE2D_DESC {
             Width: TILE.0,
             Height: TILE.1,
@@ -89,32 +214,31 @@ impl Surface {
             ..Default::default()
         };
         unsafe {
-            let (mut texture, mut view) = (None, None);
+            let (mut texture, mut for_painting) = (None, None);
             d3d11.CreateTexture2D(&description, None, Some(&mut texture))?;
             let texture = texture.expect("a texture");
-            d3d11.CreateRenderTargetView(&texture, None, Some(&mut view))?;
+            let handle = texture.cast::<IDXGIResource1>()?.CreateSharedHandle(None, GENERIC_ALL.0, None)?;
+            let opened = d3d12.OpenSharedHandle(handle, &mut for_painting);
+            CloseHandle(handle)?;
+            opened?;
             let mut shown_by = Vec::new();
             for mode in modes {
                 let shown = device.CreateCompositionTexture(&texture)?;
                 shown.SetAlphaMode(*mode)?;
                 shown_by.push(shown);
             }
-            Ok(Self { view: view.expect("a view"), shown_by })
+            Ok(Self { for_painting: for_painting.expect("the texture"), shown_by })
         }
     }
 
-    /// Paints red that isn't covering at all, so that the two alpha modes look different.
-    fn paint(&self, d3d11: &ID3D11Device, frame: usize) -> Result<()> {
-        unsafe {
-            let context = d3d11.GetImmediateContext()?;
-            context.ClearRenderTargetView(&self.view, &[0.8, (frame % 8) as f32 / 255.0, 0.0, 0.0]);
-            context.Flush();
-        }
-        Ok(())
+    fn paint(&self, painter: &mut Painter, frame: usize, is_opaque: bool) -> Result<()> {
+        painter.begin()?;
+        painter.paint(&self.for_painting, frame as u32, is_opaque);
+        painter.finish()
     }
 }
 
-fn graphics_device() -> Result<ID3D11Device> {
+fn graphics_device() -> Result<(ID3D11Device, Painter)> {
     unsafe {
         let factory: IDXGIFactory4 = CreateDXGIFactory1()?;
         let mut index = 0;
@@ -136,7 +260,7 @@ fn graphics_device() -> Result<ID3D11Device> {
             if let (Ok(()), Some(device)) = (created, device) {
                 let name = adapter.GetDesc1()?.Description;
                 println!("GPU: {}", String::from_utf16_lossy(&name).trim_end_matches('\0'));
-                return Ok(device);
+                return Ok((device, Painter::new(&adapter)?));
             }
         }
     }
@@ -156,7 +280,7 @@ extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -
 }
 
 /// Shows the frames one way. Returns the color on screen after the last two of them.
-fn show(d3d11: &ID3D11Device, way: Way) -> Result<[u32; 2]> {
+fn show(d3d11: &ID3D11Device, painter: &mut Painter, way: Way) -> Result<[u32; 2]> {
     unsafe {
         let extra = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
         let window = CreateWindowExW(
@@ -178,8 +302,8 @@ fn show(d3d11: &ID3D11Device, way: Way) -> Result<[u32; 2]> {
         let target = device.CreateTargetForHwnd(window, true)?;
         let root = device.CreateVisual()?;
         target.SetRoot(&root)?;
-        let behind = Surface::new(d3d11, &composition, &[DXGI_ALPHA_MODE_IGNORE])?;
-        d3d11.GetImmediateContext()?.ClearRenderTargetView(&behind.view, &[0.0, 0.0, 0.6, 1.0]);
+        let behind = Surface::new(d3d11, &painter.device, &composition, &[DXGI_ALPHA_MODE_IGNORE])?;
+        behind.paint(painter, 0, true)?;
         root.SetContent(&behind.shown_by[0])?;
         let mut visuals = Vec::new();
         for left in [0.0, 512.0] {
@@ -192,15 +316,15 @@ fn show(d3d11: &ID3D11Device, way: Way) -> Result<[u32; 2]> {
         let repaints = !matches!(way, Way::TakeTurns | Way::SetMode | Way::SetModeOfTwo);
         // Three surfaces take turns where they're repainted, so each of them changes its mode with every use.
         let surfaces = (0..if repaints { 3 } else { 1 })
-            .map(|_| Surface::new(d3d11, &composition, modes))
+            .map(|_| Surface::new(d3d11, &painter.device, &composition, modes))
             .collect::<Result<Vec<_>>>()?;
-        surfaces[0].paint(d3d11, 0)?;
+        surfaces[0].paint(painter, 0, false)?;
         let mut colors = [0; 2];
         let mut refused = None;
         for frame in 0..FRAMES {
             let surface = &surfaces[frame % surfaces.len()];
             if repaints {
-                surface.paint(d3d11, frame)?;
+                surface.paint(painter, frame, false)?;
             }
             match way {
                 Way::One => visuals[0].SetContent(&surface.shown_by[0])?,
@@ -246,15 +370,17 @@ fn main() -> Result<()> {
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), lpszClassName: w!("modes"), ..Default::default() };
         RegisterClassW(&class);
     }
-    let d3d11 = graphics_device()?;
+    let (d3d11, mut painter) = graphics_device()?;
+    let counters = Counters::open();
     for round in 1..=2 {
         println!("\nRound {round}, {FRAMES} frames each:");
         for (way, description) in WAYS {
-            let before = memory();
-            let colors = show(&d3d11, way)?;
+            let before = counters.read().0;
+            let colors = show(&d3d11, &mut painter, way)?;
             std::thread::sleep(Duration::from_secs(3));
             let [even, odd] = colors.map(|color| format!("{:06x}", color.swap_bytes() >> 8));
-            println!("  {:+8.1} MB, last colors {even} and {odd}: {description}", memory() - before);
+            let after = counters.read().0;
+            println!("  {before:6.1} to {after:6.1} MB, last colors {even} and {odd}: {description}");
         }
     }
     Ok(())
