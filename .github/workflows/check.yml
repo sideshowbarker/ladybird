@@ -1,0 +1,40 @@
+name: Start failure check
+on:
+  push:
+    branches: [windows-start-failure-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.98.0 --profile minimal
+      - run: cargo +1.98.0 build --release --locked
+      - run: .\target\release\runner.exe
+
+  session-end:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the released Ladybird
+        shell: pwsh
+        run: |
+          $installer = "$env:RUNNER_TEMP\ladybird-setup.exe"
+          Invoke-WebRequest https://download.ladybird.org/windows/2026.53.2/ladybird-2026.53.2-Windows-x64.exe -OutFile $installer
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '8785769ccb9dd6e487e098c32f65c47a12ba408ea9ed1e905d9c21d89440155a') { throw 'Wrong checksum' }
+          Start-Process $installer -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$env:RUNNER_TEMP\Ladybird"
+          Get-ChildItem "$env:RUNNER_TEMP\Ladybird" -Recurse -Filter 'ladybird*.exe' | Select-Object -ExpandProperty FullName
+      - name: End the session with tabs open
+        shell: pwsh
+        run: |
+          $browser = Get-ChildItem "$env:RUNNER_TEMP\Ladybird" -Recurse -Filter 'ladybird.exe' | Select-Object -First 1 -ExpandProperty FullName
+          python -u session-end\check.py $browser
