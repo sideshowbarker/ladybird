@@ -20,15 +20,12 @@ HERE = pathlib.Path(__file__).parent
 
 # A tile is 1022x510 pixels, so a layer that fills the window has small tiles at its right and bottom edges.
 PAGES = {
-    "one tile": "a layer of 1000x500 pixels, which changes as a whole",
-    "part": "a layer as large as the window, where only a small part at the top left changes",
     "layer": "a layer as large as the window, which changes as a whole",
-    "opaque": "the same, with an opaque layer",
-    "document": "a document without layers, which changes as a whole",
-    "slides": "a slide of 1920x1080 pixels scaled into the window, with pictures, hidden layers and a changing text",
-    "scales": "an opaque layer as large as the window, which changes only its scale, and so if its tiles are blended",
-    "mixed": "the same as opaque, but its bottom turns translucent and opaque again",
+    "leaves": "a layer that never changes, with an opaque and a translucent tile, where the translucent one moves out of view and back",
+    "halves": "an opaque layer that never changes, which moves by half a pixel and back, so that its edges need blending or not",
 }
+BAR = ("position: fixed; left: -300px; top: 0; width: 1300px; height: 90px; will-change: transform; "
+       "background: linear-gradient(90deg, rgb(0 90 160) 1022px, RIGHT 1022px)")
 COLOR = "hsl(${count * 40 % 360} 60% 50% / ALPHA)"
 BACKGROUND = f"`linear-gradient(30deg, {COLOR}, rgb(20 60 90 / ALPHA))`"
 
@@ -47,6 +44,10 @@ def page(name):
     if name == "mixed":
         layer = layer.replace('<p id="text">', '<p id="bottom" style="position: absolute; left: 0; top: 520px; width: 60%; height: 100px"></p><p id="text">')
         change_all = f"layer.style.background = `linear-gradient(90deg, hsl(${{count * 40 % 360}} 60% 50%) 90%, rgb(20 60 90 / ${{count % 2}}) 95%)`;"
+    if name in ("leaves", "halves"):
+        right, moved = ("rgb(255 255 255 / 0.5)", "400px") if name == "leaves" else ("rgb(0 160 90)", "0.5px")
+        layer = f'<style>body {{ background: rgb(255 0 0); }}</style><div id="layer" style="{BAR.replace("RIGHT", right)}"></div>'
+        change_all = f"layer.style.transform = count % 2 ? 'translateX({moved})' : 'none';"
     if name == "document":
         layer = '<p id="text"></p>'
         change_all = f"document.body.style.background = {BACKGROUND.replace('ALPHA', alpha)};"
@@ -68,7 +69,7 @@ def page(name):
             function change() {{
                 count++;
                 {change_all}
-                if ("{name}" != "scales") document.getElementById("text").textContent = `changed ${{count}} times `.repeat({6 if name == "slides" else 1});
+                if (document.getElementById("text")) document.getElementById("text").textContent = `changed ${{count}} times `.repeat({6 if name == "slides" else 1});
                 if (count % 10 == 0) fetch(`/count/${{count}}`);
             }}
             change();
@@ -141,10 +142,19 @@ def main():
             subprocess.run([sys.executable, str(HERE / "picture.py"), "take", picture])
             time.sleep(1.2)
         subprocess.run([sys.executable, str(HERE / "picture.py"), "compare", *pictures])
+        if name == "leaves":
+            counts = []
+            for i in range(12):
+                subprocess.run([sys.executable, str(HERE / "picture.py"), "take", pictures[0]])
+                content = pathlib.Path(pictures[0]).read_bytes()[8:]
+                counts.append("/".join(str(sum(content.count((bytes([value] * 2 + [red, alpha])) * 8) for value in (127, 128) for alpha in (0, 255) for red in reds) * 8)
+                                       for reds in ((255,), (127, 128))))
+                time.sleep(0.3)
+            print(f"  blended/unblended pixels of the translucent tile in 12 pictures: {', '.join(counts)}", flush=True)
         end_browser()
         kept = read()[0] - before
         lines = [line for line in log.read_text(errors="replace").splitlines() if "trial:" in line or "Compositor" in line]
-        print("\n".join(f"  {line}" for line in lines[:12]))
+        print("\n".join(f"  {line}" for line in lines[:8]))
         results.append((name, manager - before, kept, Handler.count))
     print("\ndwm.exe, after 40 s and once Ladybird had ended:")
     for name, grown, kept, count in results:

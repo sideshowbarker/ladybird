@@ -47,8 +47,6 @@ function Invoke-Build($name) {
 }
 
 function Measure-Browser($name) {
-    "== memory and picture, $name the fix"
-    python -u ../tiles/measure.py (Resolve-Path Build/release/bin/ladybird.exe) "$env:RUNNER_TEMP\$name.picture"
     "== repaints, $name the fix"
     python -u ../tiles/repaints.py (Resolve-Path Build/release/bin/ladybird.exe)
 }
@@ -56,26 +54,9 @@ function Measure-Browser($name) {
 Invoke-Build 'without'
 if (!$built) { throw 'The base does not build' }
 Measure-Browser 'without'
-Copy-Item Build/release/bin Build/release/bin-without -Recurse
 git apply --whitespace=nowarn ../tiles.patch
 if ($LASTEXITCODE) { throw 'The fix does not apply' }
 Invoke-Build 'with'
 if (!$built) { throw 'The fix does not build' }
 Measure-Browser 'with'
-'== cost'
-python -u ../tiles/cost.py (Resolve-Path Build/release/bin-without/ladybird.exe) (Resolve-Path Build/release/bin/ladybird.exe)
-'== pictures'
-python ../tiles/picture.py compare "$env:RUNNER_TEMP\without.picture" "$env:RUNNER_TEMP\with.picture"
-python ../tiles/picture.py show "$env:RUNNER_TEMP\without.picture"
-'== picture with the fix'
-python ../tiles/picture.py show "$env:RUNNER_TEMP\with.picture"
-'== tabs after the session ended'
-python -u ../check-session.py (Resolve-Path Build/release/bin/ladybird.exe)
-'== a tab moves to another window'
-python -u ../tiles/move.py (Resolve-Path Build/release/bin/ladybird.exe)
-git apply --whitespace=nowarn ../tiles-control.patch
-if ($LASTEXITCODE) { throw 'The control does not apply' }
-Invoke-Build 'control'
-'== a tab moves to another window, with an alpha mode that fits only the newest frame'
-python -u ../tiles/move.py (Resolve-Path Build/release/bin/ladybird.exe)
 sccache --show-stats
