@@ -1,6 +1,6 @@
 """Measures the shared GPU memory of dwm.exe while Ladybird shows pages with small layers whose text keeps changing.
 
-Usage: python measure.py <path to ladybird.exe>
+Usage: python measure.py <path to ladybird.exe> <file for a picture of the page "still">
 """
 
 import csv
@@ -14,30 +14,47 @@ import tempfile
 import threading
 import time
 
-SECONDS_PER_PAGE = 60
+SECONDS_PER_PAGE = 40
 SECONDS_PER_LINE = 10
 
 PAGES = {
-    "still": (0, "two small bars, whose text stays the same"),
-    "one": (1, "one small bar, whose text changes twice a second"),
-    "two": (2, "two small bars, whose text changes twice a second at the same time"),
+    "one": ("one small bar, whose text changes", [0.5]),
+    "two": ("two small bars, whose texts change at the same time", [0.5, 0.5]),
+    "opaque": ("the same, with opaque bars", [1, 1]),
+    "mixed": ("the same, with one opaque and one translucent bar", [1, 0.5]),
+    "document": ("text that changes all over the document", []),
+    "still": ("a page that stays the same, with small layers that are scaled and rotated", [1, 0.5, 1, 0.5]),
 }
+TRANSFORMS = ["none", "none", "scale(1.37)", "rotate(7deg) scale(0.83)"]
 
 
 def page(name):
-    changing = PAGES[name][0]
-    bars = "".join(f'<div style="left: {20 + i * 340}px">0</div>' for i in range(1 if name == "one" else 2))
-    script = f"""
-        let count = 0;
-        const bars = [...document.querySelectorAll("div")].slice(0, {changing});
-        setInterval(() => {{ count++; for (const bar of bars) bar.textContent = "changed " + count; }}, 500);
-    """
+    """Each text differs from the others, since Ladybird paints equal tiles only once."""
+    still = name == "still"
+    bars = "".join(
+        f'<div class="bar" style="left: {20 + i % 2 * 420}px; top: {20 + i // 2 * 130}px; background: rgb({i * 60} 60 90 / {opacity});'
+        f' transform: {TRANSFORMS[i] if still else "none"}"></div>'
+        for i, opacity in enumerate(PAGES[name][1]))
+    lines = "".join("<p></p>" for _ in range(40 if name in ("document", "still") else 0))
+    large = '<div class="large">large</div>' if still else ""
     return f"""<!DOCTYPE html><title>{name}</title>
         <style>
             body {{ margin: 0; height: 5000px; background: linear-gradient(white, lightblue); }}
-            div {{ position: fixed; top: 20px; width: 300px; height: 60px; background: rgb(0 60 90 / 0.5); color: white;
-                   font: 24px sans-serif; will-change: transform; }}
-        </style>{bars}<script>{script}</script>"""
+            .bar {{ position: fixed; width: 300px; height: 60px; color: white; font: 24px sans-serif; will-change: transform; }}
+            .large {{ position: fixed; top: 300px; left: 60px; width: 900px; height: 700px; transform: scale(0.71) rotate(-4deg);
+                      transform-origin: 0 0; will-change: transform; font: 40px sans-serif;
+                      background: repeating-conic-gradient(rgb(255 200 0 / 0.6) 0 25%, rgb(0 90 200 / 0.6) 0 50%) 0 0 / 40px 40px; }}
+            p {{ margin: 0; height: 30px; font: 20px sans-serif; }}
+        </style>{bars}{large}{lines}<script>
+            let count = 0;
+            const changing = [...document.querySelectorAll(".bar, p")];
+            function change() {{
+                count++;
+                changing.forEach((element, index) => element.textContent = `text ${{index}} changed ${{count}} times`);
+            }}
+            change();
+            if ({str(not still).lower()}) setInterval(change, 500);
+        </script>"""
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -89,7 +106,7 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     kept = []
-    for name, (_, description) in PAGES.items():
+    for name, (description, _) in PAGES.items():
         print(f"\n{name}: {description}", flush=True)
         profile = pathlib.Path(tempfile.mkdtemp())
         (profile / "config").mkdir()
@@ -102,11 +119,13 @@ def main():
             time.sleep(max(0, start + line * SECONDS_PER_LINE - time.monotonic()))
             manager, own = read()
             print(f"  {line * SECONDS_PER_LINE:>3} s: dwm.exe {manager:8.1f} MB ({manager - before:+8.1f}), Ladybird {own:8.1f} MB", flush=True)
+        if name == "still":
+            subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("picture.py")), "take", sys.argv[2]])
         end_browser()
         kept.append((name, read()[0] - before))
     print("\nWhat dwm.exe kept after Ladybird ended:")
     for name, megabytes in kept:
-        print(f"  {name:<6} {megabytes:+8.1f} MB")
+        print(f"  {name:<9} {megabytes:+8.1f} MB")
 
 
 main()

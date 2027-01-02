@@ -1,4 +1,4 @@
-name: GPU memory test
+name: GPU memory of the browser
 on:
   push:
     branches: [windows-gpu-memory-test-3]
@@ -7,35 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install 1.98.0 --profile minimal
-      - name: Build with support for layered child windows
-        shell: pwsh
-        run: |
-          $manifest = Join-Path $env:RUNNER_TEMP gpu-test.manifest
-          @'
-          <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-            <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
-              <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
-            </compatibility>
-          </assembly>
-          '@ | Set-Content -Encoding ascii $manifest
-          cargo +1.98.0 rustc --release --locked -- -C link-arg=/MANIFEST:EMBED -C "link-arg=/MANIFESTINPUT:$manifest"
-      - run: .\target\release\gpu-memory-test.exe
-      - run: (Get-FileHash target\release\gpu-memory-test.exe -Algorithm SHA256).Hash
-        shell: pwsh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gpu-memory-test
-          path: target/release/gpu-memory-test.exe
-          if-no-files-found: error
-
   browser:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -54,4 +25,5 @@ jobs:
         shell: pwsh
         run: |
           $browser = Get-ChildItem "$env:RUNNER_TEMP\Ladybird" -Recurse -Filter 'ladybird.exe' | Select-Object -First 1 -ExpandProperty FullName
-          python -u browser\measure.py $browser
+          python -u browser\measure.py $browser "$env:RUNNER_TEMP\still.picture"
+          python browser\picture.py show "$env:RUNNER_TEMP\still.picture"
