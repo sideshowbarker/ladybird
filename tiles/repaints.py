@@ -21,6 +21,8 @@ HERE = pathlib.Path(__file__).parent
 
 # A tile is 1022x510 pixels, so a layer that fills the window has small tiles at its right and bottom edges.
 # A transform is given a layer only while it changes in nearly every frame, so these layers move by a pixel all the time.
+# A tile is known to be opaque only if one fill of a single color covers it before anything else is drawn, and a tile is
+# still shown until it is half the width of the window away.
 PAGES = {
     "leaves": "a layer with an opaque and a translucent tile in one surface, where the translucent one leaves the window and comes back",
     "halves": "a layer with two opaque tiles in one surface, which need blending only while the layer is moved by half a pixel",
@@ -44,12 +46,13 @@ def page(name):
         layer = layer.replace('<p id="text">', '<p id="bottom" style="position: absolute; left: 0; top: 520px; width: 60%; height: 100px"></p><p id="text">')
         change_all = f"layer.style.background = `linear-gradient(90deg, hsl(${{count * 40 % 360}} 60% 50%) 90%, rgb(20 60 90 / ${{count % 2}}) 95%)`;"
     if name in ("leaves", "halves"):
-        right, moved = ("rgb(255 255 255 / 0.5)", 400) if name == "leaves" else ("rgb(0 160 90)", 0.5)
+        right, moved = ("rgb(255 255 255 / 0.5)", 900) if name == "leaves" else ("rgb(0 160 90)", 0.5)
         layer = f"""<style>
             body {{ background: rgb(255 0 0); }} #layer, b {{ position: fixed; left: 0; top: 0; width: 1300px; height: 90px; }}
-            b {{ position: absolute; left: 0; width: 1022px; background: linear-gradient(90deg, rgb(0 90 160), rgb(0 50 90)); }}
+            b {{ position: absolute; left: 0; width: 1022px; background: rgb(0 90 160); }}
+            i {{ position: absolute; left: 350px; top: 30px; width: 60px; height: 30px; background: rgb(0 50 90); }}
             b + b {{ left: 1022px; width: 278px; background: {right}; }}
-            </style><div id="layer"><b></b><b>tile</b></div>
+            </style><div id="layer"><b><i></i></b><b><i style="left: 30px"></i></b></div>
             <script>
                 let frame = 0;
                 function move() {{
