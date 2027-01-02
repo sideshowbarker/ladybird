@@ -3,6 +3,7 @@
 Usage: python repaints.py <path to ladybird.exe>
 """
 
+import collections
 import csv
 import http.server
 import io
@@ -19,13 +20,11 @@ SECONDS_PER_LINE = 10
 HERE = pathlib.Path(__file__).parent
 
 # A tile is 1022x510 pixels, so a layer that fills the window has small tiles at its right and bottom edges.
+# A transform is given a layer only while it changes in nearly every frame, so these layers move by a pixel all the time.
 PAGES = {
-    "layer": "a layer as large as the window, which changes as a whole",
-    "leaves": "a layer that never changes, with an opaque and a translucent tile, where the translucent one moves out of view and back",
-    "halves": "an opaque layer that never changes, which moves by half a pixel and back, so that its edges need blending or not",
+    "leaves": "a layer with an opaque and a translucent tile in one surface, where the translucent one leaves the window and comes back",
+    "halves": "a layer with two opaque tiles in one surface, which need blending only while the layer is moved by half a pixel",
 }
-BAR = ("position: fixed; left: -300px; top: 0; width: 1300px; height: 90px; will-change: transform; "
-       "background: linear-gradient(90deg, rgb(0 90 160) 1022px, RIGHT 1022px)")
 COLOR = "hsl(${count * 40 % 360} 60% 50% / ALPHA)"
 BACKGROUND = f"`linear-gradient(30deg, {COLOR}, rgb(20 60 90 / ALPHA))`"
 
@@ -45,9 +44,23 @@ def page(name):
         layer = layer.replace('<p id="text">', '<p id="bottom" style="position: absolute; left: 0; top: 520px; width: 60%; height: 100px"></p><p id="text">')
         change_all = f"layer.style.background = `linear-gradient(90deg, hsl(${{count * 40 % 360}} 60% 50%) 90%, rgb(20 60 90 / ${{count % 2}}) 95%)`;"
     if name in ("leaves", "halves"):
-        right, moved = ("rgb(255 255 255 / 0.5)", "400px") if name == "leaves" else ("rgb(0 160 90)", "0.5px")
-        layer = f'<style>body {{ background: rgb(255 0 0); }}</style><div id="layer" style="{BAR.replace("RIGHT", right)}"></div>'
-        change_all = f"layer.style.transform = count % 2 ? 'translateX({moved})' : 'none';"
+        right, moved = ("rgb(255 255 255 / 0.5)", 400) if name == "leaves" else ("rgb(0 160 90)", 0.5)
+        layer = f"""<style>
+            body {{ background: rgb(255 0 0); }} #layer, b {{ position: fixed; left: 0; top: 0; width: 1300px; height: 90px; }}
+            b {{ position: absolute; left: 0; width: 1022px; background: linear-gradient(90deg, rgb(0 90 160), rgb(0 50 90)); }}
+            b + b {{ left: 1022px; width: 278px; background: {right}; }}
+            </style><div id="layer"><b></b><b>tile</b></div>
+            <script>
+                let frame = 0;
+                function move() {{
+                    frame++;
+                    const moved = frame > 120 && Math.floor(frame / 20) % 2 ? {moved} : 0;
+                    layer.style.transform = `translateX(${{moved - 300 + frame % 2}}px)`;
+                    requestAnimationFrame(move);
+                }}
+                requestAnimationFrame(move);
+            </script>"""
+        change_all = ""
     if name == "document":
         layer = '<p id="text"></p>'
         change_all = f"document.body.style.background = {BACKGROUND.replace('ALPHA', alpha)};"
@@ -154,7 +167,9 @@ def main():
         end_browser()
         kept = read()[0] - before
         lines = [line for line in log.read_text(errors="replace").splitlines() if "trial:" in line or "Compositor" in line]
-        print("\n".join(f"  {line}" for line in lines[:8]))
+        print("\n".join(f"  {line}" for line in lines[:12]))
+        kinds = collections.Counter(line.partition(" shows ")[2] for line in lines if " shows " in line)
+        print("\n".join(f"  {count} times: {kind}" for kind, count in kinds.most_common(6)))
         results.append((name, manager - before, kept, Handler.count))
     print("\ndwm.exe, after 40 s and once Ladybird had ended:")
     for name, grown, kept, count in results:
