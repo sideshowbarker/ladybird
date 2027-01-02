@@ -3,7 +3,8 @@
 Usage: python check.py <without|step-1|step-2> <folder with the programs> <source folder>
 
 Windows' driver for these sockets is stopped first. If sockets can still be made after that, the browser is told to
-act as if they couldn't (the steps up to step 1 have a switch for it), and WebDriver isn't tried.
+act as if they couldn't (the steps up to step 1 have a switch for it), and WebDriver is tried only for step 2, which makes
+no such socket at all.
 """
 
 import ctypes
@@ -117,7 +118,7 @@ error = unix_socket_error()
 print("making a Unix socket, after: error", error, flush=True)
 real = error == 10047
 if not real:
-    print("NOTE: this isn't the error from the report (10047), so the browser's own switch is used, and WebDriver isn't tried")
+    print("NOTE: this isn't the error from the report (10047), so the browser's own switch is used, and only step 2 tries WebDriver")
     environment["TRIAL_NO_UNIX_SOCKETS"] = "1"
 
 browser = None
@@ -145,7 +146,7 @@ try:
         check("the browser starts again", True, loaded and browser.poll() is None)
         close(browser)
 
-    if real:
+    if real or phase == "step-2":
         print("WebDriver", flush=True)
         script = source / "Tests" / "LibWebView" / "test-webdriver-element-attribute.py"
         try:

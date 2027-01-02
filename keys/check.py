@@ -100,7 +100,7 @@ cases = {
     "f1": (right, 0x3b), "dead": (right, 5), "leftq": (both, 0x10),
     "lefta": (both, 0x1e), "lefttwo": (both, 3), "leftdead": (both, 5),
     "space": (right, 0x39), "left": (right, 0xe04b), "down": (right, 0xe050),
-    "mouse": (right, None), "ctrlright": ([0x1d, 0xe038], 0x10),
+    "mouse": (right, None), "fastmouse": (right, None), "ctrlright": ([0x1d, 0xe038], 0x10),
 }
 
 def trial(layout, case):
@@ -123,9 +123,17 @@ def trial(layout, case):
     if case in ("dead", "leftdead"):
         actions.extend([key(0x31), key(0x31, True)])  # n
     check_focus()
-    batch = (INPUT * len(actions))(*actions)
-    if send(len(batch), batch, c.sizeof(INPUT)) != len(batch):
-        raise RuntimeError("SendInput failed or sent only part of a chord")
+    if case == "mouse":
+        # A person lets go of AltGr some time after the click.
+        batches = [actions[:-len(mods)], actions[-len(mods):]]
+    else:
+        batches = [actions]
+    for number, batch in enumerate(batches):
+        if number:
+            time.sleep(.2)
+        batch = (INPUT * len(batch))(*batch)
+        if send(len(batch), batch, c.sizeof(INPUT)) != len(batch):
+            raise RuntimeError("SendInput failed or sent only part of a chord")
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_):

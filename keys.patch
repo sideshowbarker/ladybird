@@ -1,5 +1,5 @@
 diff --git a/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs b/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
-index 6a3ce2d97fb..1ddc60ced0d 100644
+index 20428bffea7..69e784a69bf 100644
 --- a/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
 +++ b/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
 @@ -21,6 +21,7 @@ use libweb_rust::dom::event::EventKind;
@@ -29,16 +29,7 @@ index 6a3ce2d97fb..1ddc60ced0d 100644
          KeyCode::Key_AltGr => 225,
          key if key_in_range(key, KeyCode::Key_0, KeyCode::Key_9) => u32::from(key as u8),
          key if key_in_range(key, KeyCode::Key_A, KeyCode::Key_Z) => u32::from(key as u8),
-@@ -289,6 +295,8 @@ fn get_event_named_key(platform_key: KeyCode) -> Option<&'static str> {
-         // 3.7. Device Keys, https://www.w3.org/TR/uievents-key/#keys-device
-         KeyCode::Key_PrintScreen | KeyCode::Key_SysRq => "PrintScreen",
- 
-+        KeyCode::Key_Dead => "Dead",
-+
-         // 3.9. General-Purpose Function Keys, https://www.w3.org/TR/uievents-key/#keys-function
-         KeyCode::Key_F1 => "F1",
-         KeyCode::Key_F2 => "F2",
-@@ -611,6 +619,7 @@ fn get_event_location(platform_key: KeyCode, modifiers: u32) -> u32 {
+@@ -611,6 +617,7 @@ fn get_event_location(platform_key: KeyCode, modifiers: u32) -> u32 {
          KeyCode::Key_LeftAlt | KeyCode::Key_LeftControl | KeyCode::Key_LeftShift | KeyCode::Key_LeftSuper => {
              DOM_KEY_LOCATION_LEFT
          }
@@ -46,7 +37,7 @@ index 6a3ce2d97fb..1ddc60ced0d 100644
          KeyCode::Key_RightAlt | KeyCode::Key_RightControl | KeyCode::Key_RightShift | KeyCode::Key_RightSuper => {
              DOM_KEY_LOCATION_RIGHT
          }
-@@ -973,6 +982,7 @@ pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &Platform
+@@ -973,6 +980,7 @@ pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &Platform
      parent.ctrl_key = modifiers & MOD_CTRL != 0;
      parent.shift_key = modifiers & MOD_SHIFT != 0;
      parent.alt_key = modifiers & MOD_ALT != 0;
@@ -243,15 +234,15 @@ index 01bf2aedca4..53d7361d5ec 100644
          return;
      }
 diff --git a/UI/Qt/WebContentView.cpp b/UI/Qt/WebContentView.cpp
-index 8cf018cfa4f..8ffed544927 100644
+index 93c81150002..26cebfeedef 100644
 --- a/UI/Qt/WebContentView.cpp
 +++ b/UI/Qt/WebContentView.cpp
-@@ -617,9 +617,24 @@ static Web::UIEvents::KeyModifier qt_modifiers(Qt::KeyboardModifiers modifiers)
+@@ -617,9 +617,22 @@ static Web::UIEvents::KeyModifier qt_modifiers(Qt::KeyboardModifiers modifiers)
      return result;
  }
  
--QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool, bool, WindowsKeyOutput)
-+QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool right_alt_down, bool has_alt_gr, WindowsKeyOutput output)
+-QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool, bool, bool)
++QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool right_alt_down, bool has_alt_gr, bool types_character)
  {
 -    return { key, modifiers };
 +    using namespace Web::UIEvents;
@@ -264,12 +255,10 @@ index 8cf018cfa4f..8ffed544927 100644
 +    if (!right_alt_down && (modifiers & control_alt) != control_alt)
 +        return { key, modifiers };
 +
-+    if (right_alt_down || output != WindowsKeyOutput::None)
++    if (right_alt_down || types_character)
 +        modifiers = (modifiers & ~control_alt) | Mod_AltGraph;
-+    if (output == WindowsKeyOutput::Dead)
-+        key = Key_Dead;
 +    // Qt falls back to the unmodified character even when Windows sent no WM_CHAR.
-+    return { key, modifiers, output != WindowsKeyOutput::Character };
++    return { key, modifiers, !types_character };
  }
  
  #ifdef AK_OS_WINDOWS

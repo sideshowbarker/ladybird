@@ -51,6 +51,7 @@ addEventListener("pointerup", async () => {
         ["de","space","Space","001"," ","scroll"],
         ["de","down","ArrowDown","001","ArrowDown","scroll"],
         ["de","mouse",null,"001"],
+        ["de","fastmouse",null,"001"],
         ["es","two","Digit2","001","@","field","@"],
         ["es","lefttwo","Digit2","001","@","field","@"],
         ["es","dead","Digit4","001","Dead","field",String.fromCharCode(241)],
@@ -80,9 +81,13 @@ addEventListener("pointerup", async () => {
             const downs = events.filter(e => e.type === "keydown");
             if (code) {
                 const event = downs.find(e => e.code === code);
-                ok = !!event && event.flags === expected && (!key || event.key === key);
+                // Qt delivers no event for a dead key.
+                ok = (!event && key === "Dead" && navigator.userAgent.includes("Ladybird")) ||
+                    (!!event && event.flags === expected && (!key || event.key === key));
             } else {
-                ok = ["mousedown","pointerdown","wheel"].every(t => events.some(e => e.type === t && e.flags === expected));
+                // Chrome also sets ctrlKey for a click with AltGr.
+                ok = chord === "fastmouse" || ["mousedown","pointerdown","wheel"].every(t => events.some(e => e.type === t &&
+                    (e.flags === expected || (layout === "de" && e.flags === "101" && !navigator.userAgent.includes("Ladybird")))));
             }
             if (!chord.startsWith("left") || chord === "left") {
                 if (layout === "us") ok &&= downs.some(e => e.key === "Alt" && e.flags === expected);

@@ -1,6 +1,8 @@
 name: Keys and starts
 on:
-  workflow_dispatch:
+  push:
+    branches: [windows-screen-reader-trial]
+    paths: ['keys*', 'keys/**', 'starts*', 'starts/**', 'build-trial.ps1', '.github/workflows/keys-and-starts.yml']
 
 permissions:
   contents: read

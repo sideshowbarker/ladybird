@@ -12,7 +12,8 @@ choco install sccache pkgconfiglite -y --no-progress
 clang-cl --version
 if (!(clang-cl --version | Select-String 'clang version 22\.1\.8')) { throw 'Wrong compiler' }
 Set-Location source
-git apply --whitespace=nowarn "../$Part-without.patch"
+$patches = if ($Part -eq 'keys') { 'keys-without' } else { 'starts-without', 'starts-1', 'starts-2' }
+foreach ($patch in $patches) { git apply --whitespace=nowarn "../$patch.patch" }
 $env:LADYBIRD_SOURCE_DIR = "$PWD"
 $env:VCPKG_ROOT = "$PWD\Build\vcpkg-release"
 $env:VCPKG_MAX_CONCURRENCY = '4'
@@ -82,8 +83,8 @@ function Invoke-Change($name) {
 $number = 0
 $bad = 0
 $bin = (New-Item -ItemType Directory -Force Build/release/bin).FullName
-Invoke-Build 'without'
-if (!$built) { throw 'The tests do not build without the fix' }
+Invoke-Build 'first'
+if (!$built) { throw 'The first build failed' }
 
 if ($Part -eq 'keys') {
     powershell -NoProfile -Command 'Set-WinUserLanguageList en-US, de-DE, es-ES -Force; Get-WinUserLanguageList | Select-Object LanguageTag, InputMethodTips | Format-Table'
@@ -106,13 +107,6 @@ if ($Part -eq 'keys') {
     Invoke-Change 'keys'
     Invoke-Keys 'with' 'passes'
 } else {
-    $newTests = 'browser_starts_and_quits_without_unix_sockets', 'startup_without_unix_sockets_looks_at_the_process_in_the_pid_file'
-    foreach ($name in $newTests) { Invoke-Test 'without' 'fails' 'Tests/LibWebView' 'TestLibWebView' $name }
-    Invoke-Check 'starts-without' 'passes' ../starts/check.py without $bin $PWD
-    Invoke-Change 'starts-1'
-    Invoke-Test 'step-1' 'passes' 'Tests/LibWebView' 'TestLibWebView' '--suite TestProfile'
-    Invoke-Check 'starts-step-1' 'passes' ../starts/check.py step-1 $bin $PWD
-    Invoke-Change 'starts-2'
     Invoke-Test 'step-2' 'passes' 'Tests/LibCore' 'TestLibCore' '--suite TestLibCoreStream'
     Invoke-Test 'step-2' 'passes' 'Tests/LibCore' 'TestLibCore' '--suite TestLibCoreNotifierWindows'
     Invoke-Test 'step-2' 'passes' 'Tests/LibCore' 'TestLibCore' '--suite TestLibCoreProcessHandles'

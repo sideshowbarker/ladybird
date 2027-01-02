@@ -1,29 +1,3 @@
-diff --git a/Libraries/LibWeb/Bindings/Rust/src/internals/input.rs b/Libraries/LibWeb/Bindings/Rust/src/internals/input.rs
-index 3cdb9c0d7e4..081fd2b9c6a 100644
---- a/Libraries/LibWeb/Bindings/Rust/src/internals/input.rs
-+++ b/Libraries/LibWeb/Bindings/Rust/src/internals/input.rs
-@@ -97,7 +97,7 @@ static NAMED_KEYS: &[(&str, KeyCode)] = named_keys! {
-     Key_BrowserHome Key_PreviousTrack Key_BrowserBack Key_BrowserForward Key_BrowserRefresh Key_BrowserStop
-     Key_VolumeDown Key_VolumeUp Key_Wake Key_Sleep Key_NextTrack Key_MediaSelect Key_Email Key_MyComputer Key_Power
-     Key_Stop Key_LeftGUI Key_Mute Key_RightGUI Key_Calculator Key_Apps Key_PlayPause Key_Menu Key_Copy Key_Cut
--    Key_Paste
-+    Key_Paste Key_Dead
- };
- 
- fn key_code_of_name(name: &Utf16String) -> WebIdlResult<KeyCode> {
-diff --git a/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs b/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
-index 20428bffea7..6a3ce2d97fb 100644
---- a/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
-+++ b/Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs
-@@ -597,7 +597,7 @@ fn get_event_code(platform_key: KeyCode, modifiers: u32) -> &'static str {
-         KeyCode::Key_Copy => "Copy",
-         KeyCode::Key_Cut => "Cut",
-         KeyCode::Key_Paste => "Paste",
--        KeyCode::Key_Invalid => "Unidentified",
-+        KeyCode::Key_Invalid | KeyCode::Key_Dead => "Unidentified",
-     }
- }
- 
 diff --git a/Libraries/LibWeb/Internals/Internals.idl b/Libraries/LibWeb/Internals/Internals.idl
 index 0941a84f7f6..4d73890fe81 100644
 --- a/Libraries/LibWeb/Internals/Internals.idl
@@ -37,18 +11,10 @@ index 0941a84f7f6..4d73890fe81 100644
      const unsigned short MOD_PLATFORM_CTRL = 10; // MOD_CTRL | MOD_SUPER
  
 diff --git a/Libraries/LibWebCommon/UIEvents/KeyCode.h b/Libraries/LibWebCommon/UIEvents/KeyCode.h
-index da1a58002f9..cdf1dc8177f 100644
+index da1a58002f9..c8a08329c76 100644
 --- a/Libraries/LibWebCommon/UIEvents/KeyCode.h
 +++ b/Libraries/LibWebCommon/UIEvents/KeyCode.h
-@@ -26,6 +26,7 @@ namespace Web::UIEvents {
-     __ENUMERATE_KEY_CODE(LeftAlt, "LeftAlt", 0x12)                   \
-     __ENUMERATE_KEY_CODE(RightAlt, "RightAlt", 0xB2)                 \
-     __ENUMERATE_KEY_CODE(AltGr, "AltGr", 0xE1)                       \
-+    __ENUMERATE_KEY_CODE(Dead, "Dead", 0xE2)                         \
-     __ENUMERATE_KEY_CODE(PauseBreak, "PauseBreak", 0x13)             \
-     __ENUMERATE_KEY_CODE(CapsLock, "CapsLock", 0x14)                 \
-     __ENUMERATE_KEY_CODE(Escape, "Escape", 0x1B)                     \
-@@ -175,7 +176,8 @@ enum KeyModifier {
+@@ -175,7 +175,8 @@ enum KeyModifier {
      Mod_Shift = (1 << 2),
      Mod_Super = (1 << 3),
      Mod_Keypad = (1 << 4),
@@ -59,18 +25,10 @@ index da1a58002f9..cdf1dc8177f 100644
      Is_Press = 0x80,
  
 diff --git a/Libraries/LibWebCommon/UIEvents/KeyCode.ipc b/Libraries/LibWebCommon/UIEvents/KeyCode.ipc
-index 46926d74004..684e48ed4b5 100644
+index 46926d74004..3e2acaea24f 100644
 --- a/Libraries/LibWebCommon/UIEvents/KeyCode.ipc
 +++ b/Libraries/LibWebCommon/UIEvents/KeyCode.ipc
-@@ -17,6 +17,7 @@ enum Web::UIEvents::KeyCode : u8 {
-     Key_LeftAlt = 0x12,
-     Key_RightAlt = 0xB2,
-     Key_AltGr = 0xE1,
-+    Key_Dead = 0xE2,
-     Key_PauseBreak = 0x13,
-     Key_CapsLock = 0x14,
-     Key_Escape = 0x1B,
-@@ -163,6 +164,7 @@ enum Web::UIEvents::KeyModifier : u32 {
+@@ -163,6 +163,7 @@ enum Web::UIEvents::KeyModifier : u32 {
      Mod_Shift = 0x04,
      Mod_Super = 0x08,
      Mod_Keypad = 0x10,
@@ -81,15 +39,12 @@ index 46926d74004..684e48ed4b5 100644
  }
 diff --git a/Tests/LibWeb/Text/expected/UIEvents/AltGraph.txt b/Tests/LibWeb/Text/expected/UIEvents/AltGraph.txt
 new file mode 100644
-index 00000000000..ebbfede23aa
+index 00000000000..88bc089e59d
 --- /dev/null
 +++ b/Tests/LibWeb/Text/expected/UIEvents/AltGraph.txt
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,22 @@
 +keydown ctrl=false alt=false AltGraph=true
 +key=AltGraph code=AltRight keyCode=AltGraph
-+keyup ctrl=false alt=false AltGraph=true
-+keydown ctrl=false alt=false AltGraph=true
-+key=Dead code=Unidentified keyCode=0
 +keyup ctrl=false alt=false AltGraph=true
 +keydown ctrl=true alt=true AltGraph=false
 +key=a code=KeyA keyCode=65
@@ -112,16 +67,16 @@ index 00000000000..ebbfede23aa
 +Down scrolled by a line: true
 diff --git a/Tests/LibWeb/Text/input/UIEvents/AltGraph.html b/Tests/LibWeb/Text/input/UIEvents/AltGraph.html
 new file mode 100644
-index 00000000000..b72ae38928e
+index 00000000000..6aa1ef7200a
 --- /dev/null
 +++ b/Tests/LibWeb/Text/input/UIEvents/AltGraph.html
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,54 @@
 +<!DOCTYPE html>
 +<script src="../include.js"></script>
 +<input>
 +<textarea></textarea>
 +<div contenteditable></div>
-+<div id="scroller" tabindex="0" style="overflow: auto; height: 100px"><div style="height: 1000px"></div></div>
++<div id="scroller" tabindex="0" style="overflow: auto; height: 300px"><div style="height: 1000px"></div></div>
 +<script>
 +    promiseTest(async () => {
 +        const altGraph = internals.MOD_ALT_GRAPH;
@@ -138,7 +93,6 @@ index 00000000000..b72ae38928e
 +            println(`key=${event.key} code=${event.code} keyCode=${keyCode}`);
 +        });
 +        internals.sendKey(input, "AltGr", altGraph);
-+        internals.sendKey(input, "Dead", altGraph);
 +        internals.sendKey(input, "A", internals.MOD_CTRL | internals.MOD_ALT);
 +
 +        for (const editor of document.querySelectorAll("input, textarea, [contenteditable]")) {
@@ -185,7 +139,7 @@ index 3052710f6ec..b624c015102 100644
          Insert: 45,
          Delete: 46,
 diff --git a/Tests/LibWebCommon/TestKeyEvent.cpp b/Tests/LibWebCommon/TestKeyEvent.cpp
-index 93cef6c4cdc..dd75f881948 100644
+index 93cef6c4cdc..9338e2265aa 100644
 --- a/Tests/LibWebCommon/TestKeyEvent.cpp
 +++ b/Tests/LibWebCommon/TestKeyEvent.cpp
 @@ -22,6 +22,19 @@ static Web::KeyEvent round_trip(Web::KeyEvent const& event)
@@ -195,9 +149,9 @@ index 93cef6c4cdc..dd75f881948 100644
 +TEST_CASE(alt_graph_survives_ipc_and_allows_arrow_scrolling)
 +{
 +    using namespace Web::UIEvents;
-+    Web::KeyEvent event { .type = Web::KeyEvent::Type::KeyDown, .key = Key_Dead, .modifiers = Mod_AltGraph };
++    Web::KeyEvent event { .type = Web::KeyEvent::Type::KeyDown, .key = Key_AltGr, .modifiers = Mod_AltGraph };
 +    auto copy = round_trip(event);
-+    EXPECT_EQ(copy.key, Key_Dead);
++    EXPECT_EQ(copy.key, Key_AltGr);
 +    EXPECT_EQ(copy.modifiers, Mod_AltGraph);
 +    EXPECT(Web::is_keyboard_scroll_key(Key_Down, Mod_AltGraph));
 +    EXPECT(Web::is_keyboard_scroll_key(Key_Left, Mod_AltGraph | Mod_Keypad));
@@ -223,52 +177,49 @@ index a92dedad0c2..30218fdb520 100644
      check(Mod_Alt, Key_Comma, Key_M, Key_Comma, "Alt+Comma"sv);
      check(Mod_Alt | Mod_Shift, Key_Z, Key_Period, Key_Z, "Alt+Shift+Z"sv);
 diff --git a/Tests/UI/Qt/TestKeyEventModifiers.cpp b/Tests/UI/Qt/TestKeyEventModifiers.cpp
-index 01b6316a149..0a717aa4f1e 100644
+index 01b6316a149..e7bebf04b10 100644
 --- a/Tests/UI/Qt/TestKeyEventModifiers.cpp
 +++ b/Tests/UI/Qt/TestKeyEventModifiers.cpp
-@@ -59,6 +59,40 @@ TEST_CASE(keypad_navigation_keeps_its_location)
+@@ -59,6 +59,37 @@ TEST_CASE(keypad_navigation_keeps_its_location)
  }
  #endif
  
 +TEST_CASE(windows_alt_graph)
 +{
-+    using Output = Ladybird::WindowsKeyOutput;
 +    auto const control_alt = Mod_Ctrl | Mod_Alt;
-+    auto check = [](KeyCode key, KeyModifier held, bool right_alt, Output output, KeyCode expected_key, KeyModifier expected_modifiers, bool discard_text) {
-+        auto input = Ladybird::windows_key_input(key, held, right_alt, true, output);
++    auto check = [](KeyCode key, KeyModifier held, bool right_alt, bool types_character, KeyCode expected_key, KeyModifier expected_modifiers, bool discard_text) {
++        auto input = Ladybird::windows_key_input(key, held, right_alt, true, types_character);
 +        EXPECT_EQ(to_underlying(input.key), to_underlying(expected_key));
 +        EXPECT_EQ(to_underlying(input.modifiers), to_underlying(expected_modifiers));
 +        EXPECT_EQ(input.discard_text, discard_text);
 +
-+        auto us = Ladybird::windows_key_input(key, held, right_alt, false, output);
++        auto us = Ladybird::windows_key_input(key, held, right_alt, false, types_character);
 +        EXPECT_EQ(to_underlying(us.key), to_underlying(key));
 +        EXPECT_EQ(to_underlying(us.modifiers), to_underlying(held));
 +        EXPECT(!us.discard_text);
 +    };
-+    check(Key_LeftControl, Mod_Ctrl, false, Output::None, Key_LeftControl, Mod_Ctrl, false);
-+    check(Key_RightAlt, control_alt, true, Output::None, Key_AltGr, Mod_AltGraph, true);
-+    check(Key_RightAlt, Mod_Ctrl, false, Output::None, Key_AltGr, Mod_Ctrl, false);
-+    check(Key_LeftAlt, control_alt, false, Output::None, Key_LeftAlt, control_alt, true);
-+    check(Key_Q, control_alt, true, Output::Character, Key_Q, Mod_AltGraph, false);
-+    check(Key_2, control_alt, true, Output::Character, Key_2, Mod_AltGraph, false);
-+    check(Key_F1, control_alt, true, Output::None, Key_F1, Mod_AltGraph, true);
-+    check(Key_A, control_alt, true, Output::None, Key_A, Mod_AltGraph, true);
-+    check(Key_Q, control_alt, false, Output::Character, Key_Q, Mod_AltGraph, false);
-+    check(Key_A, control_alt, false, Output::None, Key_A, control_alt, true);
-+    check(Key_4, control_alt, true, Output::Dead, Key_Dead, Mod_AltGraph, true);
-+    check(Key_4, control_alt, false, Output::Dead, Key_Dead, Mod_AltGraph, true);
-+    check(Key_Invalid, control_alt, true, Output::None, Key_Invalid, Mod_AltGraph, true);
-+    check(Key_Invalid, control_alt, false, Output::None, Key_Invalid, control_alt, true);
-+    check(Key_Q, Mod_Alt, false, Output::Character, Key_Q, Mod_Alt, false);
-+    check(Key_Q, Mod_Ctrl, false, Output::Character, Key_Q, Mod_Ctrl, false);
-+    check(Key_Left, control_alt | Mod_Shift | Mod_Keypad, true, Output::None, Key_Left, Mod_AltGraph | Mod_Shift | Mod_Keypad, true);
++    check(Key_LeftControl, Mod_Ctrl, false, false, Key_LeftControl, Mod_Ctrl, false);
++    check(Key_RightAlt, control_alt, true, false, Key_AltGr, Mod_AltGraph, true);
++    check(Key_RightAlt, Mod_Ctrl, false, false, Key_AltGr, Mod_Ctrl, false);
++    check(Key_LeftAlt, control_alt, false, false, Key_LeftAlt, control_alt, true);
++    check(Key_Q, control_alt, true, true, Key_Q, Mod_AltGraph, false);
++    check(Key_2, control_alt, true, true, Key_2, Mod_AltGraph, false);
++    check(Key_F1, control_alt, true, false, Key_F1, Mod_AltGraph, true);
++    check(Key_A, control_alt, true, false, Key_A, Mod_AltGraph, true);
++    check(Key_Q, control_alt, false, true, Key_Q, Mod_AltGraph, false);
++    check(Key_A, control_alt, false, false, Key_A, control_alt, true);
++    check(Key_Invalid, control_alt, true, false, Key_Invalid, Mod_AltGraph, true);
++    check(Key_Invalid, control_alt, false, false, Key_Invalid, control_alt, true);
++    check(Key_Q, Mod_Alt, false, true, Key_Q, Mod_Alt, false);
++    check(Key_Q, Mod_Ctrl, false, true, Key_Q, Mod_Ctrl, false);
++    check(Key_Left, control_alt | Mod_Shift | Mod_Keypad, true, false, Key_Left, Mod_AltGraph | Mod_Shift | Mod_Keypad, true);
 +}
 +
  TEST_CASE(extension_shortcuts_use_manifest_key_names)
  {
      auto check = [](QString const& text, QKeyCombination key) {
 diff --git a/UI/Qt/WebContentView.cpp b/UI/Qt/WebContentView.cpp
-index 748da59c016..8cf018cfa4f 100644
+index 748da59c016..93c81150002 100644
 --- a/UI/Qt/WebContentView.cpp
 +++ b/UI/Qt/WebContentView.cpp
 @@ -596,7 +596,7 @@ static Web::UIEvents::MouseButton get_buttons_from_qt_mouse_buttons(Qt::MouseBut
@@ -280,11 +231,11 @@ index 748da59c016..8cf018cfa4f 100644
  {
      auto result = Web::UIEvents::KeyModifier::Mod_None;
      if (modifiers.testFlag(Qt::AltModifier))
-@@ -617,6 +617,57 @@ Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::Keyboard
+@@ -617,6 +617,55 @@ Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::Keyboard
      return result;
  }
  
-+QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool, bool, WindowsKeyOutput)
++QtKeyInput windows_key_input(Web::UIEvents::KeyCode key, Web::UIEvents::KeyModifier modifiers, bool, bool, bool)
 +{
 +    return { key, modifiers };
 +}
@@ -293,7 +244,7 @@ index 748da59c016..8cf018cfa4f 100644
 +struct WindowsKeyboardLayout {
 +    HKL handle { nullptr };
 +    bool has_alt_gr { false };
-+    Array<Array<WindowsKeyOutput, 256>, 4> output {};
++    Array<Array<bool, 256>, 4> types_character {};
 +};
 +
 +static WindowsKeyboardLayout const& windows_keyboard_layout()
@@ -306,17 +257,15 @@ index 748da59c016..8cf018cfa4f 100644
 +    layout = { .handle = handle };
 +    BYTE state[256] {};
 +    state[VK_CONTROL] = state[VK_MENU] = 0x80;
-+    for (size_t index = 0; index < layout.output.size(); ++index) {
++    for (size_t index = 0; index < layout.types_character.size(); ++index) {
 +        state[VK_SHIFT] = (index & 1) ? 0x80 : 0;
 +        state[VK_CAPITAL] = (index & 2) ? 1 : 0;
-+        for (UINT vk = 1; vk < layout.output[index].size(); ++vk) {
++        for (UINT vk = 1; vk < layout.types_character[index].size(); ++vk) {
 +            WCHAR characters[8] {};
 +            // Flag 4 leaves the pending dead key alone.
 +            auto count = ToUnicodeEx(vk, 0, state, characters, 8, 4, handle);
-+            if (count < 0) {
-+                layout.output[index][vk] = WindowsKeyOutput::Dead;
-+            } else if (count > 0 && characters[0] >= 0x20 && (characters[0] < 0x7f || characters[0] > 0x9f)) {
-+                layout.output[index][vk] = WindowsKeyOutput::Character;
++            if (count > 0 && characters[0] >= 0x20 && (characters[0] < 0x7f || characters[0] > 0x9f)) {
++                layout.types_character[index][vk] = true;
 +                layout.has_alt_gr = true;
 +            }
 +        }
@@ -330,7 +279,7 @@ index 748da59c016..8cf018cfa4f 100644
 +    auto result = qt_modifiers(modifiers);
 +#ifdef AK_OS_WINDOWS
 +    if (GetKeyState(VK_RMENU) < 0)
-+        return windows_key_input(Web::UIEvents::Key_Invalid, result, true, windows_keyboard_layout().has_alt_gr, WindowsKeyOutput::None).modifiers;
++        return windows_key_input(Web::UIEvents::Key_Invalid, result, true, windows_keyboard_layout().has_alt_gr, false).modifiers;
 +#endif
 +    return result;
 +}
@@ -338,7 +287,7 @@ index 748da59c016..8cf018cfa4f 100644
  static bool is_keypad_key(QKeyEvent const& event)
  {
  #ifdef AK_OS_MACOS
-@@ -647,14 +698,6 @@ static bool is_keypad_key(QKeyEvent const& event)
+@@ -647,14 +696,6 @@ static bool is_keypad_key(QKeyEvent const& event)
  #endif
  }
  
@@ -353,7 +302,7 @@ index 748da59c016..8cf018cfa4f 100644
  static Web::ScrollGesturePhase scroll_gesture_phase_from_qt_event(QWheelEvent const& wheel_event)
  {
      switch (wheel_event.phase()) {
-@@ -840,6 +883,48 @@ static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& eve
+@@ -840,6 +881,48 @@ static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& eve
      return get_keycode_from_qt_key(static_cast<Qt::Key>(event.key()));
  }
  
@@ -378,8 +327,8 @@ index 748da59c016..8cf018cfa4f 100644
 +        if (is_right_alt && layout.has_alt_gr)
 +            key = Key_RightAlt;
 +        auto index = ((modifiers & Mod_Shift) ? 1u : 0u) | ((native & caps_lock) ? 2u : 0u);
-+        auto output = vk < layout.output[index].size() ? layout.output[index][vk] : WindowsKeyOutput::None;
-+        return windows_key_input(key, modifiers, native & alt_right, layout.has_alt_gr, output);
++        auto types_character = vk < layout.types_character[index].size() && layout.types_character[index][vk];
++        return windows_key_input(key, modifiers, native & alt_right, layout.has_alt_gr, types_character);
 +    }
 +#endif
 +    return { key, modifiers };
@@ -402,7 +351,7 @@ index 748da59c016..8cf018cfa4f 100644
  static bool is_menu_bar_mnemonic(QKeyEvent const& event, QWidget const& window)
  {
      if (event.modifiers() != Qt::AltModifier)
-@@ -3753,31 +3838,29 @@ static Web::UIEvents::KeyCode get_unmodified_key_from_qt_key_event(QKeyEvent con
+@@ -3753,31 +3836,29 @@ static Web::UIEvents::KeyCode get_unmodified_key_from_qt_key_event(QKeyEvent con
  String extension_digit_shortcut(QKeyEvent const& event)
  {
      using namespace Web::UIEvents;
@@ -441,7 +390,7 @@ index 748da59c016..8cf018cfa4f 100644
          }
  
          if (event.key() == Qt::Key_Enter || event.key() == Qt::Key_Return) {
-@@ -3836,7 +3919,8 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
+@@ -3836,7 +3917,8 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
          if (auto* browser_window = qobject_cast<BrowserWindow*>(window()); browser_window && browser_window->current_tab() != Application::the().active_tab())
              return;
      }
@@ -452,26 +401,20 @@ index 748da59c016..8cf018cfa4f 100644
  
  #if !defined(Q_OS_MACOS)
 diff --git a/UI/Qt/WebContentView.h b/UI/Qt/WebContentView.h
-index f692a14360b..e85a2ec9721 100644
+index f692a14360b..3ed7f6b263b 100644
 --- a/UI/Qt/WebContentView.h
 +++ b/UI/Qt/WebContentView.h
-@@ -79,9 +79,25 @@ Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::Keyboard
+@@ -79,9 +79,19 @@ Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::Keyboard
  inline constexpr auto hide_application_shortcut = Qt::CTRL | Qt::Key_H;
  #endif
  
-+enum class WindowsKeyOutput : u8 {
-+    None,
-+    Character,
-+    Dead,
-+};
-+
 +struct QtKeyInput {
 +    Web::UIEvents::KeyCode key;
 +    Web::UIEvents::KeyModifier modifiers;
 +    bool discard_text { false };
 +};
 +
-+QtKeyInput windows_key_input(Web::UIEvents::KeyCode, Web::UIEvents::KeyModifier, bool right_alt_down, bool has_alt_gr, WindowsKeyOutput);
++QtKeyInput windows_key_input(Web::UIEvents::KeyCode, Web::UIEvents::KeyModifier, bool right_alt_down, bool has_alt_gr, bool types_character);
  String extension_digit_shortcut(QKeyEvent const&);
  Web::UIEvents::KeyModifier get_modifiers_from_qt_key_event(QKeyEvent const&);
  
