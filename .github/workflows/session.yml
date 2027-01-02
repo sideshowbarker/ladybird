@@ -1,4 +1,4 @@
-name: Session end
+name: Tiles that share a surface
 on:
   push:
     branches: [windows-screen-reader-trial]
@@ -49,7 +49,7 @@ jobs:
         id: compile
         timeout-minutes: 335
         run: |
-          $build = Start-Process pwsh -ArgumentList '-NoProfile','-File','./build-session.ps1' -NoNewWindow -PassThru
+          $build = Start-Process pwsh -ArgumentList '-NoProfile','-File','./build-tiles.ps1' -NoNewWindow -PassThru
           if (!$build.WaitForExit(325 * 60 * 1000)) {
             taskkill /PID $build.Id /T /F
             throw 'Build stopped after 325 minutes to save the caches'

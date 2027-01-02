@@ -6,3 +6,4 @@ certs.patch text eol=lf whitespace=-blank-at-eol
 fixes-tests.patch text eol=lf whitespace=-blank-at-eol
 fixes.patch text eol=lf whitespace=-blank-at-eol
 session.patch text eol=lf whitespace=-blank-at-eol
+tiles.patch text eol=lf whitespace=-blank-at-eol
