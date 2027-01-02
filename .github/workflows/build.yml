@@ -1,0 +1,26 @@
+name: GPU memory test
+on:
+  push:
+    branches: [windows-gpu-memory-test]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.98.0 --profile minimal
+      - run: cargo +1.98.0 build --release --locked
+      - run: .\target\release\gpu-memory-test.exe
+      - run: (Get-FileHash target\release\gpu-memory-test.exe -Algorithm SHA256).Hash
+        shell: pwsh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-memory-test
+          path: target/release/gpu-memory-test.exe
+          if-no-files-found: error
