@@ -71,4 +71,11 @@ python ../tiles/picture.py show "$env:RUNNER_TEMP\without.picture"
 python ../tiles/picture.py show "$env:RUNNER_TEMP\with.picture"
 '== tabs after the session ended'
 python -u ../check-session.py (Resolve-Path Build/release/bin/ladybird.exe)
+'== a tab moves to another window'
+python -u ../tiles/move.py (Resolve-Path Build/release/bin/ladybird.exe)
+git apply --whitespace=nowarn ../tiles-control.patch
+if ($LASTEXITCODE) { throw 'The control does not apply' }
+Invoke-Build 'control'
+'== a tab moves to another window, with an alpha mode that fits only the newest frame'
+python -u ../tiles/move.py (Resolve-Path Build/release/bin/ladybird.exe)
 sccache --show-stats

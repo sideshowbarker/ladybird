@@ -2,7 +2,7 @@ name: Tiles that share a surface
 on:
   push:
     branches: [windows-screen-reader-trial]
-    paths: [tiles/**, tiles.patch, build-tiles.ps1, session.patch, diagnose.patch, check-session.py, .github/workflows/session.yml]
+    paths: [tiles/**, tiles.patch, tiles-control.patch, build-tiles.ps1, session.patch, diagnose.patch, check-session.py, .github/workflows/session.yml]
 
 permissions:
   contents: read

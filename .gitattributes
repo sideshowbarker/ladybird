@@ -13,3 +13,4 @@ keys.patch text eol=lf whitespace=-blank-at-eol
 starts-without.patch text eol=lf whitespace=-blank-at-eol
 starts-1.patch text eol=lf whitespace=-blank-at-eol
 starts-2.patch text eol=lf whitespace=-blank-at-eol
+tiles-control.patch text eol=lf whitespace=-blank-at-eol

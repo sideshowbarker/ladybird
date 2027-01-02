@@ -1,0 +1,408 @@
+diff --git a/Services/Compositor/Rust/src/window_server/direct_composition/remote_layer.rs b/Services/Compositor/Rust/src/window_server/direct_composition/remote_layer.rs
+index 108a85e..5706c32 100644
+--- a/Services/Compositor/Rust/src/window_server/direct_composition/remote_layer.rs
++++ b/Services/Compositor/Rust/src/window_server/direct_composition/remote_layer.rs
+@@ -9,13 +9,14 @@
+ 
+ use super::Shared;
+ use super::child_windows::{create_child_window, destroy_child_window};
+-use super::surface::ShownTexture;
++use super::surface::CompositionTexture;
+ use super::swap_chain::CompositionSwapChain;
+ use crate::presenting::rect_of_size;
+ use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfaceLease};
+ use crate::window_server::shown_sublayers::{NativeSublayers, ShownSublayers, SublayerKind};
+ use crate::window_server::{
+     Frame, Group, MediaToShow, PlacedContent, RemoteLayer, SublayerContent, rect_fitting_frame,
++    show_tiles_as_opaque_only_if_all_of_their_surface_are,
+ };
+ use libcompositing_rust::display_list::window_server_placement::WindowServerPlacement;
+ use libcompositing_rust::ipc_types::{Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind};
+@@ -31,7 +32,7 @@ use windows::Win32::Graphics::DirectComposition::{
+     IDCompositionClip, IDCompositionRectangleClip, IDCompositionTarget, IDCompositionVisual, IDCompositionVisual2,
+     IDCompositionVisual3,
+ };
+-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
++use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE, DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
+ use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
+ use windows::Win32::UI::WindowsAndMessaging::{
+     SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOREDRAW, SWP_NOSENDCHANGING,
+@@ -145,7 +146,7 @@ pub(super) struct Visuals {
+     swap_chain: Option<CompositionSwapChain>,
+     content: Option<PresentableSurfaceLease>,
+     /// What the content visual shows `content` by, where it needs no copy of the surface.
+-    composition_texture: Option<ShownTexture>,
++    composition_texture: Option<Rc<CompositionTexture>>,
+     /// What a group, a tile or a color was last shown with, so that a frame sets only what it changes.
+     shown_group: Option<Group>,
+     shown_rect: Option<IntRect>,
+@@ -158,7 +159,7 @@ enum ShownStore {
+     /// The window server reads the store as it is, so a commit that shows another one changes the sublayers above it at
+     /// the same time.
+     AsItIs {
+-        composition_texture: ShownTexture,
++        composition_texture: Rc<CompositionTexture>,
+         _store: PresentableSurfaceLease,
+     },
+     /// The store is copied into a swap chain, which presents in no order with the commits that change the sublayers.
+@@ -278,7 +279,7 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
+         }
+     }
+ 
+-    fn show_frame(&self, frame: Frame) -> bool {
++    fn show_frame(&self, mut frame: Frame) -> bool {
+         let mut state = self.state.borrow_mut();
+         let state = &mut *state;
+         if let Some(store) = frame.store {
+@@ -309,6 +310,7 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
+             return true;
+         }
+         state.lay_out_frame(frame.fit_within);
++        show_tiles_as_opaque_only_if_all_of_their_surface_are(&mut frame.sublayers);
+         state.sublayers.show(&mut state.natives, frame.sublayers);
+         state.show_changes_unless_held();
+         true
+@@ -331,12 +333,15 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
+ impl LayerState {
+     fn show_store(&mut self, store: PresentableSurfaceLease, painted_size: IntSize) -> windows::core::Result<()> {
+         // A store can be larger than the frame painted into it, which the clip of the frame's visual cuts off.
+-        if let Some(composition_texture) = self.natives.composition_texture_of(store.surface(), false) {
++        if let Some(composition_texture) = self
++            .natives
++            .composition_texture_of(store.surface(), DXGI_ALPHA_MODE_IGNORE)
++        {
+             if let Some(ShownStore::AsItIs {
+                 composition_texture: shown,
+                 ..
+             }) = &self.shown_store
+-                && shown.texture() == composition_texture.texture()
++                && Rc::ptr_eq(shown, &composition_texture)
+             {
+                 return Ok(());
+             }
+@@ -486,11 +491,15 @@ impl LayerState {
+ }
+ 
+ impl Natives {
+-    fn composition_texture_of(&self, surface: &PresentableSurface, needs_blending: bool) -> Option<ShownTexture> {
++    fn composition_texture_of(
++        &self,
++        surface: &PresentableSurface,
++        alpha_mode: DXGI_ALPHA_MODE,
++    ) -> Option<Rc<CompositionTexture>> {
+         let device = self.shared.device_showing_composition_textures.as_ref()?;
+         surface
+             .shared_texture()?
+-            .show_in_visual(needs_blending, self.shared.id, device)
++            .composition_texture(alpha_mode, self.shared.id, device)
+     }
+ 
+     fn create_visuals(&mut self, kind: SublayerKind) -> windows::core::Result<Visuals> {
+@@ -636,7 +645,7 @@ impl Natives {
+         {
+             return Ok(());
+         }
+-        if let Some(composition_texture) = self.composition_texture_of(&surface, true) {
++        if let Some(composition_texture) = self.composition_texture_of(&surface, DXGI_ALPHA_MODE_PREMULTIPLIED) {
+             visuals.swap_chain = None;
+             surface.did_hand_to_window_server();
+             // SAFETY: The visual and the texture are live.
+@@ -717,12 +726,11 @@ impl Natives {
+     }
+ 
+     fn stop_showing_tile(visuals: &mut Visuals) {
+-        visuals.shown_rect = None;
+-        // SAFETY: The visual is live.
+-        if unsafe { visuals.outermost_visual.SetContent(None) }.is_ok() {
+-            visuals.composition_texture = None;
+-            visuals.content = None;
++        if visuals.composition_texture.take().is_some() {
++            // SAFETY: The visual is live.
++            let _ = unsafe { visuals.outermost_visual.SetContent(None) };
+         }
++        visuals.content = None;
+     }
+ 
+     fn update_shown_tile(
+@@ -750,13 +758,20 @@ impl Natives {
+             };
+             if let Err(error) = result {
+                 ak::warnln!("Compositor: Unable to place a tile: {error}");
++                visuals.shown_rect = None;
+                 Self::stop_showing_tile(visuals);
+                 return;
+             }
+             visuals.shown_rect = Some(rect);
+             visuals.shown_rect_in_surface = Some(rect_in_surface);
+         }
+-        let Some(composition_texture) = self.composition_texture_of(surface.surface(), !every_pixel_is_opaque) else {
++        let alpha_mode = if every_pixel_is_opaque {
++            DXGI_ALPHA_MODE_IGNORE
++        } else {
++            DXGI_ALPHA_MODE_PREMULTIPLIED
++        };
++        let composition_texture = self.composition_texture_of(surface.surface(), alpha_mode);
++        let Some(composition_texture) = composition_texture else {
+             ak::warnln!("Compositor: The window server cannot show the surface of a tile");
+             Self::stop_showing_tile(visuals);
+             return;
+@@ -764,18 +779,15 @@ impl Natives {
+         if visuals
+             .composition_texture
+             .as_ref()
+-            .is_none_or(|shown| shown.texture() != composition_texture.texture())
++            .is_some_and(|shown| Rc::ptr_eq(shown, &composition_texture))
+         {
+-            surface.surface().did_hand_to_window_server();
+-            // SAFETY: The visual and the texture are live.
+-            if let Err(error) = unsafe { tile_visual.SetContent(composition_texture.texture()) } {
+-                ak::warnln!("Compositor: Unable to show the surface of a tile: {error}");
+-                Self::stop_showing_tile(visuals);
+-                return;
+-            }
+-            visuals.content = Some(surface);
++            return;
+         }
++        surface.surface().did_hand_to_window_server();
++        // SAFETY: The visual and the texture are live.
++        let _ = unsafe { tile_visual.SetContent(composition_texture.texture()) };
+         visuals.composition_texture = Some(composition_texture);
++        visuals.content = Some(surface);
+     }
+ 
+     fn update_shown_color(&mut self, visuals: &mut Visuals, color: Color, rect: IntRect) {
+diff --git a/Services/Compositor/Rust/src/window_server/direct_composition/surface.rs b/Services/Compositor/Rust/src/window_server/direct_composition/surface.rs
+index 42f1442..ed93fd4 100644
+--- a/Services/Compositor/Rust/src/window_server/direct_composition/surface.rs
++++ b/Services/Compositor/Rust/src/window_server/direct_composition/surface.rs
+@@ -14,66 +14,26 @@ use std::ffi::c_void;
+ use std::rc::Rc;
+ use windows::Win32::Graphics::Direct3D11::{ID3D11Fence, ID3D11Texture2D};
+ use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice4, IDCompositionTexture};
+-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE, DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
++use windows::Win32::Graphics::Dxgi::Common::DXGI_ALPHA_MODE;
+ use windows::core::Interface;
+ 
+ /// Shows a whole surface as the content of visuals. A visual that shows only a part of the surface clips the rest.
+ ///
+-/// All visuals that show a surface at the same time have to share one composition texture: With two of them, the window
+-/// server allocates the size of the surface each time it changes, and keeps that even once this process has ended.
+-struct CompositionTexture {
++/// All visuals that show a surface at the same time have to share one composition texture: With two for one surface, the
++/// window server allocates the size of the surface for every frame that shows it, and keeps that even after this process.
++pub(super) struct CompositionTexture {
+     window_server_id: u64,
+     texture: IDCompositionTexture,
+     alpha_mode: Cell<DXGI_ALPHA_MODE>,
+-    count_of_visuals_that_need_blending: Cell<usize>,
+ }
+ 
+-/// A composition texture as the content of one visual, which holds this for as long as it shows the texture.
+-pub(super) struct ShownTexture {
+-    composition_texture: Rc<CompositionTexture>,
+-    needs_blending: bool,
+-}
+-
+-impl ShownTexture {
+-    fn new(composition_texture: Rc<CompositionTexture>, needs_blending: bool) -> windows::core::Result<Self> {
+-        if needs_blending {
+-            let count = &composition_texture.count_of_visuals_that_need_blending;
+-            count.set(count.get() + 1);
+-        }
+-        let shown = Self {
+-            composition_texture,
+-            needs_blending,
+-        };
+-        shown.composition_texture.update_alpha_mode()?;
+-        Ok(shown)
+-    }
+-
++impl CompositionTexture {
+     pub(super) fn texture(&self) -> &IDCompositionTexture {
+-        &self.composition_texture.texture
++        &self.texture
+     }
+-}
+ 
+-impl Drop for ShownTexture {
+-    fn drop(&mut self) {
+-        if self.needs_blending {
+-            let count = &self.composition_texture.count_of_visuals_that_need_blending;
+-            count.set(count.get() - 1);
+-            if let Err(error) = self.composition_texture.update_alpha_mode() {
+-                ak::warnln!("Compositor: Unable to stop blending a surface: {error}");
+-            }
+-        }
+-    }
+-}
+-
+-impl CompositionTexture {
+-    /// The alpha mode is one for all visuals that show the surface, even those of a window that keeps an earlier frame.
+-    /// A change takes effect with the next commit.
+-    fn update_alpha_mode(&self) -> windows::core::Result<()> {
+-        let alpha_mode = if self.count_of_visuals_that_need_blending.get() > 0 {
+-            DXGI_ALPHA_MODE_PREMULTIPLIED
+-        } else {
+-            DXGI_ALPHA_MODE_IGNORE
+-        };
++    /// Takes effect with the next commit, for every visual that shows the surface.
++    fn set_alpha_mode(&self, alpha_mode: DXGI_ALPHA_MODE) -> windows::core::Result<()> {
+         if self.alpha_mode.get() != alpha_mode {
+             // SAFETY: The texture is live.
+             unsafe { self.texture.SetAlphaMode(alpha_mode) }?;
+@@ -129,50 +89,51 @@ impl SharedTexture {
+         })
+     }
+ 
+-    /// Shows the surface in a visual, which needs blending unless every pixel it shows is opaque.
+-    pub(super) fn show_in_visual(
++    /// The composition texture that the window server shows the surface by. Whoever makes it the content of a visual holds
++    /// it for as long as it is.
++    pub(super) fn composition_texture(
+         &self,
+-        needs_blending: bool,
++        alpha_mode: DXGI_ALPHA_MODE,
+         window_server_id: u64,
+         device: &IDCompositionDevice4,
+-    ) -> Option<ShownTexture> {
+-        self.composition_texture(window_server_id, device)
+-            .and_then(|composition_texture| ShownTexture::new(composition_texture, needs_blending))
++    ) -> Option<Rc<CompositionTexture>> {
++        let mut composition_textures = self.composition_textures.borrow_mut();
++        let composition_texture = composition_textures
++            .iter()
++            .find(|composition_texture| composition_texture.window_server_id == window_server_id)
++            .cloned();
++        let result = match composition_texture {
++            Some(composition_texture) => composition_texture
++                .set_alpha_mode(alpha_mode)
++                .map(|()| composition_texture),
++            None => self
++                .create_composition_texture(alpha_mode, window_server_id, device)
++                .inspect(|composition_texture| composition_textures.push(composition_texture.clone())),
++        };
++        result
+             .inspect_err(|error| ak::warnln!("Compositor: Unable to show a surface by a composition texture: {error}"))
+             .ok()
+     }
+ 
+-    fn composition_texture(
++    fn create_composition_texture(
+         &self,
++        alpha_mode: DXGI_ALPHA_MODE,
+         window_server_id: u64,
+         device: &IDCompositionDevice4,
+     ) -> windows::core::Result<Rc<CompositionTexture>> {
+-        let mut composition_textures = self.composition_textures.borrow_mut();
+-        if let Some(composition_texture) = composition_textures
+-            .iter()
+-            .find(|composition_texture| composition_texture.window_server_id == window_server_id)
+-        {
+-            return Ok(composition_texture.clone());
+-        }
+-        composition_textures.retain(|composition_texture| {
+-            Rc::strong_count(composition_texture) > 1 || composition_texture.may_be_read_by_window_server()
+-        });
+         // A composition texture made of the Direct3D 12 resource itself shows nothing, so it is made of the texture of
+         // the Direct3D 11 device.
+         // SAFETY: The texture is live, and was made on the device the composition textures are checked for.
+         let texture = unsafe {
+             let texture = device.CreateCompositionTexture(&self.texture)?;
+-            texture.SetAlphaMode(DXGI_ALPHA_MODE_PREMULTIPLIED)?;
++            texture.SetAlphaMode(alpha_mode)?;
+             texture
+         };
+-        let composition_texture = Rc::new(CompositionTexture {
++        Ok(Rc::new(CompositionTexture {
+             window_server_id,
+             texture,
+-            alpha_mode: Cell::new(DXGI_ALPHA_MODE_PREMULTIPLIED),
+-            count_of_visuals_that_need_blending: Cell::new(0),
+-        });
+-        composition_textures.push(composition_texture.clone());
+-        Ok(composition_texture)
++            alpha_mode: Cell::new(alpha_mode),
++        }))
+     }
+ 
+     pub fn may_be_read_by_window_server(&self) -> bool {
+diff --git a/Services/Compositor/Rust/src/window_server/mod.rs b/Services/Compositor/Rust/src/window_server/mod.rs
+index 29eff47..e2ff19b 100644
+--- a/Services/Compositor/Rust/src/window_server/mod.rs
++++ b/Services/Compositor/Rust/src/window_server/mod.rs
+@@ -349,6 +349,33 @@ pub struct Frame {
+     pub sublayers: Vec<FrameSublayer>,
+ }
+ 
++/// Lets all tiles that show one surface agree on whether they're opaque, for a window server that takes that as a
++/// property of the surface.
++#[cfg(any(windows, test))]
++fn show_tiles_as_opaque_only_if_all_of_their_surface_are(sublayers: &mut [FrameSublayer]) {
++    let mut surfaces_of_translucent_tiles = std::collections::HashSet::new();
++    for sublayer in &*sublayers {
++        if let SublayerContent::Tile {
++            surface,
++            every_pixel_is_opaque: false,
++            ..
++        } = &sublayer.content
++        {
++            surfaces_of_translucent_tiles.insert(Rc::as_ptr(surface.surface()));
++        }
++    }
++    for sublayer in sublayers {
++        if let SublayerContent::Tile {
++            surface,
++            every_pixel_is_opaque,
++            ..
++        } = &mut sublayer.content
++        {
++            *every_pixel_is_opaque &= !surfaces_of_translucent_tiles.contains(&Rc::as_ptr(surface.surface()));
++        }
++    }
++}
++
+ /// The sublayers of a frame on its way to the window server, with the media of the planned ones as the live content of
+ /// the frame has them. A sublayer whose media is gone or outside of the viewport is left out, and so is every sublayer
+ /// of a group that is.
+@@ -452,3 +479,41 @@ fn say_how_tiles_share_surfaces(planned: &[PlannedSublayer]) {
+         );
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::surfaces::painting_surface::testing::surface_for_testing;
++
++    #[test]
++    fn a_translucent_tile_makes_only_the_tiles_of_its_surface_translucent() {
++        let size = IntSize { width: 16, height: 16 };
++        let surface = || PresentableSurface::shown_by_no_window_server(surface_for_testing(size, 0));
++        let (shared, other) = (surface(), surface());
++        let tile = |surface: &Rc<PresentableSurface>, y: i32, every_pixel_is_opaque: bool| FrameSublayer {
++            identity: 1,
++            group_index: None,
++            content: SublayerContent::Tile {
++                surface: surface.lease(),
++                rect: IntRect::new(0, y, 16, 8),
++                rect_in_surface: IntRect::new(0, y, 16, 8),
++                every_pixel_is_opaque,
++            },
++        };
++        let mut sublayers = vec![tile(&shared, 0, true), tile(&other, 0, true), tile(&shared, 8, false)];
++        show_tiles_as_opaque_only_if_all_of_their_surface_are(&mut sublayers);
++        let opaque: Vec<bool> = sublayers
++            .iter()
++            .map(|sublayer| {
++                matches!(
++                    sublayer.content,
++                    SublayerContent::Tile {
++                        every_pixel_is_opaque: true,
++                        ..
++                    }
++                )
++            })
++            .collect();
++        assert_eq!(opaque, [false, true, false]);
++    }
++}
