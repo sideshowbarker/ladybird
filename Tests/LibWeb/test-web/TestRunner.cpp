@@ -67,6 +67,7 @@ static Vector<ByteString> s_loaded_from_https_server;
 static Vector<ByteString> s_frame_rate_capped;
 static Vector<ByteString> s_loaded_from_insecure_origin;
 static Vector<ByteString> s_loaded_under_shared_domain;
+static Vector<ByteString> s_granted_microphone;
 static HashMap<WebView::ViewImplementation const*, size_t> s_current_test_index_by_view;
 
 static TestRunContext* s_run_context { nullptr };
@@ -157,6 +158,8 @@ static ErrorOr<void> load_test_config(StringView test_root_path)
             TRY(add_config_paths(test_root_path, config->keys(group), s_loaded_from_insecure_origin));
         } else if (group == "LoadUnderSharedDomain"sv) {
             TRY(add_config_paths(test_root_path, config->keys(group), s_loaded_under_shared_domain));
+        } else if (group == "GrantMicrophone"sv) {
+            TRY(add_config_paths(test_root_path, config->keys(group), s_granted_microphone));
         } else {
             warnln("Unknown group '{}' in config {}", group, config_path);
         }
@@ -1103,6 +1106,9 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
             // percent-encodes it, as it is in the URL that the test's request fetches.
             if (test.variant.has_value())
                 url = URL::Parser::basic_parse(*test.variant, *url).release_value();
+
+            if (s_granted_microphone.contains_slow(test.input_path))
+                view.grant_microphone(url->origin());
 
             program.start_test(view, context, test, *url);
         });
