@@ -1,7 +1,7 @@
 name: GPU memory test
 on:
   push:
-    branches: [windows-gpu-memory-test]
+    branches: [windows-gpu-memory-test-2]
 
 permissions:
   contents: read
@@ -15,7 +15,18 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.98.0 --profile minimal
-      - run: cargo +1.98.0 build --release --locked
+      - name: Build with support for layered child windows
+        shell: pwsh
+        run: |
+          $manifest = Join-Path $env:RUNNER_TEMP gpu-test.manifest
+          @'
+          <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+            <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+              <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
+            </compatibility>
+          </assembly>
+          '@ | Set-Content -Encoding ascii $manifest
+          cargo +1.98.0 rustc --release --locked -- -C link-arg=/MANIFEST:EMBED -C "link-arg=/MANIFESTINPUT:$manifest"
       - run: .\target\release\gpu-memory-test.exe
       - run: (Get-FileHash target\release\gpu-memory-test.exe -Algorithm SHA256).Hash
         shell: pwsh
